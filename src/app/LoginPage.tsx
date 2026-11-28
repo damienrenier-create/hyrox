@@ -28,7 +28,13 @@ export default function LoginPage({ schoolLabel = null }: { schoolLabel?: string
         <div className="text-center mb-6">
           <Brand size="lg" />
           <p className="text-sm text-ink-2 mt-2">Cours d&apos;éducation physique · séances, arbitrage, résultats</p>
-          {schoolLabel && <p className={`${ui.chip} mt-3 inline-flex`}>🏫 {schoolLabel}</p>}
+          {schoolLabel && (
+            <p className="mt-3 flex flex-col items-center gap-1">
+              <span className={`${ui.chip} inline-flex`}>🏫 {schoolLabel}</span>
+              {/* 28/11 : dans l'app installée, pas de barre d'adresse pour quitter un lien d'école ouvert par erreur. */}
+              <a href="/e/origine" className="text-xs text-ink-3 underline underline-offset-2">Pas ton école ?</a>
+            </p>
+          )}
         </div>
 
         <div className={`${ui.card} p-6 sm:p-8`}>

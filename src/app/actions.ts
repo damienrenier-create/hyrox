@@ -111,7 +111,10 @@ export async function listClassesAction(): Promise<string[]> {
   return inLoginSchool(async () => {
     const students = await db.orm.public.User.where({ role: "STUDENT" }).all();
     const classes = new Set<string>();
-    students.forEach((s) => { if (s.className) classes.add(s.className); });
+    // 28/11 (Sartay : « enlever des choix de connexion les classes que j'ai créées, 6GTA en majuscule par exemple : les
+    // élèves ne s'y trouvent jamais ») : une classe n'est proposée que si au moins un de ses élèves peut se connecter (il a
+    // déjà son code, ou une date de naissance pour la première connexion). Les fiches ne sont ni effacées ni modifiées.
+    students.forEach((s) => { if (s.className && (s.pinCode || s.dateOfBirth)) classes.add(s.className); });
     return Array.from(classes).sort();
   });
 }
