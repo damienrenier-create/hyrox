@@ -29,6 +29,8 @@ const team = Bebas_Neue({
 export const metadata: Metadata = {
   title: "REPS · EPS",
   description: "Séances du cours d'éducation physique : greffier, arbitrage Touché-Coulé, résultats et auto-évaluation.",
+  // App installée sur l'écran d'accueil (28/11) : manifeste dans app/manifest.ts, icône iPhone dans app/apple-icon.png.
+  appleWebApp: { capable: true, title: "REPS", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {

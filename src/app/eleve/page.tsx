@@ -8,6 +8,7 @@ import { refereeAccess } from "@/lib/referee-access";
 import { LogoutButton } from "../_components/LogoutButton";
 import { RefereeRequest } from "./RefereeRequest";
 import { EleveTabs } from "./EleveTabs";
+import { InstallButton } from "../_components/InstallButton";
 import { loadSelfEvalHistory } from "@/lib/student-self-evals";
 import { evalBaremeVisible } from "@/lib/eval-bareme-server";
 import { TopBar } from "../_components/TopBar";
@@ -106,6 +107,7 @@ export default async function ElevePage() {
 
       <main className="max-w-2xl mx-auto p-4 space-y-6">
         <EleveTabs active="wods" todo={todo.length} bareme={bareme} classement={classement} />
+        <InstallButton dismissible />
 
         <section>
           <h2 className={`${ui.eyebrow} mb-2`}>WOD en cours</h2>

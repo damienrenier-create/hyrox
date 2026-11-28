@@ -12,6 +12,7 @@ import {
 } from "./actions";
 import { Brand } from "./_components/Brand";
 import { btn, cx, ui } from "@/lib/ui";
+import { InstallButton } from "./_components/InstallButton";
 
 // schoolLabel : ecole du lien d'ecole retenu par le telephone (18/11) ; null = ecole d'origine (rien n'est affiche).
 export default function LoginPage({ schoolLabel = null }: { schoolLabel?: string | null }) {
@@ -48,6 +49,7 @@ export default function LoginPage({ schoolLabel = null }: { schoolLabel?: string
 
           {tab === "eleve" ? <StudentLogin /> : <AdminLogin />}
         </div>
+        <InstallButton className="mt-4" />
       </div>
     </div>
   );
