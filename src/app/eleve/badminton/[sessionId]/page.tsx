@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session-server";
 import { db } from "@/lib/db";
-import { activeTournament, badmintonRoster, loadMatches, loadScoutingMatches, loadPlayerScouting, loadScoutConfigs, loadTournamentMatches, loadTournaments, peopleOf, pickerRef, pupilWindowOpen, selfEvalEnd, selfEvalGate, selfEvalOpen, sessionEndMs, studentInSession, BM_STAFF_ROLES, SELF_EVAL_MIN_MATCHES } from "@/lib/badminton-server";
+import { activeTournament, badmintonRoster, loadMatches, loadScoutingMatches, loadPlayerScouting, loadScoutConfigs, loadTournamentMatches, loadTournaments, peopleOf, pickerRef, pupilWindowOpen, selfEvalEnd, selfEvalGate, selfEvalOpen, sessionEndMs, studentInSession, BM_STAFF_ROLES } from "@/lib/badminton-server";
 import { BM_SELF_EVAL_DAYS, selfEvalTiming, timingComment } from "@/lib/self-eval-timing";
 import { AfterMatchPrompt, FormeQuick } from "./SelfEvalPrompts";
 import { pairKey } from "@/lib/badminton-tournament";
@@ -256,8 +256,8 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
   const endMs = sessionEndMs(session);
   const seOpen = selfEvalOpen(session, nowMs);
   // 30/11 : pas d'auto-evaluation avant 2 matchs joues (sauf un eleve qui ne joue pas) ; le verrou tombe a la fin du cours.
-  const gate = seOpen ? await selfEvalGate(session, me.id, nowMs) : { played: 0, blocked: false };
-  const gateText = `Tu pourras t'auto-évaluer après ton ${SELF_EVAL_MIN_MATCHES}e match (${gate.played}/${SELF_EVAL_MIN_MATCHES} joué${gate.played > 1 ? "s" : ""}). Ta forme du jour notée au début reste gardée.`;
+  const gate = seOpen ? await selfEvalGate(session, me.id, nowMs) : { played: 0, need: 0, blocked: false };
+  const gateText = `Tu pourras t'auto-évaluer quand tu auras joué ${gate.need} match${gate.need > 1 ? "s" : ""} (les trois quarts de tes matchs) : ${gate.played}/${gate.need} pour l'instant. Ta forme du jour notée au début reste gardée.`;
   const sentMs = selfEval ? new Date(String(selfEval.submittedAt)).getTime() : null;
   const timing = sentMs !== null ? selfEvalTiming(sentMs, endMs) : !seOpen && nowMs > endMs ? "CLOSED" : null;
   const timingText = timing ? timingComment(timing, me.id, sessionId) : null;
@@ -355,7 +355,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
         <details open={autoeval === "1"} className={`${ui.card} p-3`}>
           <summary className="cursor-pointer select-none flex items-center justify-between gap-2">
             <span className="font-display font-extrabold text-ink">📝 Mon auto-évaluation</span>
-            <span className={cx(ui.chip, selfEval ? ui.chipOk : seOpen ? ui.chipWarn : ui.chipMuted)}>{selfEval ? "envoyée ✅" : seOpen ? (gate.blocked ? `après ${SELF_EVAL_MIN_MATCHES} matchs` : "à remplir") : "non remplie"}</span>
+            <span className={cx(ui.chip, selfEval ? ui.chipOk : seOpen ? ui.chipWarn : ui.chipMuted)}>{selfEval ? "envoyée ✅" : seOpen ? (gate.blocked ? `après ${gate.need} match${gate.need > 1 ? "s" : ""} (${gate.played}/${gate.need})` : "à remplir") : "non remplie"}</span>
           </summary>
           <div className="mt-3">
             {selfEval && timingText && <p className={cx("mb-3 rounded-xl px-3 py-2 text-sm font-semibold", timing === "TOP" || timing === "SUPER" ? "bg-success-soft text-success-ink" : timing === "HOMEWORK" || timing === "NEXT_DAY" ? "bg-warn-soft text-warn-ink" : "bg-danger-soft text-danger-ink")}>💬 {timingText}</p>}

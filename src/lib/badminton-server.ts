@@ -6,7 +6,8 @@ import { isTestClass, notDeleted, readSessionClasses, readSessionGuests, readSes
 import { isSessionOpen, toMs } from "@/lib/scheduling";
 import { BM_FREE, isOfficial, matchState, readKind, readRole, readSets, themeOf, type BmMatch } from "@/lib/badminton";
 import { computeElo, type EloEntry, type EloGame } from "@/lib/badminton-elo";
-import { readGone, readLate, readTourKind, readTourSettings, type HandicapSample, type TourKind, type TourPlayer, type TourSettings } from "@/lib/badminton-tournament";
+import { teamsOf } from "@/lib/badminton-teams";
+import { bracketOf, poolsOf, readGone, readLate, readTourKind, readTourSettings, type HandicapSample, type TourKind, type TourPlayer, type TourSettings } from "@/lib/badminton-tournament";
 import { scoutTargetOf, myRallies, readRally, undoneRallies, readScoutConfig, readStrokeSheet, type MyRally, type Rally, type ScoutConfig, type StrokeSheet } from "@/lib/badminton-scout";
 import { BM_SELF_EVAL_WINDOW_MS } from "@/lib/self-eval-timing";
 import { betsOfMatch, handicapOfMatch } from "@/lib/badminton-constraints";
@@ -269,12 +270,29 @@ export function selfEvalOpen(session: SessionLike, nowMs = Date.now()): boolean 
 // un match compte quand il a un score (en attente de validation ou valide). Apres la fin du cours, plus de match possible :
 // le verrou tombe (sinon un eleve elimine apres un match ne pourrait jamais la remplir, et perdrait son classement ELO).
 export const SELF_EVAL_MIN_MATCHES = 2;
-export async function selfEvalGate(session: SessionLike, userId: string, nowMs = Date.now()): Promise<{ played: number; blocked: boolean }> {
+// 30/11, 11 h (Sartay : « il faut au moins avoir joue 75 % de ses matchs avant que ce soit possible ») : pendant un tournoi,
+// need = 75 % (arrondi au-dessus) de SES matchs connus du tournoi (ni repos, ni adversaire parti, ni tour pas encore tire) ;
+// hors tournoi : SELF_EVAL_MIN_MATCHES. Toujours leve a la fin du cours ; un eleve qui ne joue pas n est pas bloque.
+export const SELF_EVAL_SHARE = 0.75;
+export async function selfEvalGate(session: SessionLike, userId: string, nowMs = Date.now()): Promise<{ played: number; need: number; blocked: boolean }> {
   const played = (await loadMatches(session.id)).filter((m) => (m.playerAId === userId || m.playerBId === userId) && ["PENDING", "VALIDATED"].includes(matchState(m).status)).length;
-  if (played >= SELF_EVAL_MIN_MATCHES || nowMs >= sessionEndMs(session)) return { played, blocked: false };
-  const mine = (await loadTournaments(session.id)).flatMap((t) => t.players.filter((p) => p.studentId === userId));
-  const player = !mine.some((p) => p.gone) && (mine.length > 0 || played > 0);
-  return { played, blocked: player };
+  if (nowMs >= sessionEndMs(session)) return { played, need: 0, blocked: false };
+  const tours = (await loadTournaments(session.id)).sort((x, y) => y.createdAt - x.createdAt);
+  const t = tours.find((x) => x.players.some((p) => p.studentId === userId));
+  const me = t?.players.find((p) => p.studentId === userId);
+  if (!t || !me) return { played, need: SELF_EVAL_MIN_MATCHES, blocked: played > 0 && played < SELF_EVAL_MIN_MATCHES };
+  if (me.gone) return { played, need: 0, blocked: false };
+  const tm = await loadTournamentMatches(t.id);
+  const mine = (p: { a?: string | null; b?: string | null }) => p.a === userId || p.b === userId;
+  const all: { status: string }[] = t.kind === "TEAMS"
+    ? teamsOf(t.players, tm, t.settings).rounds.flatMap((r) => r.rencontres.flatMap((x) => x.matches.filter(mine)))
+    : t.kind === "BRACKET"
+      ? bracketOf(t.players, tm).rounds.flatMap((r) => r.groups.flatMap((g) => g.pairings.filter(mine)))
+      : poolsOf(t.players, tm, t.kind === "HANDICAP" ? t.settings : null, t.settings.poolLegs).flatMap((p) => [...p.rounds.flatMap((r) => r.pairings), ...p.catchUp].filter(mine));
+  const real = all.filter((p) => p.status !== "bye" && p.status !== "gone" && p.status !== "wait");
+  const done = real.filter((p) => p.status === "played" || p.status === "disputed" || p.status === "tie").length;
+  const need = Math.max(1, Math.ceil(real.length * SELF_EVAL_SHARE));
+  return { played: done, need, blocked: real.length > 0 && done < need };
 }
 
 // CLASSEMENT ELO reserve a ceux qui ont rempli leur auto-evaluation (Sartay 26/11 soir : « bonne idee : pour avoir acces
