@@ -107,9 +107,9 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
         // Ce qui se joue dans mon prochain match (26/11) : ce qu'il rapporte selon le score, et ce qu'il faut pour passer devant.
         const stk0 = p && opp && (p.status === "todo" || p.status === "live") ? teamStakes(tour.players, tm, tour.settings, me.id, opp, !!sessionTheme(session.settings) && pairRule(opp)?.theme !== false, handicapWith(opp)) : null;
         const stk = stk0 && p?.money ? doubleStakes(stk0) : stk0; // money time (30/11) : ce match compte double
-        // Mercenaires (30/11) : un nom vide = mercenaire pas encore choisi (fin de ronde) ; 🔁 devant le nom d'un mercenaire.
+        // Renforts (30/11) : un nom vide = renfort pas encore choisi (fin de ronde) ; 🔁 devant le nom d'un renfort.
         const poolOf = (id: string) => tour.players.find((q) => q.studentId === id)?.pool ?? null;
-        const nameIn = (x: { x?: string | null; y?: string | null }, id: string) => (!id ? "🔁 mercenaire (en fin de ronde)" : poolOf(id) !== x.x && poolOf(id) !== x.y ? `🔁 ${tref(id).name}` : tref(id).name);
+        const nameIn = (x: { x?: string | null; y?: string | null }, id: string) => (!id ? "🦸 renfort (en fin de ronde)" : poolOf(id) !== x.x && poolOf(id) !== x.y ? `🦸 ${tref(id).name}` : tref(id).name);
         let need: string | null = null;
         if (stk && rc) {
           const ours = mine.side === 0 ? rc.pts[0] : rc.pts[1], theirs = mine.side === 0 ? rc.pts[1] : rc.pts[0];
@@ -153,7 +153,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
             sub: !!mine.sub,
             scoring: ts.scoring,
             tourId: tour.id,
-            // Mercenaire (30/11) : mon adversaire en est un (et de quelle equipe), ou je le suis moi-meme ; pas encore choisi.
+            // Renfort (30/11) : mon adversaire en est un (et de quelle equipe), ou je le suis moi-meme ; pas encore choisi.
             guestWait: !!p?.guest && p.status === "wait",
             mercenary: p?.guest && opp && mine.rencontre && poolOf(opp) !== mine.rencontre.x && poolOf(opp) !== mine.rencontre.y ? { name: tref(opp).name, from: poolOf(opp) ?? "?" } : null,
             iAmMercenary: !!mine.sub && !!p?.guest,

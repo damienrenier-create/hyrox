@@ -146,7 +146,7 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
         {kind === "POOLS" && "Poules par niveau (A = les meilleurs ELO) : chacun contre chacun dans sa poule, ronde par ronde."}
         {kind === "BRACKET" && "Tableau à têtes de série (selon l'ELO) : à chaque tour, les gagnants jouent les places du haut, les perdants celles du bas. Chacun joue tous les tours : classement final de 1 à N."}
         {kind === "HANDICAP" && "Chacun contre chacun ; le moins bien classé commence chaque set avec des points d'avance pour rendre les matchs serrés. À l'ELO, ces matchs comptent comme entre deux joueurs de même niveau. L'avance se recalcule après chaque match joué, avec l'ELO du moment."}
-        {isTeams && (teamCompose === "DUELS" ? "Les meilleurs sont les coachs (un par équipe), puis les équipes sont faites par tranches, en serpent : chaque duel oppose deux joueurs de même niveau (l'équipe du coach le plus fort reçoit le n°2 le plus faible). Les joueurs sont rangés par ELO de forme (l'ELO + la moitié de ses 5 derniers matchs) et ceux qui ont moins de 10 matchs au classement sont répartis entre les équipes." : "Les meilleurs ELO sont les coachs (un par équipe) ; les équipes ont le même nombre de joueurs (à un près) et des totaux d'ELO les plus proches possible.")}{isTeams && " À chaque rencontre, les têtes de série s'affrontent (1er contre 1er, 2e contre 2e…). Une équipe a un joueur de moins ? Son « trou » se joue en fin de ronde : le joueur en trop affronte un mercenaire, le joueur d'une autre équipe le plus proche de son ELO qui a déjà joué son match (ses points vont à l'équipe incomplète). Chaque victoire rapporte à l'équipe les points ELO gagnés ; une défaite ne rapporte rien."}
+        {isTeams && (teamCompose === "DUELS" ? "Les meilleurs sont les coachs (un par équipe), puis les équipes sont faites par tranches, en serpent : chaque duel oppose deux joueurs de même niveau (l'équipe du coach le plus fort reçoit le n°2 le plus faible). Les joueurs sont rangés par ELO de forme (l'ELO + la moitié de ses 5 derniers matchs) et ceux qui ont moins de 10 matchs au classement sont répartis entre les équipes." : "Les meilleurs ELO sont les coachs (un par équipe) ; les équipes ont le même nombre de joueurs (à un près) et des totaux d'ELO les plus proches possible.")}{isTeams && " À chaque rencontre, les têtes de série s'affrontent (1er contre 1er, 2e contre 2e…). Une équipe a un joueur de moins ? Son « trou » se joue en fin de ronde : le joueur en trop affronte un renfort, le joueur d'une autre équipe le plus proche de son ELO qui a déjà joué son match (ses points vont à l'équipe incomplète ; s'il gagne, il reçoit un petit bonus d'ELO). Chaque victoire rapporte à l'équipe les points ELO gagnés ; une défaite ne rapporte rien."}
       </p>
       {/* Reglages : ils passent a la ligne au lieu de se chevaucher (12/11 : « l onglet pour regler le nombre de sets se chevauche »). */}
       <div className="flex flex-wrap gap-x-6 gap-y-3">
@@ -197,7 +197,7 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
         {isTeams && (
           <label className="flex items-start gap-2 max-w-md">
             <input type="checkbox" className={cx(ui.check, "mt-0.5")} checked={moneyTime} onChange={(e) => setMoneyTime(e.target.checked)} />
-            <span className="text-sm"><b>💰 Money time</b> : le dernier match de chaque rencontre (le décisif) rapporte le double de points à l&apos;équipe. De quoi relancer une rencontre perdue d&apos;avance ! Jamais sur un match de mercenaire.</span>
+            <span className="text-sm"><b>💰 Money time</b> : le dernier match de chaque rencontre (le décisif) rapporte le double de points à l&apos;équipe. De quoi relancer une rencontre perdue d&apos;avance ! Jamais sur un match de renfort.</span>
           </label>
         )}
         {isTeams && (timed || settings.sets === 2) && (
@@ -976,11 +976,11 @@ function TeamsBoard({ st, t, onRule }: { st: TeamsState; t: TourView; onRule?: O
     const score = p.sets ? p.sets.map(([x, y]) => `${x}-${y}`).join(" ") : "–";
     return (
       <p className="flex flex-wrap items-baseline gap-x-1">
-        {p.wave === 2 && <span className="text-xs text-accent-ink">{p.guest ? "🔁 mercenaire ·" : "en plus ·"}</span>}
+        {p.wave === 2 && <span className="text-xs text-accent-ink">{p.guest ? "🦸 renfort ·" : "en plus ·"}</span>}
         {p.money && <span className="text-xs font-black text-accent-ink" title="Money time : ses points comptent double">💰 ×2</span>}
-        <span className={cx(p.winner === "A" && "font-bold")}>{p.a ? who(p.a) : <span className="text-ink-3">mercenaire en fin de ronde</span>}</span>
+        <span className={cx(p.winner === "A" && "font-bold")}>{p.a ? who(p.a) : <span className="text-ink-3">renfort en fin de ronde</span>}</span>
         <span className="tabular-nums font-bold">{score}</span>
-        <span className={cx(p.winner === "B" && "font-bold")}>{p.b ? who(p.b) : <span className="text-ink-3">mercenaire en fin de ronde</span>}</span>
+        <span className={cx(p.winner === "B" && "font-bold")}>{p.b ? who(p.b) : <span className="text-ink-3">renfort en fin de ronde</span>}</span>
         {p.status === "played" && (p.pts[0] || p.pts[1]) ? <span className="text-xs text-success-ink font-bold">{p.pts[0] ? `+${p.pts[0]}` : ""}{p.pts[0] && p.pts[1] ? " / " : ""}{p.pts[1] ? `+${p.pts[1]}` : ""}</span> : null}
         <span className="text-xs">{p.status === "played" ? "" : tagOf(p.status)}</span>
         {onRule && p.a && p.b && (p.status === "todo" || p.status === "disputed") && <MatchPoints t={t} a={p.a} b={p.b} onRule={onRule} />}

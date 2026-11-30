@@ -275,8 +275,8 @@ function lineOf(e: BmEvent, who: string, nameOf: (id: string) => string, players
   if (e.kind === "HANDICAP") { const h = handicapOfMatch({ events: [e] }); const n = h ? Math.max(h[0], h[1]) : 0; return { at: e.at, icon: "⚖️", text: h && n ? `Handicap : ${players[h[0] ? 0 : 1]} commence chaque set avec ${n} point${n > 1 ? "s" : ""} d'avance` : "Handicap : aucun point d'avance (même niveau)" }; }
   if (e.kind === "BET") { const b = betsOfMatch({ events: [e] }); return { at: e.at, icon: "🎯", text: `Mises de certitude : ${players[0]} ${b?.[0] ?? "pas de mise"} · ${players[1]} ${b?.[1] ?? "pas de mise"}` }; }
   if (e.kind === "THEME") { const t = readTheme(e.data); return { at: e.at, icon: "🎲", text: `Match à thème : ${t ? themeText(t) : "classique"}` }; }
-  // Mercenaire (30/11) : match d'un joueur venu d'une autre equipe pour boucher le trou d'une equipe incomplete.
-  if (e.kind === "GUEST") return { at: e.at, icon: "🔁", text: "Match de mercenaire (tournoi par équipes) : un joueur d'une autre équipe remplace le joueur qui manque" };
+  // Renfort (30/11) : match d'un joueur venu d'une autre equipe pour boucher le trou d'une equipe incomplete.
+  if (e.kind === "GUEST") return { at: e.at, icon: "🔁", text: "Match de renfort (tournoi par équipes) : un joueur d'une autre équipe vient en renfort de l'équipe incomplète" };
   if (e.kind === "REMATCH") return { at: e.at, icon: "🔁", text: `Revanche rapide confirmée par ${who} : un des deux joueurs doit la signer` };
   if (e.kind === "WITNESS_ASK") {
     const by = nameOf(e.authorId);

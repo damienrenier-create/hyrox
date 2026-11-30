@@ -67,6 +67,13 @@ function toMatches(rows: MatchRow[], events: EventRow[], keepScouting = false): 
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
+// Renfort d'un tournoi par equipes (30/11) : le cote du joueur venu d'une autre equipe (ligne GUEST : le joueur en trop).
+function renfortSide(m: BmMatch): "A" | "B" | null {
+  const e = m.events.find((x) => x.kind === "GUEST");
+  const extra = (e?.data as { extra?: unknown } | null | undefined)?.extra;
+  return typeof extra === "string" && extra ? (extra === m.playerAId ? "B" : "A") : null;
+}
+
 // ===== Tournois (Sartay 09/11, regles dans src/lib/badminton-tournament.ts) =====
 export type BmTournament = { id: string; sessionId: string | null; kind: TourKind; label: string; settings: TourSettings; createdAt: number; closedAt: number | null; players: TourPlayer[] };
 // Les tournois d'une seance (`sessionId`), ou tous ceux qui ne sont pas clos (`null`, pour les continuer ailleurs).
@@ -137,7 +144,7 @@ export async function loadEloBoard(): Promise<EloBoard> {
   for (const m of matches) {
     const st = matchState(m);
     if (!isOfficial(m, st) || test.has(m.playerAId) !== test.has(m.playerBId)) continue;
-    games.push({ matchId: m.id, at: m.createdAt, a: m.playerAId, b: m.playerBId, sets: st.sets!, result: st.result!, even: (!!m.tournamentId && even.has(m.tournamentId)) || !!handicapOfMatch(m), themed: !!themeOf(m), bets: betsOfMatch(m) });
+    games.push({ matchId: m.id, at: m.createdAt, a: m.playerAId, b: m.playerBId, sets: st.sets!, result: st.result!, even: (!!m.tournamentId && even.has(m.tournamentId)) || !!handicapOfMatch(m), themed: !!themeOf(m), bets: betsOfMatch(m), renfort: renfortSide(m) });
   }
   return { entries: computeElo(games), people, test };
 }
