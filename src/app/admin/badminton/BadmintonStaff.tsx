@@ -82,8 +82,10 @@ export function BadmintonStaff({ myScouts = NO_SCOUTS, voteDetail = [], noVote =
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   }
 
-  // Scouting du prof (26/11) : toujours, sans deverrouillage (hors matchs libres), toutes les couches.
-  const profScout = !free && scoutCfg ? { court: scoutCfg.court, level: 4 } : null;
+  // Scouting du prof (26/11) : toujours, sans deverrouillage (hors matchs libres). Couches : celles de la classe (30/11,
+  // Sartay : « trop difficile de noter d'ou le volant part ; le plus important c'est l'impact, d'ou il part c'est pour plus
+  // tard ») ; avant : toutes (4), avec le 2e toucher du frappeur.
+  const profScout = !free && scoutCfg ? { court: scoutCfg.court, level: scoutCfg.level } : null;
   return (
     <NotedProvider ids={noted}>
     {/* Scouting verrouille par defaut (26/11) : le nom d un eleve permet de le deverrouiller pour ce cours. */}
