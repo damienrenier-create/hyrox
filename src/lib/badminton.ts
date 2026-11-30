@@ -24,6 +24,7 @@
 
 import { readTheme, themeText, type BmTheme } from "@/lib/badminton-themes";
 import { betsOfMatch, handicapOfMatch, type BmBets } from "@/lib/badminton-constraints";
+import { tipsOfMatch, type TipId } from "@/lib/badminton-tips";
 
 export type BmSet = [number, number]; // points de A, points de B
 export type BmRole = "PLAYER" | "REFEREE" | "STAFF" | "WITNESS";
@@ -33,7 +34,7 @@ export type BmRole = "PLAYER" | "REFEREE" | "STAFF" | "WITNESS";
 // SCOUTING (26/11, Sartay : « le scouting n'est pas l'arbitrage ! il ne compte pas dans les points ELO, les points sont a
 // titre indicatif ») : 1re ligne d'une OBSERVATION de scouting ; ce « match » n'est jamais un vrai match (ni ELO, ni tournoi,
 // ni liste des matchs, ni arbitrage) : les chargeurs l'ecartent, seuls le scouting et son tableau en direct le lisent.
-export type BmKind = "SCORE" | "VALIDATE" | "DISPUTE" | "CANCEL" | "LIVE" | "WITNESS_ASK" | "WITNESS" | "WITNESS_NO" | "REMATCH" | "THEME" | "RALLY" | "SCOUT" | "SCOUTING" | "UNRALLY" | "HANDICAP" | "BET" | "STROKE";
+export type BmKind = "SCORE" | "VALIDATE" | "DISPUTE" | "CANCEL" | "LIVE" | "WITNESS_ASK" | "WITNESS" | "WITNESS_NO" | "REMATCH" | "THEME" | "RALLY" | "SCOUT" | "SCOUTING" | "UNRALLY" | "HANDICAP" | "BET" | "STROKE" | "TIPS";
 // UNRALLY (26/11, Sartay : « un bouton clair pour annuler la derniere frappe / impact, eviter un missclic ») : l'impact
 // `targetId` est annule (rien n'est efface : la ligne RALLY reste, l'analyse l'ignore).
 export type BmEvent = { id: string; kind: BmKind; sets: BmSet[] | null; authorId: string; role: BmRole; at: number; targetId?: string | null; data?: unknown };
@@ -49,7 +50,7 @@ export const BM_MAX_POINTS = 99;
 export const BM_DUPLICATE_MS = 20 * 60_000;
 
 const isRole = (v: unknown): v is BmRole => v === "PLAYER" || v === "REFEREE" || v === "STAFF" || v === "WITNESS";
-const isKind = (v: unknown): v is BmKind => v === "SCORE" || v === "VALIDATE" || v === "DISPUTE" || v === "CANCEL" || v === "LIVE" || v === "WITNESS_ASK" || v === "WITNESS" || v === "WITNESS_NO" || v === "REMATCH" || v === "THEME" || v === "RALLY" || v === "SCOUT" || v === "SCOUTING" || v === "UNRALLY" || v === "HANDICAP" || v === "BET" || v === "STROKE";
+const isKind = (v: unknown): v is BmKind => v === "SCORE" || v === "VALIDATE" || v === "DISPUTE" || v === "CANCEL" || v === "LIVE" || v === "WITNESS_ASK" || v === "WITNESS" || v === "WITNESS_NO" || v === "REMATCH" || v === "THEME" || v === "RALLY" || v === "SCOUT" || v === "SCOUTING" || v === "UNRALLY" || v === "HANDICAP" || v === "BET" || v === "STROKE" || v === "TIPS";
 // Theme d'un match (24/11) : celui de sa ligne THEME, sinon aucun.
 export const themeOf = (m: BmMatch): BmTheme | null => readTheme(m.events.find((e) => e.kind === "THEME")?.data);
 export const readRole = (v: unknown): BmRole => (isRole(v) ? v : "PLAYER");
@@ -241,7 +242,7 @@ export const ROLE_TEXT: Record<BmRole, string> = { PLAYER: "joueur", REFEREE: "a
 export type BmHistoryLine = { at: number; icon: string; text: string };
 export function historyOf(m: BmMatch, nameOf: (id: string) => string): BmHistoryLine[] {
   // Les echanges notes par l'arbitre (RALLY) ne s'affichent pas ici : ils sont dans le scouting.
-  const events = [...m.events].filter((e) => e.kind !== "RALLY" && e.kind !== "SCOUT" && e.kind !== "SCOUTING" && e.kind !== "UNRALLY" && e.kind !== "STROKE").sort((x, y) => x.at - y.at);
+  const events = [...m.events].filter((e) => e.kind !== "RALLY" && e.kind !== "SCOUT" && e.kind !== "SCOUTING" && e.kind !== "UNRALLY" && e.kind !== "STROKE" && e.kind !== "TIPS").sort((x, y) => x.at - y.at);
   let first = true;
   let afterLive = false;
   const out: BmHistoryLine[] = [];
@@ -336,6 +337,8 @@ export type BmView = {
   theme: BmTheme | null; // match a theme (24/11)
   handicap: BmSet | null; // points d'avance [A, B] au debut de chaque set (contrainte de la lecon, 26/11 soir)
   bets: BmBets | null; // mises de certitude [A, B], revelees des que le match existe
+  // Pistes d'amelioration de l'arbitre-coach (30/11) : le joueur voit les siennes, l'arbitre celles qu'il a donnees, le prof toutes.
+  tips: { by: BmPersonRef; target: "A" | "B"; ids: TipId[] }[];
   witnesses: { count: number; needed: number; asked: BmPersonRef[]; attested: BmPersonRef[]; declined: BmPersonRef[] };
   // referee : reprendre l'arbitrage en direct ; attest / decline : temoin d'un match libre ; askWitness : demander un temoin
   can: { validate: boolean; correct: boolean; dispute: boolean; cancel: boolean; referee: boolean; attest: boolean; decline: boolean; askWitness: boolean };
@@ -391,6 +394,7 @@ export function viewOf(m: BmMatch, viewerId: string, staff: boolean, ref: (id: s
     theme: themeOf(m),
     handicap: handicapOfMatch(m),
     bets: betsOfMatch(m),
+    tips: tipsOfMatch(m).filter((t) => staff || t.by === viewerId || t.target === viewerId).flatMap((t) => (t.target === m.playerAId || t.target === m.playerBId ? [{ by: ref(t.by), target: t.target === m.playerAId ? ("A" as const) : ("B" as const), ids: t.ids }] : [])),
     witnesses: { count: witnessIds.length, needed: BM_WITNESSES_NEEDED, asked: st.asked.map(ref), attested: st.attested.map((s) => ref(s.id)), declined: st.declined.map(ref) },
     can: {
       // Prof : valider un match a signer, conteste, ou encore en direct (il le termine avec le score du moment) ; match libre :

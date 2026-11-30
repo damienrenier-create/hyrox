@@ -10,6 +10,7 @@ import { StudentName } from "./StudentName";
 import { askWitnessAction, attestMatchAction, cancelMatchAction, correctMatchAction, disputeMatchAction, editRallyAction, finishLiveMatchAction, liveRallyAction, liveScoreAction, undoRallyAction, setSessionConstraintsAction, setSessionThemeAction, validateMatchAction, type BmResult } from "@/app/eleve/badminton-actions";
 import { CourtPad, HowPicker } from "./BadmintonCourt";
 import { multText, type BmBets } from "@/lib/badminton-constraints";
+import { tipOf } from "@/lib/badminton-tips";
 import { CONCEDED, COURT_LENGTH, END_KINDS, END_STROKES, courtWidth, howInfo, howOf, howOptions, type CourtKind, type HowOption, type RallyHow } from "@/lib/badminton-scout";
 import { btn, cx, ui } from "@/lib/ui";
 
@@ -152,6 +153,22 @@ export function MatchCard({ v, viewerId, staff = false, compact = false, onRefer
           )}
         </div>
       </div>
+      {/* Arbitre-coach (30/11) : le joueur voit SES pistes ; l'arbitre et le prof, celles de chaque joueur. */}
+      {v.tips.length > 0 && (
+        <div className="rounded-xl bg-accent-soft/40 px-2 py-1.5 text-sm space-y-0.5">
+          {v.meSide ? (
+            <>
+              <p className="font-bold">💡 Tes pistes d&apos;amélioration{v.tips[0] ? <span className="font-normal text-ink-2"> (de {v.tips[0].by.name})</span> : null}</p>
+              <ul className="list-disc pl-5">{[...new Set(v.tips.flatMap((t) => t.ids))].map((id) => <li key={id}>{tipOf(id)?.you}</li>)}</ul>
+            </>
+          ) : (
+            <>
+              <p className="font-bold">💡 Pistes d&apos;amélioration{staff ? <span className="font-normal text-ink-2"> (de {[...new Set(v.tips.map((t) => t.by.name))].join(", ")})</span> : " données"}</p>
+              {(["A", "B"] as const).map((side) => { const ids = [...new Set(v.tips.filter((t) => t.target === side).flatMap((t) => t.ids))]; return ids.length ? <p key={side}><b>{(side === "A" ? v.a : v.b).name.split(" ")[0]}</b> : {ids.map((id) => tipOf(id)?.short).join(", ")}</p> : null; })}
+            </>
+          )}
+        </div>
+      )}
       {!compact && (
         <ul className="text-xs text-ink-2 space-y-0.5">
           {v.history.map((h, i) => <li key={i}><span className="tabular-nums text-ink-3">{hm(h.at)}</span> {h.icon} {h.text}</li>)}
@@ -676,11 +693,11 @@ Ton observation est enregistrée telle quelle (score noté : ${score}). C'est no
 
 // ===== Contraintes de la lecon (Sartay 26/11 soir, src/lib/badminton-constraints.ts) : ⚖️ handicap et 🎯 mises =====
 // Comme le theme : pour les matchs crees ensuite dans la seance (tous : poules, tableau, equipes, matchs du cours).
-export function ConstraintsPanel({ sessionId, handicap, bet }: { sessionId: string; handicap: { eloPerPoint: number } | null; bet: boolean }) {
+export function ConstraintsPanel({ sessionId, handicap, bet, tips = false }: { sessionId: string; handicap: { eloPerPoint: number } | null; bet: boolean; tips?: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
-  const set = (patch: { handicap?: boolean; bet?: boolean }) => {
+  const set = (patch: { handicap?: boolean; bet?: boolean; tips?: boolean }) => {
     setError("");
     start(async () => {
       const r = await setSessionConstraintsAction(sessionId, patch);
@@ -688,10 +705,10 @@ export function ConstraintsPanel({ sessionId, handicap, bet }: { sessionId: stri
       else router.refresh();
     });
   };
-  const on = !!handicap || bet;
+  const on = !!handicap || bet || tips;
   return (
     <details className={cx(ui.cardPad, on && "border-accent")}>
-      <summary className="cursor-pointer font-bold">⚙️ Contraintes : {[handicap && "⚖️ handicap", bet && "🎯 mises"].filter(Boolean).join(" · ") || "aucune"}</summary>
+      <summary className="cursor-pointer font-bold">⚙️ Contraintes : {[handicap && "⚖️ handicap", bet && "🎯 mises", tips && "🧑‍🏫 arbitre-coach"].filter(Boolean).join(" · ") || "aucune"}</summary>
       <div className="mt-3 space-y-3 text-sm">
         <label className="flex items-start gap-2">
           <input type="checkbox" className={cx(ui.check, "mt-0.5")} checked={!!handicap} disabled={pending} onChange={(e) => set({ handicap: e.target.checked })} />
@@ -700,6 +717,11 @@ export function ConstraintsPanel({ sessionId, handicap, bet }: { sessionId: stri
         <label className="flex items-start gap-2">
           <input type="checkbox" className={cx(ui.check, "mt-0.5")} checked={bet} disabled={pending} onChange={(e) => set({ bet: e.target.checked })} />
           <span><b>🎯 Mises de certitude</b> : avant son match, chaque élève mise de 0 à 5 sur sa victoire (secret jusqu&apos;au lancement du match). Ses points ELO gagnés ou perdus sont multipliés : 0 = ×0,8 · 1 = ×0,9 · 2 = ×1 · 3 = ×1,2 · 4 = ×1,5 · 5 = ×1,7. Pas les points d&apos;équipe.</span>
+        </label>
+        {/* Arbitre-coach (Sartay 30/11) : pistes d amelioration obligatoires a la fin de chaque arbitrage. */}
+        <label className="flex items-start gap-2">
+          <input type="checkbox" className={cx(ui.check, "mt-0.5")} checked={tips} disabled={pending} onChange={(e) => set({ tips: e.target.checked })} />
+          <span><b>🧑‍🏫 Arbitre-coach</b> : à la fin de chaque match qu&apos;il arbitre, l&apos;élève donne au moins une piste d&apos;amélioration à chaque joueur (jeu long, jeu court, services, précision, règles, visualisation, placement, technique, combativité, stratégie, agressivité). Chaque joueur voit les siennes sur la fiche du match ; vous voyez tout. Pour les matchs arbitrés à partir du moment où la case est cochée.</span>
         </label>
         {error && <p className={ui.alertErr}>{error}</p>}
         <p className={ui.hint}>Pour les matchs créés ensuite dans cette séance ; un match déjà lancé garde ses règles. Cumulable avec un thème.</p>

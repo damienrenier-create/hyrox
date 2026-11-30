@@ -26,6 +26,8 @@ import type { TourCardData } from "./BadmintonClient";
 import { matchState, viewOf, type BmMatch, type BmPersonRef } from "@/lib/badminton";
 import { refereeInvites } from "@/lib/badminton-ref-invite";
 import type { RefInviteData } from "./RefereeInvite";
+import type { TipsDueData } from "./TipsBox";
+import { readCoachTips, tipsDue } from "@/lib/badminton-tips";
 import { readQuizOpen, readSessionClasses } from "@/lib/session-roles";
 import { toMs } from "@/lib/scheduling";
 import { TopBar } from "../../../_components/TopBar";
@@ -147,6 +149,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
             sub: !!mine.sub,
             scoring: ts.scoring,
             tourId: tour.id,
+            members: mine.team.members.map((m) => ({ id: m.id, name: tref(m.id).name, coach: m.id === mine.team.coach, me: m.id === me.id, pts: m.pts, played: m.played, won: m.won, away: m.away, late: m.late })),
             // « Pret » (26/11) : seulement si je joue dans la prochaine vague au temps et que son chrono n'est pas lance.
             ready: (() => { const rs = readyState(st, ts); return rs && rs.expected.includes(me.id) ? { me: rs.ready.includes(me.id), count: rs.ready.length, total: rs.expected.length } : null; })(),
             stakes: stk ? { win: stk.win, lose: stk.lose, draw: stk.draw, chance: Math.round(stk.chance * 100), need, scoring: stk.scoring, coef: Math.round(stk.coef * 10) / 10, target: stk.target } : null,
@@ -310,8 +313,14 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
     let courts = new Map<string, string | null>();
     try { courts = tourCourts(tourNow, tm); } catch { /* sans terrains plutot qu une page en panne */ }
     const inv = refereeInvites(tourNow, tm, present, busy, courts).get(me.id);
-    if (inv) refInvite = { a: ref(inv.a), b: ref(inv.b), court: courts.get(pairKey(inv.a, inv.b)) ?? null, label: inv.label };
+    if (inv) refInvite = { a: ref(inv.a), b: ref(inv.b), court: courts.get(pairKey(inv.a, inv.b)) ?? null, label: inv.label, coach: !!readCoachTips(session.settings) };
   }
+  // Arbitre-coach (30/11) : les matchs que j'ai arbitres (score donne depuis que le prof a coche la contrainte) sans mes pistes.
+  const coachTips = readCoachTips(session.settings);
+  const myTipsDue: TipsDueData[] = coachTips && writable ? matches.flatMap((m) => {
+    const st = matchState(m);
+    return tipsDue(m, me.id, coachTips.since, st.status) ? [{ matchId: m.id, a: ref(m.playerAId), b: ref(m.playerBId), score: (st.sets ?? []).map(([x, y]) => `${x}-${y}`).join(" ") }] : [];
+  }) : [];
   // Analyse de MON scouting (Sartay 24/11 : « a la fin de chaque cours, l'eleve pourra, s'il a rempli son auto-eval,
   // demander a recevoir l'analyse de son scouting ») : ce cours, et tous mes cours ; seulement apres l'auto-evaluation.
   const myScout = selfEval ? await loadPlayerScouting(me.id) : null;
@@ -366,6 +375,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
         strokeTaken={strokeTaken}
         handicapOn={!!cons.handicap}
         refInvite={refInvite}
+        tipsDue={myTipsDue}
       />
       <section id="auto-eval" className="max-w-xl mx-auto px-4 pb-10">
         <details open={autoeval === "1"} className={`${ui.card} p-3`}>

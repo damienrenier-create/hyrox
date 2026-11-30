@@ -15,6 +15,7 @@ import { ELO_START } from "@/lib/badminton-elo";
 import { VOTE_NONE, latestVotes, opponentsToday, readCoachVotes, voteChangeable, voteGroup, voteOpen, type VoteKind } from "@/lib/badminton-vote";
 import { betPair, betsAtCreation, headStartOf, readBet, readPendingBets, readSessionConstraints, type BmBets } from "@/lib/badminton-constraints";
 import { isTestClass } from "@/lib/session-roles";
+import { readTipIds } from "@/lib/badminton-tips";
 import { toMs } from "@/lib/scheduling";
 
 // Badminton (Sartay 20/10) : chaque action AJOUTE une ligne au journal du match (BadmintonEvent), rien n'est jamais
@@ -621,7 +622,7 @@ export async function setSessionThemeAction(sessionId: string, raw: unknown): Pr
 
 // Contraintes de la lecon (26/11 soir) : ⚖️ handicap (bareme calcule sur les matchs deja joues) et 🎯 mises, pour les
 // matchs crees ensuite (ceux deja crees gardent leurs regles).
-export async function setSessionConstraintsAction(sessionId: string, patch: { handicap?: boolean; bet?: boolean }): Promise<BmResult> {
+export async function setSessionConstraintsAction(sessionId: string, patch: { handicap?: boolean; bet?: boolean; tips?: boolean }): Promise<BmResult> {
   const c = await context(sessionId);
   if ("error" in c) return c;
   if (!c.staff || !c.session) return { error: "Réservé aux profs." };
@@ -630,6 +631,8 @@ export async function setSessionConstraintsAction(sessionId: string, patch: { ha
   const next = { ...((row?.settings ?? {}) as Record<string, unknown>) };
   if (patch.handicap !== undefined) next.handicap = patch.handicap ? { on: true, eloPerPoint: cal?.eloPerPoint ?? HANDICAP_ELO_PER_POINT } : { on: false };
   if (patch.bet !== undefined) next.bet = patch.bet;
+  // Arbitre-coach (30/11) : les matchs arbitres a partir de maintenant (pas ceux d'avant la case cochee).
+  if (patch.tips !== undefined) next.coachTips = patch.tips ? { on: true, since: Date.now() } : { on: false };
   await db.orm.public.Session.where({ id: c.session.id }).update({ settings: JSON.parse(JSON.stringify(next)) });
   done(c.session.id);
   return { ok: true };
@@ -1063,6 +1066,27 @@ export async function liveScoreAction(matchId: string, rawSets: BmSet[]): Promis
 }
 
 // « Fin du match » : le score final de l'arbitre (les sets restes a 0-0 sont retires), valide d'office.
+// Arbitre-coach (Sartay 30/11) : l'arbitre donne au moins une piste d'amelioration a CHAQUE joueur du match qu'il vient
+// d'arbitrer (liste fixe, src/lib/badminton-tips.ts). Une ligne TIPS par joueur, ajoutee au journal (rien n'est efface :
+// redonner ses pistes ajoute des lignes, la derniere fait foi).
+export async function giveTipsAction(matchId: string, raw: { playerId: string; ids: string[] }[]): Promise<BmResult> {
+  const x = await matchCtx(matchId);
+  if ("error" in x) return x;
+  const { c, m, st } = x;
+  if (!c.staff && (c.userId !== m.createdById || c.userId === m.playerAId || c.userId === m.playerBId)) return { error: "Seul l'arbitre de ce match donne ses pistes." };
+  if (st.status === "CANCELLED") return { error: "Ce match a été annulé." };
+  if (st.status === "LIVE") return { error: "Termine d'abord le match." };
+  const list = Array.isArray(raw) ? raw : [];
+  const of = (id: string) => readTipIds({ ids: list.find((t) => t && t.playerId === id)?.ids });
+  const a = of(m.playerAId), b = of(m.playerBId);
+  if (!a.length || !b.length) return { error: "Choisis au moins une piste pour chacun des deux joueurs." };
+  const role: BmRole = c.staff ? "STAFF" : "REFEREE";
+  await addEventData(m.id, m.sessionId, "TIPS", c.userId, role, { ids: a }, m.playerAId);
+  await addEventData(m.id, m.sessionId, "TIPS", c.userId, role, { ids: b }, m.playerBId);
+  done(m.sessionId);
+  return { ok: true };
+}
+
 export async function finishLiveMatchAction(matchId: string, rawSets: BmSet[]): Promise<BmResult> {
   const x = await liveCtx(matchId);
   if ("error" in x) return x;

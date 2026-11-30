@@ -14,6 +14,7 @@ import { BET_LEVELS, BET_TEXT, multText, type BmBets } from "@/lib/badminton-con
 import { BetBox, type BetData } from "./BetBox";
 import { VoteBox, type VoteData } from "./VoteBox";
 import { RefereeInvite, type RefInviteData } from "./RefereeInvite";
+import { TipsBox, type TipsDueData } from "./TipsBox";
 import { StrokeScoutBoard, type StrokeResume } from "../../../_components/StrokeScoutBoard";
 
 // Ecran eleve du badminton (telephone) : « à signer » en haut, puis « Encoder un match » (j'ai joue / j'ai arbitre),
@@ -31,6 +32,8 @@ export type TeamCardData = {
   sub: boolean; // remplacant d'un joueur parti d'une autre equipe (26/11)
   scoring: "ELO" | "POINTS"; // comment l'equipe marque (26/11)
   tourId: string;
+  // Mon equipe (30/11, Sartay : « l'acces a leur equipe pour les joueurs ») : les joueurs, le coach, leurs points (pas d'ELO).
+  members?: { id: string; name: string; coach: boolean; me: boolean; pts: number; played: number; won: number; away: boolean; late: boolean }[];
   // « Pret » avant un match au temps (26/11) : moi, et combien sur combien.
   ready: { me: boolean; count: number; total: number } | null;
   stakes: { win: [number, number]; lose: [number, number]; draw: [number, number] | null; chance: number; need: string | null; scoring: "ELO" | "POINTS"; coef: number; target: number } | null;
@@ -39,7 +42,7 @@ export type TeamCardData = {
 };
 // scout (24/11) : le terrain et les couches de cet eleve quand il arbitre en direct ; scoutable (null = scouting verrouille pour lui, 26/11) : les matchs de la seance
 // qu'il peut observer pour remplir la fiche technique d'un joueur.
-export function BadmintonClient({ sessionId, meId, writable, roster, toSign, mine, refereed, free = false, toAttest = [], witnessed = [], tour = null, liveRules = {}, theme = null, scout = null, scoutable = null, scoutPicks = null, scoutPlayFirst = false, scoutResume = [], vote = null, strokesOn = false, bet = null, betTour = false, betLesson = false, handicapOn = false, strokeResume = [], strokeTaken = [], refInvite = null }: { refInvite?: RefInviteData | null; vote?: VoteData[] | null; strokesOn?: boolean; bet?: BetData | null; betTour?: boolean; betLesson?: boolean; handicapOn?: boolean; strokeResume?: StrokeResume[]; strokeTaken?: string[]; theme?: BmTheme | null; scout?: LiveScout | null; scoutable?: BmView[] | null; scoutPicks?: ScoutPickView[] | null; scoutPlayFirst?: boolean; scoutResume?: { id: string; aName: string; bName: string; sets: BmSet[] }[]; sessionId: string; meId: string; writable: boolean; roster: BmPersonRef[]; toSign: BmView[]; mine: BmView[]; refereed: BmView[]; free?: boolean; toAttest?: BmView[]; witnessed?: BmView[]; tour?: TourCardData | null; liveRules?: Record<string, LiveRule & { target: number }> }) {
+export function BadmintonClient({ sessionId, meId, writable, roster, toSign, mine, refereed, free = false, toAttest = [], witnessed = [], tour = null, liveRules = {}, theme = null, scout = null, scoutable = null, scoutPicks = null, scoutPlayFirst = false, scoutResume = [], vote = null, strokesOn = false, bet = null, betTour = false, betLesson = false, handicapOn = false, strokeResume = [], strokeTaken = [], refInvite = null, tipsDue = [] }: { tipsDue?: TipsDueData[]; refInvite?: RefInviteData | null; vote?: VoteData[] | null; strokesOn?: boolean; bet?: BetData | null; betTour?: boolean; betLesson?: boolean; handicapOn?: boolean; strokeResume?: StrokeResume[]; strokeTaken?: string[]; theme?: BmTheme | null; scout?: LiveScout | null; scoutable?: BmView[] | null; scoutPicks?: ScoutPickView[] | null; scoutPlayFirst?: boolean; scoutResume?: { id: string; aName: string; bName: string; sets: BmSet[] }[]; sessionId: string; meId: string; writable: boolean; roster: BmPersonRef[]; toSign: BmView[]; mine: BmView[]; refereed: BmView[]; free?: boolean; toAttest?: BmView[]; witnessed?: BmView[]; tour?: TourCardData | null; liveRules?: Record<string, LiveRule & { target: number }> }) {
   const router = useRouter();
   const pulse = useCallback(() => badmintonPulseAction(sessionId), [sessionId]);
   // Arbitrage en direct en cours sur ce telephone (tableau de score plein ecran).
@@ -62,6 +65,8 @@ export function BadmintonClient({ sessionId, meId, writable, roster, toSign, min
       {live && <LiveBoard key={live.id} matchId={live.id} aName={live.aName} bName={live.bName} initialSets={live.sets} initialTarget={live.target} rule={live.rule} theme={live.theme} headStart={live.head ?? null} bets={live.bets ?? null} scout={live.scouting ? scout : null} scouting={!!live.scouting} focus={live.focus ?? null} onClose={() => setLive(null)} />}
       {strokes && <StrokeScoutBoard key={strokes.id} obs={strokes} onClose={() => setStrokes(null)} />}
       {vote && vote.length > 0 && <VoteBox sessionId={sessionId} votes={vote} />}
+      {/* Arbitre-coach (30/11) : les pistes d amelioration du match que je viens d arbitrer, avant toute autre proposition. */}
+      {writable && tipsDue.length > 0 && <TipsBox due={tipsDue} hidden={!!live || !!strokes} />}
       {!writable && <p className={ui.alertInfo}>La séance est terminée depuis plus de 24 h : tu peux seulement consulter tes matchs.</p>}
       {theme && writable && <p className={ui.alertInfo}>🎲 <b>Matchs à thème aujourd&apos;hui : {themeText(theme)}.</b> {THEME_KINDS.find((k) => k.id === theme.kind)?.rule} Le mieux : un arbitre en direct (« J&apos;arbitre »), qui applique la règle à chaque échange.</p>}
       {handicapOn && writable && <p className={ui.alertInfo}>⚖️ <b>Matchs à handicap aujourd&apos;hui</b> : le moins bien classé commence chaque set avec des points d&apos;avance (selon l&apos;écart d&apos;ELO) ; comptez-les dans le score final.</p>}
@@ -74,7 +79,7 @@ export function BadmintonClient({ sessionId, meId, writable, roster, toSign, min
         </section>
       )}
       {tour && (tour.team ? <TeamCard t={tour} team={tour.team} canPlay={writable} onPlay={playFrom} /> : <TourCard t={tour} canPlay={writable} onPlay={playFrom} />)}
-      {refInvite && writable && <RefereeInvite sessionId={sessionId} invite={refInvite} hidden={!!live || !!strokes || (open && openAs === "referee" && presetA === refInvite.a.id && preset === refInvite.b.id)} onAccept={() => refereeFrom(refInvite.a.id, refInvite.b.id)} />}
+      {refInvite && writable && <RefereeInvite sessionId={sessionId} invite={refInvite} hidden={!!live || !!strokes || tipsDue.length > 0 || (open && openAs === "referee" && presetA === refInvite.a.id && preset === refInvite.b.id)} onAccept={() => refereeFrom(refInvite.a.id, refInvite.b.id)} />}
       {/* Mise de certitude (26/11 soir) : sur mon prochain match de tournoi, sinon contre l'adversaire que je choisis. */}
       {bet && writable && (tour && tour.opponent && tour.status === "todo" ? (betTour && <BetBox key={tour.opponent.id} sessionId={sessionId} data={bet} opponent={tour.opponent} />) : (betLesson && <BetBox sessionId={sessionId} data={bet} roster={roster} />))}
       {free && <p className={ui.alertInfo}>Un match libre compte au classement quand il est <b>officiel</b> : 2 autres élèves l&apos;attestent (l&apos;arbitre en est un), ou ton prof le valide.</p>}
@@ -350,6 +355,19 @@ function TeamCard({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCar
         {team.meCoach ? <><b>👑 Tu es le coach de l&apos;équipe {team.letter}.</b> Encourage et conseille tes joueurs : chaque victoire rapporte des points à l&apos;équipe.</> : <>Ton coach : <b>👑 {team.coach}</b>.</>}
         {" "}Ton équipe : <b>{team.pts} pts</b>{t.rank ? <> · {nth(t.rank)} sur {t.of}</> : null} · toi : <b>{sign(team.myPts)}</b>.
       </p>
+      {team.members && team.members.length > 0 && (
+        <details open>
+          <summary className="cursor-pointer text-xs font-bold text-ink-2">👥 Mon équipe {team.letter} · {team.members.length} joueur{team.members.length > 1 ? "s" : ""}</summary>
+          <ol className="mt-1 text-sm space-y-0.5">
+            {team.members.map((m) => (
+              <li key={m.id} className={cx("flex justify-between gap-2 px-1 rounded", m.me && "bg-brand-soft font-bold", m.away && "text-ink-3")}>
+                <span className="min-w-0 truncate">{m.coach ? "👑 " : ""}{m.name}{m.late ? <span className="text-xs text-ink-3"> · arrivé en retard</span> : null}{m.away ? <span className="text-xs"> · absent</span> : null}</span>
+                <span className="whitespace-nowrap text-xs tabular-nums">{m.played ? `${m.won}/${m.played} gagné${m.won > 1 ? "s" : ""} · ` : ""}<b>{sign(m.pts)}</b> pt{m.pts > 1 ? "s" : ""}</span>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
       {team.time && tm && (
         <div className="rounded-xl border-2 border-line bg-card px-3 py-2 text-center">
           <Countdown endsAt={tm.endsAt} stoppedAt={tm.stoppedAt} serverNow={team.now} big />

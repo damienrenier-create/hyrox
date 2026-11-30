@@ -8,7 +8,7 @@ import { btn, cx, ui } from "@/lib/ui";
 // de leur poule ; on suggere et s'il clique sur accepter il se retrouve direct au bon endroit »). La fenetre s'ouvre une
 // fois par match propose (retenu sur ce telephone) ; « Pas maintenant » la ferme, la proposition reste en petit sur la page.
 // « J'y vais » ouvre « J'ai arbitré · En direct » avec les deux joueurs deja choisis.
-export type RefInviteData = { a: BmPersonRef; b: BmPersonRef; court: string | null; label: string };
+export type RefInviteData = { a: BmPersonRef; b: BmPersonRef; court: string | null; label: string; coach?: boolean }; // coach : arbitre-coach (pistes a donner a la fin)
 
 export function RefereeInvite({ sessionId, invite, hidden, onAccept }: { sessionId: string; invite: RefInviteData; hidden: boolean; onAccept: () => void }) {
   const key = `repsRefInvite:${sessionId}:${[invite.a.id, invite.b.id].sort().join("|")}`;
@@ -32,9 +32,9 @@ export function RefereeInvite({ sessionId, invite, hidden, onAccept }: { session
         <div className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4" role="dialog" aria-label="Proposition d'arbitrage">
           <div className="max-w-sm w-full rounded-3xl bg-card border-4 border-brand shadow-2xl p-5 space-y-3 text-center">
             <p className="text-5xl">🧑‍⚖️</p>
-            <p className="font-display text-xl font-extrabold">Tu ne joues pas : viens arbitrer !</p>
+            <p className="font-display text-xl font-extrabold">Tu ne joues pas : viens arbitrer{invite.coach ? " et coacher" : ""} !</p>
             <p className="text-sm"><b>{invite.a.name}</b> contre <b>{invite.b.name}</b>, {where}.</p>
-            <p className={ui.hint}>{invite.label}. Tu comptes les points en direct, avec +1 à chaque point.</p>
+            <p className={ui.hint}>{invite.label}. Tu comptes les points en direct, avec +1 à chaque point.{invite.coach ? " À la fin, tu donneras au moins une piste d’amélioration à chaque joueur : observe bien leur jeu." : ""}</p>
             <button type="button" onClick={accept} className={cx(btn.primary, "w-full py-3 text-base")}>✅ J&apos;y vais : arbitrer {first(invite.a)} – {first(invite.b)}</button>
             <button type="button" onClick={() => setModal(false)} className="text-sm text-ink-2 underline">Pas maintenant</button>
           </div>
