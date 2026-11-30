@@ -26,6 +26,7 @@ import { BadmintonStaff, type BmEloRow, type BmPupilRow, type BmSelfEvalRow, typ
 import type { TourView } from "./TournamentPanel";
 import { cx, ui } from "@/lib/ui";
 import { NotesPopup } from "../../_components/NotesPopup";
+import { InterroPanel } from "./InterroPanel";
 import { notedIdsOf, notesForSessions, notesOf } from "@/lib/student-notes-server";
 
 export const dynamic = "force-dynamic";
@@ -247,6 +248,7 @@ export default async function AdminBadmintonPage({ searchParams }: { searchParam
       <main className={`${ui.container} py-5 space-y-4`}>
         {nav}
         <NotesPopup notes={await notesForSessions(user.id, [session])} title={readSessionClasses(session.settings).join(" + ")} />
+        <InterroPanel sessionId={session.id} settings={session.settings} pupils={roster.filter((p) => !p.staff && p.className && classes.includes(p.className))} showResults={user.role !== "GREFFIER"} />
         <BadmintonStaff coachVotes={coachVotes} voteDetail={voteDetail} noVote={noVote} scoutLive={scoutLive} sessionId={session.id} viewerId={user.id} views={views} rows={rows} roster={roster.map(pickerRef)} selfEvals={selfEvals} seCols={seCols} elo={elo} groupClasses={classes} tour={tour} liveRules={liveRules} noted={await notedIdsOf(user.id)} sessionTheme={sessionTheme(session.settings)} constraints={readSessionConstraints(session.settings)} scoutCfg={scoutCfg} scoutStudents={rows.map((r) => ({ id: r.id, name: r.name, className: r.className, own: studentOwnLayer(r.id, scoutCfg, scoutAll) }))} scoutRows={sessionScoutRows([...matches, ...scoutingObs].map((m) => ({ id: m.id, playerAId: m.playerAId, playerBId: m.playerBId, events: m.events, cancelled: matchState(m).status === "CANCELLED" })), rows.map((r) => r.id))} />
       </main>
     </div>

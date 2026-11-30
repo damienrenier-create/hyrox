@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session-server";
 import { db } from "@/lib/db";
@@ -23,7 +24,7 @@ import { ScoutView } from "../../../_components/ScoutView";
 import { swapSets } from "@/lib/badminton";
 import type { TourCardData } from "./BadmintonClient";
 import { matchState, viewOf, type BmPersonRef } from "@/lib/badminton";
-import { readSessionClasses } from "@/lib/session-roles";
+import { readQuizOpen, readSessionClasses } from "@/lib/session-roles";
 import { toMs } from "@/lib/scheduling";
 import { TopBar } from "../../../_components/TopBar";
 import { BadmintonClient } from "./BadmintonClient";
@@ -294,9 +295,21 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
   const scoutHere = myScout ? { rallies: myScout.rallies.filter((r) => here.has(r.matchId)), sheets: myScout.sheets.filter((s) => here.has(s.matchId)), strokes: myScout.strokes.filter((s) => here.has(s.matchId)) } : null;
   const closes = session.closesAt ? new Date(toMs(session.closesAt)).toLocaleTimeString("fr-BE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Brussels" }) : null;
 
+  // Interro des criteres de reussite (30/11) : seulement ici, et seulement tant que le prof la laisse ouverte (rien sur
+  // l accueil ni le profil de l eleve, Sartay : « on fera ca une autre fois »).
+  const interroOpen = readQuizOpen(session.settings);
+  const interroSent = interroOpen ? !!(await db.orm.public.QuizAnswer.where({ sessionId, studentId: me.id }).first()) : false;
+
   return (
     <div className="min-h-dvh bg-paper">
       <TopBar title="🏸 Badminton" subtitle={`${readSessionClasses(session.settings).join(" + ")}${session.isActive && closes ? ` · jusqu'à ${closes}` : ""}`} back={{ href: "/eleve", label: "Mon espace" }} />
+      {interroOpen && (
+        <div className="max-w-xl mx-auto px-4 pt-4">
+          <Link href={`/eleve/badminton/${sessionId}/interro`} className={cx("block rounded-2xl border-2 px-4 py-3 text-center font-display font-extrabold transition", interroSent ? "border-line bg-paper text-ink-2" : "border-brand bg-brand-soft text-brand-ink hover:border-brand")}>
+            {interroSent ? "📝 Interro envoyée ✅" : "📝 Interro : complète les critères de réussite →"}
+          </Link>
+        </div>
+      )}
       {/* Rappel de l'auto-evaluation, 10 min avant la fin du cours (24/11). */}
       <div className="max-w-xl mx-auto px-4 pt-4 empty:hidden">
         <SelfEvalNudge closesAt={session.closesAt ? toMs(session.closesAt) : null} windowEnd={selfEvalEnd(session)} serverNow={nowMs} sent={!!selfEval} modalKey={`reps_bm_nudge_modal_${sessionId}`} />
