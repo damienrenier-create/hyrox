@@ -276,7 +276,9 @@ export const SELF_EVAL_MIN_MATCHES = 2;
 export const SELF_EVAL_SHARE = 0.75;
 export async function selfEvalGate(session: SessionLike, userId: string, nowMs = Date.now()): Promise<{ played: number; need: number; blocked: boolean }> {
   const played = (await loadMatches(session.id)).filter((m) => (m.playerAId === userId || m.playerBId === userId) && ["PENDING", "VALIDATED"].includes(matchState(m).status)).length;
-  if (nowMs >= sessionEndMs(session)) return { played, need: 0, blocked: false };
+  // 30/11 (Sartay : « fin du cours, quoi qu'il arrive les auto-evals doivent etre dispos ») : plus de verrou pendant les 10
+  // dernieres minutes (le rappel de fin de cours s'affiche), ni des que le prof ferme la seance (meme avant l'heure).
+  if (nowMs >= sessionEndMs(session) - 10 * 60_000 || !session.isActive) return { played, need: 0, blocked: false };
   // Le prof l'a ouverte a tous (30/11 : « lance l'auto-eval pour tout le monde maintenant »).
   if ((session.settings as { selfEvalAll?: unknown } | null)?.selfEvalAll === true) return { played, need: 0, blocked: false };
   const tours = (await loadTournaments(session.id)).sort((x, y) => y.createdAt - x.createdAt);
