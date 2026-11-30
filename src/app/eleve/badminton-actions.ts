@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/session-server";
 import { inPreview, PREVIEW_READ_ONLY } from "@/lib/preview";
 import { BM_FREE, BM_WITNESSES_NEEDED, mustSign, recentDuel, recentTwin, checkLiveSets, checkSets, isOfficial, matchState, readSets, sameSets, setsText, trimLiveSets, type BmKind, type BmMatch, type BmRole, type BmSet } from "@/lib/badminton";
-import { BM_STAFF_ROLES, sessionEndMs, loadScoutingMatches, activeTournament, handicapSamples, loadTournamentMatches, badmintonRoster, freeRoster, loadEloBoard, loadMatch, loadMatches, loadTournaments, peopleOf, pupilWindowOpen, studentInSession } from "@/lib/badminton-server";
+import { BM_STAFF_ROLES, sessionEndMs, activeTournament, handicapSamples, loadTournamentMatches, badmintonRoster, freeRoster, loadEloBoard, loadMatch, loadMatches, loadTournaments, peopleOf, pupilWindowOpen, studentInSession } from "@/lib/badminton-server";
 import { type PairRule, HANDICAP_ELO_PER_POINT, TOUR_KINDS, calibrateHandicap, checkManualPools, makeManualPools, handicapFor, playersNow, lateBracketSeat, latePool, makePlayers, pairKey, pendingPairing, readGone, readLate, readTeamSettings, readTourKind, readTourSettings, ruleFor, POOL_NAMES } from "@/lib/badminton-tournament";
 import { checkTeams, coachOf, makeTeams, pendingTeamPairing, readyState, runningTimer, subCandidates, teamPlayers, teamsOf } from "@/lib/badminton-teams";
 import { readTheme, sessionTheme, type BmTheme } from "@/lib/badminton-themes";
@@ -953,9 +953,7 @@ export async function startStrokeScoutAction(sessionId: string, input: { playerA
   if (!c.staff && (a === c.userId || b === c.userId)) return { error: "Tu joues ce match : un autre élève doit te scouter." };
   const roster = await rosterIds(c);
   if (!roster.has(a) || !roster.has(b)) return { error: notFound(c) };
-  const pair = [a, b].sort().join("|");
-  const busy = (await loadScoutingMatches(c.session.id)).find((m) => matchState(m).status === "LIVE" && [m.playerAId, m.playerBId].sort().join("|") === pair && strokeScoutOf(m) === p && m.createdById !== c.userId);
-  if (busy) return { error: "Un autre scout suit déjà ce joueur : prends l'autre joueur, ou un autre match." };
+  // 30/11 : plusieurs scouts peuvent suivre le meme joueur.
   const role: BmRole = c.staff ? "STAFF" : "REFEREE";
   const match = await db.transaction(async (tx) => {
     const m = await tx.orm.public.BadmintonMatch.create({ sessionId: c.session!.id, playerAId: a, playerBId: b, createdById: c.userId, tournamentId: null });

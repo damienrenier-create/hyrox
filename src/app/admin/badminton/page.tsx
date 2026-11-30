@@ -6,7 +6,7 @@ import { sessionEndMs, activeTournament, badmintonRoster, handicapSamples, freeR
 import { TIMING_LABEL, selfEvalTiming } from "@/lib/self-eval-timing";
 import { readSessionConstraints } from "@/lib/badminton-constraints";
 import { tourCourts } from "@/lib/badminton-courts";
-import { strokeScoutOf } from "@/lib/badminton-strokes";
+import { readStrokeTap, strokeScoutOf } from "@/lib/badminton-strokes";
 import { VOTE_NONE, latestVotes, readCoachVotes, tallyVotes, votesReceived } from "@/lib/badminton-vote";
 import { noteIcon } from "@/lib/student-notes";
 import { TOUR_POINTS, bracketOf, calibrateHandicap, formatText, liveRuleOf, playersNow, poolsOf } from "@/lib/badminton-tournament";
@@ -242,6 +242,17 @@ export default async function AdminBadmintonPage({ searchParams }: { searchParam
     elsewhere: elsewhere.map((t) => ({ id: t.id, label: t.label, players: t.players.length, when: `le ${new Date(t.createdAt).toLocaleDateString("fr-BE", { weekday: "long", day: "2-digit", month: "2-digit", timeZone: "Europe/Brussels" })}` })),
   };
 
+  // Scouter moi-meme (30/11) : mes observations en cours (impacts ou coups), a reprendre depuis n'importe quel appareil.
+  const myObs = scoutingObs.filter((m) => m.createdById === user.id && matchState(m).status === "LIVE");
+  const myScouts = {
+    impacts: myObs.filter((m) => !strokeScoutOf(m)).map((m) => { const tg = scoutTargetOf(m); return { id: m.id, aName: ref(m.playerAId).name, bName: ref(m.playerBId).name, sets: matchState(m).sets ?? [[0, 0]], focus: (tg === m.playerAId ? 0 : tg === m.playerBId ? 1 : null) as 0 | 1 | null }; }),
+    strokes: myObs.filter((m) => !!strokeScoutOf(m)).map((m) => {
+      const pid = strokeScoutOf(m)!;
+      const undone = new Set(m.events.filter((e) => e.kind === "UNRALLY" && e.targetId).map((e) => e.targetId as string));
+      const taps = m.events.filter((e) => e.kind === "STROKE" && e.targetId === pid && !undone.has(e.id)).sort((x, y) => x.at - y.at).flatMap((e) => { const t = readStrokeTap(e.data); return t ? [{ id: e.id, tap: t }] : []; });
+      return { id: m.id, playerId: pid, playerName: ref(pid).name, oppName: ref(pid === m.playerAId ? m.playerBId : m.playerAId).name, taps };
+    }),
+  };
   return (
     <div className={ui.page}>
       <TopBar title="🏸 Badminton" subtitle={`${readSessionClasses(session.settings).join(" + ")} · ${isSessionOpen(session) ? "séance ouverte" : "séance fermée"}`} back={back} />
@@ -249,7 +260,7 @@ export default async function AdminBadmintonPage({ searchParams }: { searchParam
         {nav}
         <NotesPopup notes={await notesForSessions(user.id, [session])} title={readSessionClasses(session.settings).join(" + ")} />
         <InterroPanel sessionId={session.id} settings={session.settings} pupils={roster.filter((p) => !p.staff && p.className && classes.includes(p.className))} showResults={user.role !== "GREFFIER"} />
-        <BadmintonStaff coachVotes={coachVotes} voteDetail={voteDetail} noVote={noVote} scoutLive={scoutLive} sessionId={session.id} viewerId={user.id} views={views} rows={rows} roster={roster.map(pickerRef)} selfEvals={selfEvals} seCols={seCols} elo={elo} groupClasses={classes} tour={tour} liveRules={liveRules} noted={await notedIdsOf(user.id)} sessionTheme={sessionTheme(session.settings)} constraints={readSessionConstraints(session.settings)} scoutCfg={scoutCfg} scoutStudents={rows.map((r) => ({ id: r.id, name: r.name, className: r.className, own: studentOwnLayer(r.id, scoutCfg, scoutAll) }))} scoutRows={sessionScoutRows([...matches, ...scoutingObs].map((m) => ({ id: m.id, playerAId: m.playerAId, playerBId: m.playerBId, events: m.events, cancelled: matchState(m).status === "CANCELLED" })), rows.map((r) => r.id))} />
+        <BadmintonStaff myScouts={myScouts} coachVotes={coachVotes} voteDetail={voteDetail} noVote={noVote} scoutLive={scoutLive} sessionId={session.id} viewerId={user.id} views={views} rows={rows} roster={roster.map(pickerRef)} selfEvals={selfEvals} seCols={seCols} elo={elo} groupClasses={classes} tour={tour} liveRules={liveRules} noted={await notedIdsOf(user.id)} sessionTheme={sessionTheme(session.settings)} constraints={readSessionConstraints(session.settings)} scoutCfg={scoutCfg} scoutStudents={rows.map((r) => ({ id: r.id, name: r.name, className: r.className, own: studentOwnLayer(r.id, scoutCfg, scoutAll) }))} scoutRows={sessionScoutRows([...matches, ...scoutingObs].map((m) => ({ id: m.id, playerAId: m.playerAId, playerBId: m.playerBId, events: m.events, cancelled: matchState(m).status === "CANCELLED" })), rows.map((r) => r.id))} />
       </main>
     </div>
   );

@@ -10,6 +10,8 @@ import type { BmTheme } from "@/lib/badminton-themes";
 import type { BmBets } from "@/lib/badminton-constraints";
 import { CONCEDED, STROKES, howInfo, type ScoutConfig, type ScoutRow } from "@/lib/badminton-scout";
 import { ScoutPanel, type ScoutStudentRow } from "./ScoutPanel";
+import { StaffScout, type MyScouts } from "./StaffScout";
+const NO_SCOUTS: MyScouts = { impacts: [], strokes: [] };
 import { usePulse } from "../../_components/usePulse";
 import { btn, cx, ui } from "@/lib/ui";
 import { QUALITY_LEVELS } from "@/lib/wod-engines/core/quality";
@@ -35,7 +37,7 @@ export type ScoutLiveRow = { id: string; scout: string; player: string | null; o
 // Vote du meilleur coach (27/11) : par groupe, les voix recues et combien ont vote.
 export type CoachVoteGroup = { group: string; voters: number; size: number; votes: { id: string; name: string; n: number }[] };
 export type VoteDetailRow = { id: string; name: string; className: string | null; coach: string | null; hard: string | null; nice: string | null };
-export function BadmintonStaff({ voteDetail = [], noVote = [], coachVotes = [], scoutLive = [], sessionId, viewerId, views, rows, roster, selfEvals, seCols, elo, groupClasses, free = false, tour, liveRules = {}, noted = [], sessionTheme = null, constraints = null, scoutCfg = null, scoutStudents = [], scoutRows = [] }: { voteDetail?: VoteDetailRow[]; noVote?: { id: string; name: string }[]; coachVotes?: CoachVoteGroup[]; scoutLive?: ScoutLiveRow[]; sessionTheme?: BmTheme | null; constraints?: { handicap: { eloPerPoint: number } | null; bet: boolean } | null; scoutCfg?: ScoutConfig | null; scoutStudents?: ScoutStudentRow[]; scoutRows?: ScoutRow[]; sessionId: string; viewerId: string; views: BmView[]; rows: BmPupilRow[]; roster: BmPersonRef[]; selfEvals: BmSelfEvalRow[]; seCols: SeCol[]; elo: BmEloRow[]; groupClasses: string[]; free?: boolean; tour?: BmTourProps; liveRules?: Record<string, LiveRule & { target: number }>; noted?: string[] }) {
+export function BadmintonStaff({ myScouts = NO_SCOUTS, voteDetail = [], noVote = [], coachVotes = [], scoutLive = [], sessionId, viewerId, views, rows, roster, selfEvals, seCols, elo, groupClasses, free = false, tour, liveRules = {}, noted = [], sessionTheme = null, constraints = null, scoutCfg = null, scoutStudents = [], scoutRows = [] }: { myScouts?: MyScouts; voteDetail?: VoteDetailRow[]; noVote?: { id: string; name: string }[]; coachVotes?: CoachVoteGroup[]; scoutLive?: ScoutLiveRow[]; sessionTheme?: BmTheme | null; constraints?: { handicap: { eloPerPoint: number } | null; bet: boolean } | null; scoutCfg?: ScoutConfig | null; scoutStudents?: ScoutStudentRow[]; scoutRows?: ScoutRow[]; sessionId: string; viewerId: string; views: BmView[]; rows: BmPupilRow[]; roster: BmPersonRef[]; selfEvals: BmSelfEvalRow[]; seCols: SeCol[]; elo: BmEloRow[]; groupClasses: string[]; free?: boolean; tour?: BmTourProps; liveRules?: Record<string, LiveRule & { target: number }>; noted?: string[] }) {
   const pulse = useCallback(() => badmintonPulseAction(sessionId), [sessionId]);
   const [refLive, setRefLive] = useState<BmView | null>(null); // le prof reprend l'arbitrage en direct d'un match
   // Le prof lance lui-meme un match en direct (26/11 : « les profs doivent pouvoir scouter par defaut depuis leur telephone »).
@@ -139,6 +141,7 @@ export function BadmintonStaff({ voteDetail = [], noVote = [], coachVotes = [], 
 
       {tab === "elo" && <EloTable rows={elo} groupClasses={groupClasses} />}
 
+      {tab === "scouting" && profScout && <StaffScout sessionId={sessionId} roster={roster} court={profScout} mine={myScouts} />}
       {tab === "scouting" && <ScoutLiveList items={scoutLive} />}
       {tab === "scouting" && <ScoutTable rows={rows} scout={scoutRows} />}
 
