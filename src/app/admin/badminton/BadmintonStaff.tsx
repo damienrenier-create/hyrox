@@ -145,7 +145,7 @@ export function BadmintonStaff({ voteDetail = [], noVote = [], coachVotes = [], 
       {tab === "tournoi" && (coachVotes.length > 0 || voteDetail.length > 0) && (
         <section className={`${ui.cardPad} space-y-2`}>
           <p className="font-bold">🗳️ Meilleur coach · votes des élèves</p>
-          <p className={ui.hint}>Chaque joueur vote pour un camarade de sa poule (de son équipe), des 10 dernières minutes du cours jusqu&apos;à 24 h après. Les élèves ne voient pas les résultats. Les deux autres votes (💪 adversaire le plus difficile, 🤝 le plus agréable) : onglet Auto-évaluations.</p>
+          <p className={ui.hint}>Chaque joueur vote pour un camarade de sa poule (de son équipe), des 10 dernières minutes du cours jusqu&apos;à 3 jours après (un vote donné se change pendant 24 h, ensuite il est définitif). Les élèves ne voient pas les résultats. Les deux autres votes (💪 adversaire le plus difficile, 🤝 le plus agréable) : onglet Auto-évaluations.</p>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {coachVotes.map((g) => (
               <div key={g.group} className="rounded-lg bg-paper px-2 py-1.5 text-sm">

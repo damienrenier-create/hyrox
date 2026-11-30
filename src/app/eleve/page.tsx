@@ -60,7 +60,7 @@ export default async function ElevePage() {
   // Auto-evaluations deja envoyees (rappel des 10 dernieres minutes sur la carte Badminton, 24/11).
   const selfSent = new Set((await db.orm.public.SelfEvaluation.where({ studentId: user.id }).all()).map((r) => r.sessionId));
   // Votes de fin de cours (27/11, Sartay : « je voudrais que les votes soient systematiques apres un cours tournoi ») : tant
-  // que le vote est ouvert (fin -10 min -> fin +24 h), la carte du cours dit combien il en reste a faire.
+  // que le vote est ouvert (fin -10 min -> fin +3 jours, 30/11), la carte du cours dit combien il en reste a faire.
   const votesTodo = new Map<string, number>();
   const countVotes = async (s: { id: string; settings: unknown; closesAt?: unknown; raceEndedAt?: unknown; createdAt: unknown }, ms: BmMatch[]) => {
     if (!voteOpen(sessionEndMs(s as Parameters<typeof sessionEndMs>[0]), currentTime())) return;

@@ -7,7 +7,7 @@ import { BM_SELF_EVAL_DAYS, selfEvalTiming, timingComment } from "@/lib/self-eva
 import { AfterMatchPrompt, FormeQuick } from "./SelfEvalPrompts";
 import { pairKey } from "@/lib/badminton-tournament";
 import { tourCourts } from "@/lib/badminton-courts";
-import { latestVotes, opponentsToday, readCoachVotes, voteGroup, voteOpen } from "@/lib/badminton-vote";
+import { latestVotes, opponentsToday, readCoachVotes, voteChangeable, voteGroup, voteOpen } from "@/lib/badminton-vote";
 import type { VoteData } from "./VoteBox";
 import { betPair, headStartOf, myPendingBet, readPendingBets, readSessionConstraints } from "@/lib/badminton-constraints";
 import { ELO_START, kFactor } from "@/lib/badminton-elo";
@@ -234,7 +234,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
     opps: Object.fromEntries(others.map((p) => [p.id, Math.round(ratingOf(p.id))])),
     mine: Object.fromEntries(others.flatMap((p) => { const c = myPendingBet(pending, me.id, p.id, since(p.id)); return c === null ? [] : [[p.id, c]]; })),
   } : null;
-  // Vote du meilleur coach (27/11) : dernier tournoi de la seance, des 10 min avant la fin et jusqu'a 24 h apres.
+  // Vote du meilleur coach (27/11) : dernier tournoi de la seance, des 10 min avant la fin et jusqu'a 3 jours apres (30/11).
   // + 💪 / 🤝 (meme jour) : parmi mes adversaires du jour, s'il y en a au moins 2.
   const lastTour = (await loadTournaments(sessionId)).sort((x, y) => y.createdAt - x.createdAt)[0] ?? null;
   const open = voteOpen(sessionEndMs(session), currentTime());
@@ -242,10 +242,11 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
   const oppIds = open ? opponentsToday(matches, me.id) : [];
   const votePeople = coachIds.length || oppIds.length >= 2 ? await peopleOf([], [...coachIds, ...oppIds]) : null;
   const allVotes = readCoachVotes(session.settings);
+  const frozen = !voteChangeable(sessionEndMs(session), currentTime()); // 24 h apres : les votes donnes sont definitifs
   const refs = (ids: string[]) => ids.map((id) => ({ id, name: votePeople?.get(id)?.name ?? "?", className: votePeople?.get(id)?.className ?? null })).sort((x, y) => x.name.localeCompare(y.name, "fr"));
   const vote: VoteData[] | null = votePeople ? [
-    ...(coachIds.length && lastTour ? [{ kind: "COACH" as const, where: lastTour.kind === "TEAMS" ? "ton équipe" : lastTour.kind === "BRACKET" ? "ton tableau" : "ta poule", candidates: refs(coachIds), mine: latestVotes(allVotes, "COACH").get(me.id) ?? null }] : []),
-    ...(oppIds.length >= 2 ? (["HARD", "NICE"] as const).map((k) => ({ kind: k, candidates: refs(oppIds), mine: latestVotes(allVotes, k).get(me.id) ?? null })) : []),
+    ...(coachIds.length && lastTour ? [{ kind: "COACH" as const, where: lastTour.kind === "TEAMS" ? "ton équipe" : lastTour.kind === "BRACKET" ? "ton tableau" : "ta poule", candidates: refs(coachIds), mine: latestVotes(allVotes, "COACH").get(me.id) ?? null, locked: frozen && latestVotes(allVotes, "COACH").has(me.id) }] : []),
+    ...(oppIds.length >= 2 ? (["HARD", "NICE"] as const).map((k) => ({ kind: k, candidates: refs(oppIds), mine: latestVotes(allVotes, k).get(me.id) ?? null, locked: frozen && latestVotes(allVotes, k).has(me.id) })) : []),
   ] : null;
   const selfEval = await db.orm.public.SelfEvaluation.where({ sessionId, studentId: me.id }).first();
   const grid = SELF_EVAL_GRIDS.badminton;

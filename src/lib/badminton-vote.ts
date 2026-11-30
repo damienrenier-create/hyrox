@@ -2,7 +2,7 @@
 // les eleves de leur poule, pour le meilleur coach »). Module PUR.
 // - Qui : chaque joueur du tournoi de la seance vote pour UN autre joueur de son groupe : sa poule (poules, championnat a
 //   handicap), son equipe (tournoi par equipes), tout le tableau (grand tableau). Jamais pour soi.
-// - Quand : des 10 minutes avant la fin du cours, et jusqu'a 24 h apres ; il peut changer son vote jusque-la.
+// - Quand : des 10 minutes avant la fin du cours, et jusqu'a 3 jours apres (30/11) ; il peut changer son vote pendant 24 h.
 // - Ou : settings.coachVotes de la seance (liste ou l'on ajoute seulement ; la derniere voix d'un eleve compte).
 // Puis (meme jour) deux autres votes, « des datas qui serviront a l'eval » : parmi ses ADVERSAIRES DU JOUR, celui qui est
 // le plus difficile a jouer (« leur nemesis, pas sur qu'ils comprennent ce terme ») et celui contre qui c'est le plus
@@ -19,7 +19,11 @@ export const VOTE_KINDS: { id: VoteKind; emoji: string; title: string; hint: str
 const readKind = (v: unknown): VoteKind => (v === "HARD" || v === "NICE" ? v : "COACH");
 
 export const VOTE_BEFORE_MS = 10 * 60_000;
-export const VOTE_AFTER_MS = 24 * 3600_000;
+// 30/11 (Sartay : « des 10 min avant la fin du cours et pendant 3 jours ; par contre apres 24 h on ne peut pas changer son
+// vote ») : ouvert 3 jours apres la fin ; un vote deja donne se change pendant 24 h, puis il est definitif (qui n a pas
+// encore vote peut toujours voter jusqu au bout des 3 jours).
+export const VOTE_AFTER_MS = 3 * 24 * 3600_000;
+export const VOTE_CHANGE_MS = 24 * 3600_000;
 export type CoachVote = { by: string; for: string; at: number; kind: VoteKind };
 export function readCoachVotes(settings: unknown): CoachVote[] {
   const raw = settings && typeof settings === "object" ? (settings as Record<string, unknown>).coachVotes : null;
@@ -68,6 +72,8 @@ export function votesReceived(list: CoachVote[], kind: VoteKind): Map<string, nu
 }
 // Le vote est-il ouvert ? endMs = fin du cours.
 export const voteOpen = (endMs: number, nowMs: number) => nowMs >= endMs - VOTE_BEFORE_MS && nowMs <= endMs + VOTE_AFTER_MS;
+// Un vote deja donne peut-il encore changer ? (24 h apres la fin du cours.)
+export const voteChangeable = (endMs: number, nowMs: number) => nowMs <= endMs + VOTE_CHANGE_MS;
 // Le resultat par groupe : pour chaque groupe (poule, equipe…), les voix recues, et combien ont vote.
 export type VoteTally = { group: string; votes: { id: string; n: number }[]; voters: number; size: number }[];
 export function tallyVotes(t: { kind: TourKind; players: TourPlayer[] }, list: CoachVote[]): VoteTally {
