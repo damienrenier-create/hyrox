@@ -39,7 +39,9 @@ export type TeamCardData = {
   // « Pret » avant un match au temps (26/11) : moi, et combien sur combien.
   ready: { me: boolean; count: number; total: number } | null;
   stakes: { win: [number, number]; lose: [number, number]; draw: [number, number] | null; chance: number; need: string | null; scoring: "ELO" | "POINTS"; coef: number; target: number } | null;
-  current: { pts: [number, number]; status: string; matches: { ours: string; theirs: string; wave: 1 | 2; status: PairingStatus; score: string | null; pts: [number, number]; me: boolean }[] } | null;
+  current: { pts: [number, number]; status: string; matches: { ours: string; theirs: string; wave: 1 | 2; status: PairingStatus; score: string | null; pts: [number, number]; me: boolean; guest?: boolean; money?: boolean }[] } | null;
+  // Mercenaires et money time (30/11).
+  guestWait?: boolean; mercenary?: { name: string; from: string } | null; iAmMercenary?: boolean; money?: boolean; moneyTime?: boolean;
   table: { letter: string; coach: string; pts: number; rank: number | null; lo: number; hi: number; group: number; record: string; me: boolean }[]; groups: number;
 };
 // scout (24/11) : le terrain et les couches de cet eleve quand il arbitre en direct ; scoutable (null = scouting verrouille pour lui, 26/11) : les matchs de la seance
@@ -363,7 +365,8 @@ function TeamCard({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCar
   return (
     <section className={cx(ui.card, "p-3 space-y-2 border-accent bg-accent-soft/30")}>
       {team.ready && <ReadyBox tourId={team.tourId} ready={team.ready} />}
-      {team.sub && <p className={ui.alertInfo}>🔁 Tu remplaces un joueur parti de l&apos;équipe <b>{team.letter}</b> : les points de ce match iront à l&apos;équipe {team.letter}.</p>}
+      {team.sub && (team.iAmMercenary ? <p className={ui.alertInfo}>🔁 <b>Tu es mercenaire !</b> Il manque un joueur à l&apos;équipe <b>{team.letter}</b>. Tu as joué ton match : tu joues maintenant pour elle, contre un joueur de ton niveau. Les points de ce match iront à l&apos;équipe {team.letter}, pas à la tienne.</p> : <p className={ui.alertInfo}>🔁 Tu remplaces un joueur parti de l&apos;équipe <b>{team.letter}</b> : les points de ce match iront à l&apos;équipe {team.letter}.</p>)}
+      {team.money && <p className="rounded-xl border-2 border-amber-400 bg-amber-50 text-amber-950 px-3 py-2 text-sm font-bold text-center">💰 MONEY TIME ! C&apos;est le dernier match de la rencontre : ses points comptent DOUBLE pour ton équipe.</p>}
       <div className="flex items-center justify-between gap-2">
         <p className="font-display font-extrabold text-ink">🏆 Tournoi par équipes · Équipe {team.letter}</p>
         <span className={ui.hint}>{t.format}</span>
@@ -393,6 +396,8 @@ function TeamCard({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCar
       )}
       {t.status === "done" ? (
         <p className="text-sm"><b>{team.table.length && t.poolDone ? "Tournoi terminé !" : "Tu as joué tous tes matchs !"}</b>{t.poolDone && t.rank ? <> Ton équipe finit <b>{nth(t.rank)}</b> sur {t.of}.</> : " Encourage tes coéquipiers, ou arbitre un match."}</p>
+      ) : team.guestWait ? (
+        <p className="text-sm">{team.roundLabel} : <b>ton match se joue en fin de ronde.</b> Il manque un joueur à l&apos;équipe adverse : ton adversaire sera un <b>🔁 mercenaire</b>, un joueur d&apos;une autre équipe, de ton niveau, qui a déjà joué son match. Son nom s&apos;affichera ici dès que tous les matchs de la ronde seront finis.</p>
       ) : t.status === "wait" ? (
         <p className="text-sm">{team.roundLabel} : <b>en attente</b> de la prochaine équipe adverse (une rencontre du tour précédent n&apos;est pas finie).</p>
       ) : t.status === "bye" ? (
@@ -402,7 +407,7 @@ function TeamCard({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCar
           <p className="text-sm">{team.roundLabel}{team.oppTeam ? <> · contre l&apos;équipe {team.oppTeam.letter} (👑 {team.oppTeam.coach})</> : null} : ton adversaire est <b className="text-base">{t.opponent.name}</b>{t.opponent.className ? <span className="text-ink-3 text-xs"> {t.opponent.className}</span> : null}.</p>
           {t.court !== undefined && <p className={cx("text-sm rounded-lg px-2 py-1 font-bold", t.court ? "bg-brand-soft text-brand-ink" : "bg-card text-ink-2")}>{t.court ? <>🏟️ Terrain <span className="text-base">{t.court}</span></> : "⏳ Attends qu'un terrain se libère."}</p>}
           {t.headStart && t.status === "todo" && <p className="text-sm rounded-lg bg-card px-2 py-1">⚖️ Handicap : {t.headStart.mine > 0 ? <b>tu commences chaque set avec <span className={BM_ADVANCE}>{t.headStart.mine} point{t.headStart.mine > 1 ? "s" : ""} d&apos;avance ({t.headStart.mine}-0)</span></b> : t.headStart.theirs > 0 ? <b>{t.opponent.name.split(" ")[0]} commence chaque set avec <span className={BM_ADVANCE}>{t.headStart.theirs} point{t.headStart.theirs > 1 ? "s" : ""} d&apos;avance (0-{t.headStart.theirs})</span></b> : <b className={BM_ADVANCE}>aucun point d&apos;avance (0-0)</b>}. Comptez-les dans le score final ; ils ne comptent pas dans les points de l&apos;équipe.</p>}
-          {team.wave === 2 && <p className={ui.hint}>Match en plus : les deux équipes n&apos;ont pas le même nombre de joueurs, tu joues contre le joueur le plus proche de ton ELO{team.time ? " (au 2e coup de sifflet)" : ""}.</p>}
+          {team.mercenary ? <p className={ui.hint}>🔁 {team.mercenary.name.split(" ")[0]} est un <b>mercenaire</b> de l&apos;équipe {team.mercenary.from} : il manque un joueur à l&apos;équipe adverse, il le remplace (il a déjà joué son match). Ses points iront à l&apos;équipe adverse.</p> : team.wave === 2 && !team.iAmMercenary && <p className={ui.hint}>Match en plus : les deux équipes n&apos;ont pas le même nombre de joueurs, tu joues contre le joueur le plus proche de ton ELO{team.time ? " (au 2e coup de sifflet)" : ""}.</p>}
           {team.time && !timerHere && <p className={ui.hint}>⏱️ Matchs de {team.minutes} min : attends le coup de sifflet du prof.</p>}
           {t.status === "live" ? <p className="text-sm">Ton match est arbitré en direct.</p> : t.status === "disputed" ? <p className="text-sm">Ton match est contesté : ton prof va trancher.</p> : canPlay && <button type="button" onClick={() => onPlay(t.opponent!.id)} className={cx(btn.primary, "w-full")}>Encoder mon match contre {t.opponent!.name.split(" ")[0]}</button>}
         </div>
@@ -413,7 +418,7 @@ function TeamCard({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCar
           <ol className="mt-1 text-sm space-y-0.5">
             {team.current.matches.map((m, i) => (
               <li key={i} className={cx("flex justify-between gap-2 px-1 rounded", m.me && "bg-brand-soft font-bold", m.status === "played" && "text-ink-2")}>
-                <span className="min-w-0 truncate">{m.wave === 2 && <span className="text-xs text-accent-ink">en plus · </span>}<span className={OURS}>{m.ours}</span> – <span className={THEIRS}>{m.theirs}</span></span>
+                <span className="min-w-0 truncate">{m.money && <span className="text-xs font-black text-accent-ink">💰 ×2 · </span>}{m.wave === 2 && <span className="text-xs text-accent-ink">{m.guest ? "fin de ronde · " : "en plus · "}</span>}<span className={OURS}>{m.ours}</span> – <span className={THEIRS}>{m.theirs}</span></span>
                 <span className="whitespace-nowrap text-xs tabular-nums">{m.status === "played" ? `${m.score ?? ""} · ${m.pts[0] ? `+${m.pts[0]} nous` : m.pts[1] ? `+${m.pts[1]} eux` : "0"}` : m.status === "live" ? "🔴 en cours" : m.status === "disputed" ? "⚠️" : m.status === "gone" ? "🚪 parti" : "⏳"}</span>
               </li>
             ))}

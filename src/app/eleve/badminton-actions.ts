@@ -7,7 +7,7 @@ import { inPreview, PREVIEW_READ_ONLY } from "@/lib/preview";
 import { BM_FREE, BM_WITNESSES_NEEDED, mustSign, recentDuel, recentTwin, checkLiveSets, checkSets, isOfficial, matchState, readSets, sameSets, setsText, trimLiveSets, type BmKind, type BmMatch, type BmRole, type BmSet } from "@/lib/badminton";
 import { BM_STAFF_ROLES, sessionEndMs, activeTournament, handicapSamples, loadTournamentMatches, badmintonRoster, freeRoster, loadEloBoard, loadMatch, loadMatches, loadTournaments, peopleOf, pupilWindowOpen, studentInSession } from "@/lib/badminton-server";
 import { type PairRule, HANDICAP_ELO_PER_POINT, TOUR_KINDS, calibrateHandicap, checkManualPools, makeManualPools, handicapFor, playersNow, lateBracketSeat, latePool, makePlayers, pairKey, pendingPairing, readGone, readLate, readTeamSettings, readTourKind, readTourSettings, ruleFor, POOL_NAMES } from "@/lib/badminton-tournament";
-import { checkTeams, coachOf, makeTeams, pendingTeamPairing, readyState, runningTimer, subCandidates, teamPlayers, teamsOf } from "@/lib/badminton-teams";
+import { checkTeams, coachOf, makeTeams, pendingTeamGuest, pendingTeamPairing, readyState, runningTimer, subCandidates, teamPlayers, teamsOf } from "@/lib/badminton-teams";
 import { readTheme, sessionTheme, type BmTheme } from "@/lib/badminton-themes";
 import { readStrokeTap, strokeScoutOf } from "@/lib/badminton-strokes";
 import { MAX_LAYER, readCourt, readRally, readScoutConfig, readStrokeSheet, scoutUnlocked, undoneRallies } from "@/lib/badminton-scout";
@@ -82,16 +82,19 @@ function done(sessionId: string | null) {
 // Championnat a handicap : le match part avec les points d'avance du moins bien classe ([a, b]).
 // Tournoi par equipes (24/11) : le match doit etre un match d'une rencontre encore a jouer ; au temps, pas d'objectif
 // (le score au coup de sifflet) et la fin du chrono en cours.
-async function tournamentFor(c: Ctx, a: string, b: string): Promise<{ id: string; start: BmSet | null; points: number; deuce: boolean; cap: number; sets: 1 | 2 | 3; endsAt?: number; pair?: PairRule | null; eloPerPoint?: number } | null> {
+// guest (30/11) : le match est celui d'un MERCENAIRE (ronde, joueur en trop) : une ligne GUEST est ajoutee au match.
+async function tournamentFor(c: Ctx, a: string, b: string): Promise<{ id: string; start: BmSet | null; points: number; deuce: boolean; cap: number; sets: 1 | 2 | 3; endsAt?: number; pair?: PairRule | null; eloPerPoint?: number; guest?: { round: number; extra: string } | null } | null> {
   if (!c.session) return null;
   const t = activeTournament(await loadTournaments(c.session.id));
   const tm = t ? await loadTournamentMatches(t.id) : [];
   if (!t) return null;
   if (t.kind === "TEAMS") {
-    if (!pendingTeamPairing(teamsOf(t.players, tm, t.settings), a, b)) return null;
+    const st = teamsOf(t.players, tm, t.settings);
+    if (!pendingTeamPairing(st, a, b)) return null;
+    const guest = pendingTeamGuest(st, a, b);
     const pair = t.settings.pairRules[pairKey(a, b)] ?? null; // contraintes de CE match (26/11 soir)
-    if (t.settings.team?.mode === "TIME") { const run = runningTimer(t.settings.team); return { id: t.id, start: null, points: 0, deuce: false, cap: 0, sets: 1, pair, eloPerPoint: t.settings.eloPerPoint, ...(run ? { endsAt: run.endsAt } : {}) }; }
-    return { id: t.id, start: null, pair, eloPerPoint: t.settings.eloPerPoint, ...ruleFor(t.settings, t.players, a, b) };
+    if (t.settings.team?.mode === "TIME") { const run = runningTimer(t.settings.team); return { id: t.id, start: null, points: 0, deuce: false, cap: 0, sets: 1, pair, eloPerPoint: t.settings.eloPerPoint, guest, ...(run ? { endsAt: run.endsAt } : {}) }; }
+    return { id: t.id, start: null, pair, eloPerPoint: t.settings.eloPerPoint, guest, ...ruleFor(t.settings, t.players, a, b) };
   }
   if (!pendingPairing(t.kind, t.players, tm, a, b, t.settings.poolLegs)) return null;
   const rule = ruleFor(t.settings, t.players, a, b); // objectif du match (match, poule ou tournoi), 2 points d'ecart, plafond
@@ -192,6 +195,7 @@ export async function recordMatchAction(sessionId: string, input: { playerAId?: 
   const k = await constraintsFor(c, a, b, tourRec, all); // handicap et mises (26/11 soir)
   const match = await db.transaction(async (tx) => {
     const m = await tx.orm.public.BadmintonMatch.create({ sessionId: sid, playerAId: a, playerBId: b, createdById: c.userId, tournamentId });
+    if (tourRec?.guest) await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "GUEST", authorId: c.userId, role, sets: JSON.parse(JSON.stringify(tourRec.guest)), at: Temporal.Now.instant().subtract({ milliseconds: 2 }) });
     if (theme) await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "THEME", authorId: c.userId, role, sets: JSON.parse(JSON.stringify(theme)), at: Temporal.Now.instant().subtract({ milliseconds: 1 }) });
     if (k.handicap) await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "HANDICAP", authorId: c.userId, role, sets: JSON.parse(JSON.stringify(k.handicap)), at: Temporal.Now.instant().subtract({ milliseconds: 1 }) });
     if (k.bets) await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "BET", authorId: c.userId, role, sets: { a: k.bets[0], b: k.bets[1] }, at: Temporal.Now.instant().subtract({ milliseconds: 1 }) });
@@ -336,7 +340,7 @@ export async function attestMatchAction(matchId: string, saw: boolean): Promise<
 // poules calculees par l'ELO. Poules et championnat seulement (pas le grand tableau).
 // Tournoi par equipes (24/11) : `teams` = les joueurs de chaque equipe (dans l'ordre A, B…) tels que le prof les a vus ou
 // modifies, `coaches` = le coach de chaque equipe (null : sa tete de serie), `team` = format, jeu au score ou au temps, etc.
-export async function createTournamentAction(sessionId: string, input: { kind: string; playerIds: string[]; poolSize: number; poolCount?: number; sets: number; points: number; eloPerPoint?: number; deuce?: boolean; cap?: number; pools?: string[][]; teams?: string[][]; coaches?: (string | null)[]; compose?: string; team?: { count?: number; format?: string; groups?: number; mode?: string; minutes?: number; draw?: string } }): Promise<BmResult> {
+export async function createTournamentAction(sessionId: string, input: { kind: string; playerIds: string[]; poolSize: number; poolCount?: number; sets: number; points: number; eloPerPoint?: number; deuce?: boolean; cap?: number; pools?: string[][]; teams?: string[][]; coaches?: (string | null)[]; compose?: string; team?: { count?: number; format?: string; groups?: number; mode?: string; minutes?: number; draw?: string; moneyTime?: boolean } }): Promise<BmResult> {
   const c = await context(sessionId);
   if ("error" in c) return c;
   if (!c.staff) return { error: "Réservé aux profs." };
@@ -392,7 +396,8 @@ async function createTeamTournament(c: Ctx, sessionId: string, ids: string[], in
     return [letter, wanted && g.includes(wanted) ? wanted : coachOf({ ...draft, coaches: {} }, letter, players.filter((p) => p.pool === letter))];
   }));
   // Points d'equipe (26/11) : les nouveaux tournois comptent les points marques (voir TeamScoring).
-  const team = readTeamSettings({ ...raw, count: groups.length, coaches, scoring: "POINTS" });
+  // Mercenaires (30/11) : toujours pour les nouveaux tournois ; money time (30/11) : si le prof l'a coche.
+  const team = readTeamSettings({ ...raw, count: groups.length, coaches, scoring: "POINTS", guestHoles: true, moneyTime: raw.moneyTime === true });
   const settings = readTourSettings({ sets: input.sets, points: input.points, deuce: input.deuce, cap: input.cap, team }, "TEAMS");
   const day = new Date().toLocaleDateString("fr-BE", { day: "2-digit", month: "2-digit", timeZone: "Europe/Brussels" });
   const t = await db.transaction(async (tx) => {
@@ -1035,6 +1040,7 @@ export async function startLiveMatchAction(sessionId: string, input: { playerAId
   const theme = c.session && tour?.pair?.theme !== false ? sessionTheme(c.session.settings) : null; // theme de la seance (24/11), sauf si retire pour ce match
   const match = await db.transaction(async (tx) => {
     const m = await tx.orm.public.BadmintonMatch.create({ sessionId: sid, playerAId: a, playerBId: b, createdById: c.userId, tournamentId: tour?.id ?? null });
+    if (tour?.guest) await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "GUEST", authorId: c.userId, role, sets: JSON.parse(JSON.stringify(tour.guest)), at: Temporal.Now.instant().subtract({ milliseconds: 2 }) });
     if (theme) await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "THEME", authorId: c.userId, role, sets: JSON.parse(JSON.stringify(theme)), at: Temporal.Now.instant().subtract({ milliseconds: 1 }) });
     if (k.handicap) await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "HANDICAP", authorId: c.userId, role, sets: JSON.parse(JSON.stringify(k.handicap)), at: Temporal.Now.instant().subtract({ milliseconds: 1 }) });
     if (k.bets) await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "BET", authorId: c.userId, role, sets: { a: k.bets[0], b: k.bets[1] }, at: Temporal.Now.instant().subtract({ milliseconds: 1 }) });

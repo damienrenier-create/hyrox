@@ -7,7 +7,7 @@ import { cx, ui } from "@/lib/ui";
 // equipes » ; « ils ne savent pas qui, dans l'horaire, fait partie de leur equipe (en noir) et de leur adversaire (en
 // rouge) »). Toutes les rencontres de mon equipe, dans l'ordre du tournoi, chaque duel nous (noir) – eux (rouge), puis ce
 // qui se joue : la rencontre en cours (score, matchs restants) et ce qu'elle change au classement ou au tableau.
-export type RecapDuel = { ours: string; theirs: string; wave: 1 | 2; status: PairingStatus; score: string | null; pts: [number, number]; me: boolean };
+export type RecapDuel = { ours: string; theirs: string; wave: 1 | 2; status: PairingStatus; score: string | null; pts: [number, number]; me: boolean; guest?: boolean; money?: boolean };
 export type RecapRencontre = { key: string; round: number; label: string; stage: string; opp: { letter: string; coach: string } | null; status: string; pts: [number, number]; wins: [number, number]; result: "WIN" | "LOSS" | "DRAW" | null; matches: RecapDuel[] };
 type Row = { letter: string; coach: string; pts: number; rank: number | null; lo: number; hi: number; group: number; record: string; me: boolean };
 
@@ -16,7 +16,7 @@ export const THEIRS = "text-danger-ink";
 
 const nth = (n: number) => `${n}${n === 1 ? "re" : "e"}`;
 const places = (lo: number, hi: number) => (lo === hi ? `la ${nth(lo)} place` : `les places ${lo} à ${hi}`);
-const duelState = (d: RecapDuel) => (d.status === "played" ? `${d.score ?? ""}` : d.status === "live" ? "🔴 en cours" : d.status === "disputed" ? "⚠️ contesté" : d.status === "gone" ? "🚪 parti" : d.status === "tie" ? "égalité" : "⏳ à jouer");
+const duelState = (d: RecapDuel) => (d.status === "played" ? `${d.score ?? ""}` : d.status === "wait" ? "⏳ fin de ronde" : d.status === "live" ? "🔴 en cours" : d.status === "disputed" ? "⚠️ contesté" : d.status === "gone" ? "🚪 parti" : d.status === "tie" ? "égalité" : "⏳ à jouer");
 
 export function TeamRecap({ letter, coach, recap, table, groups, bracket }: { letter: string; coach: string; recap: RecapRencontre[]; table: Row[]; groups: number; bracket: boolean }) {
   const me = table.find((r) => r.me);
@@ -27,7 +27,7 @@ export function TeamRecap({ letter, coach, recap, table, groups, bracket }: { le
   const pos = me ? group.findIndex((r) => r.letter === me.letter) : -1;
   const above = pos > 0 ? group[pos - 1] : null;
   const below = pos >= 0 && pos < group.length - 1 ? group[pos + 1] : null;
-  const left = cur ? cur.matches.filter((d) => d.status === "todo" || d.status === "live") : [];
+  const left = cur ? cur.matches.filter((d) => d.status === "todo" || d.status === "live" || d.status === "wait") : [];
   const gap = cur ? cur.pts[0] - cur.pts[1] : 0;
   // Tableau : la rencontre en cours decide de la moitie des places encore possibles.
   const half = me && me.hi > me.lo ? me.lo + Math.floor((me.hi - me.lo + 1) / 2) - 1 : null;
@@ -74,7 +74,7 @@ export function TeamRecap({ letter, coach, recap, table, groups, bracket }: { le
               <ol className="mt-1 text-sm space-y-0.5">
                 {r.matches.map((d, i) => (
                   <li key={i} className={cx("flex justify-between gap-2 px-1 rounded", d.me && "bg-brand-soft")}>
-                    <span className="min-w-0 truncate">{d.wave === 2 && <span className="text-xs text-accent-ink">en plus · </span>}<span className={cx(OURS, d.me && "font-bold")}>{d.ours}</span> – <span className={THEIRS}>{d.theirs}</span></span>
+                    <span className="min-w-0 truncate">{d.money && <span className="text-xs font-black text-accent-ink">💰 ×2 · </span>}{d.wave === 2 && <span className="text-xs text-accent-ink">{d.guest ? "fin de ronde · " : "en plus · "}</span>}<span className={cx(OURS, d.me && "font-bold")}>{d.ours}</span> – <span className={THEIRS}>{d.theirs}</span></span>
                     <span className="whitespace-nowrap text-xs tabular-nums">{duelState(d)}{d.status === "played" ? (d.pts[0] ? <span className={OURS}> · +{d.pts[0]} nous</span> : d.pts[1] ? <span className={THEIRS}> · +{d.pts[1]} eux</span> : " · 0") : null}</span>
                   </li>
                 ))}

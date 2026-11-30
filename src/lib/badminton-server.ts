@@ -58,7 +58,7 @@ function toMatches(rows: MatchRow[], events: EventRow[], keepScouting = false): 
         .flatMap((e) => {
           const kind = readKind(e.kind);
           // THEME / RALLY (24/11) : leurs parametres sont dans la colonne JSON (`data`), pas des sets.
-          const raw = kind === "THEME" || kind === "RALLY" || kind === "SCOUT" || kind === "HANDICAP" || kind === "BET" || kind === "STROKE" || kind === "SCOUTING" || kind === "TIPS";
+          const raw = kind === "THEME" || kind === "RALLY" || kind === "SCOUT" || kind === "HANDICAP" || kind === "BET" || kind === "STROKE" || kind === "SCOUTING" || kind === "TIPS" || kind === "GUEST";
           return kind ? [{ id: e.id, kind, sets: raw ? null : readSets(e.sets), authorId: e.authorId, role: readRole(e.role), at: toMs(e.at), targetId: e.targetId ?? null, ...(raw ? { data: e.sets } : {}) }] : [];
         }),
     }))

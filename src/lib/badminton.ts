@@ -34,7 +34,7 @@ export type BmRole = "PLAYER" | "REFEREE" | "STAFF" | "WITNESS";
 // SCOUTING (26/11, Sartay : « le scouting n'est pas l'arbitrage ! il ne compte pas dans les points ELO, les points sont a
 // titre indicatif ») : 1re ligne d'une OBSERVATION de scouting ; ce « match » n'est jamais un vrai match (ni ELO, ni tournoi,
 // ni liste des matchs, ni arbitrage) : les chargeurs l'ecartent, seuls le scouting et son tableau en direct le lisent.
-export type BmKind = "SCORE" | "VALIDATE" | "DISPUTE" | "CANCEL" | "LIVE" | "WITNESS_ASK" | "WITNESS" | "WITNESS_NO" | "REMATCH" | "THEME" | "RALLY" | "SCOUT" | "SCOUTING" | "UNRALLY" | "HANDICAP" | "BET" | "STROKE" | "TIPS";
+export type BmKind = "SCORE" | "VALIDATE" | "DISPUTE" | "CANCEL" | "LIVE" | "WITNESS_ASK" | "WITNESS" | "WITNESS_NO" | "REMATCH" | "THEME" | "RALLY" | "SCOUT" | "SCOUTING" | "UNRALLY" | "HANDICAP" | "BET" | "STROKE" | "TIPS" | "GUEST";
 // UNRALLY (26/11, Sartay : « un bouton clair pour annuler la derniere frappe / impact, eviter un missclic ») : l'impact
 // `targetId` est annule (rien n'est efface : la ligne RALLY reste, l'analyse l'ignore).
 export type BmEvent = { id: string; kind: BmKind; sets: BmSet[] | null; authorId: string; role: BmRole; at: number; targetId?: string | null; data?: unknown };
@@ -50,7 +50,7 @@ export const BM_MAX_POINTS = 99;
 export const BM_DUPLICATE_MS = 20 * 60_000;
 
 const isRole = (v: unknown): v is BmRole => v === "PLAYER" || v === "REFEREE" || v === "STAFF" || v === "WITNESS";
-const isKind = (v: unknown): v is BmKind => v === "SCORE" || v === "VALIDATE" || v === "DISPUTE" || v === "CANCEL" || v === "LIVE" || v === "WITNESS_ASK" || v === "WITNESS" || v === "WITNESS_NO" || v === "REMATCH" || v === "THEME" || v === "RALLY" || v === "SCOUT" || v === "SCOUTING" || v === "UNRALLY" || v === "HANDICAP" || v === "BET" || v === "STROKE" || v === "TIPS";
+const isKind = (v: unknown): v is BmKind => v === "SCORE" || v === "VALIDATE" || v === "DISPUTE" || v === "CANCEL" || v === "LIVE" || v === "WITNESS_ASK" || v === "WITNESS" || v === "WITNESS_NO" || v === "REMATCH" || v === "THEME" || v === "RALLY" || v === "SCOUT" || v === "SCOUTING" || v === "UNRALLY" || v === "HANDICAP" || v === "BET" || v === "STROKE" || v === "TIPS" || v === "GUEST";
 // Theme d'un match (24/11) : celui de sa ligne THEME, sinon aucun.
 export const themeOf = (m: BmMatch): BmTheme | null => readTheme(m.events.find((e) => e.kind === "THEME")?.data);
 export const readRole = (v: unknown): BmRole => (isRole(v) ? v : "PLAYER");
@@ -275,6 +275,8 @@ function lineOf(e: BmEvent, who: string, nameOf: (id: string) => string, players
   if (e.kind === "HANDICAP") { const h = handicapOfMatch({ events: [e] }); const n = h ? Math.max(h[0], h[1]) : 0; return { at: e.at, icon: "⚖️", text: h && n ? `Handicap : ${players[h[0] ? 0 : 1]} commence chaque set avec ${n} point${n > 1 ? "s" : ""} d'avance` : "Handicap : aucun point d'avance (même niveau)" }; }
   if (e.kind === "BET") { const b = betsOfMatch({ events: [e] }); return { at: e.at, icon: "🎯", text: `Mises de certitude : ${players[0]} ${b?.[0] ?? "pas de mise"} · ${players[1]} ${b?.[1] ?? "pas de mise"}` }; }
   if (e.kind === "THEME") { const t = readTheme(e.data); return { at: e.at, icon: "🎲", text: `Match à thème : ${t ? themeText(t) : "classique"}` }; }
+  // Mercenaire (30/11) : match d'un joueur venu d'une autre equipe pour boucher le trou d'une equipe incomplete.
+  if (e.kind === "GUEST") return { at: e.at, icon: "🔁", text: "Match de mercenaire (tournoi par équipes) : un joueur d'une autre équipe remplace le joueur qui manque" };
   if (e.kind === "REMATCH") return { at: e.at, icon: "🔁", text: `Revanche rapide confirmée par ${who} : un des deux joueurs doit la signer` };
   if (e.kind === "WITNESS_ASK") {
     const by = nameOf(e.authorId);

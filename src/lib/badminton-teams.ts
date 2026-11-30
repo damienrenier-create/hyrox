@@ -302,7 +302,9 @@ export function marginFor(st: TeamStakes, need: number): number | null {
 
 // ===== Rencontres =====
 // a = joueur de l'equipe x, b = joueur de l'equipe y ; pts = [points rapportes par a, par b].
-export type TeamPairing = { a: string; b: string; wave: 1 | 2; status: PairingStatus; matchId: string | null; sets: BmSet[] | null; winner: "A" | "B" | "DRAW" | null; pts: [number, number] };
+// guest (30/11) : match de MERCENAIRE (le joueur en trop contre un joueur d'une autre equipe ; "" = pas encore choisi, statut
+// « wait »). money (30/11) : MONEY TIME, le dernier match de la rencontre, ses points comptent double (deja doubles dans pts).
+export type TeamPairing = { a: string; b: string; wave: 1 | 2; status: PairingStatus; matchId: string | null; sets: BmSet[] | null; winner: "A" | "B" | "DRAW" | null; pts: [number, number]; guest?: boolean; money?: boolean };
 export type RencontreStatus = "todo" | "live" | "done" | "bye" | "wait";
 export type Rencontre = { key: string; round: number; x: string | null | undefined; y: string | null | undefined; stage: string; matches: TeamPairing[]; pts: [number, number]; wins: [number, number]; status: RencontreStatus; winner: "X" | "Y" | "DRAW" | null; begun: number | null };
 export type TeamRound = { n: number; label: string; rencontres: Rencontre[] };
@@ -377,10 +379,52 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
     return list;
   };
   const pointsOf = teamMatchPoints(players, matches, s);
-  const live = matches.filter((m) => matchState(m).status !== "CANCELLED");
+  // MERCENAIRES (Sartay 30/11 : « aller chercher, dans une autre equipe, un joueur du meme ELO que l'adversaire QUI A DEJA
+  // joue son match ; faire jouer ce trou en fin de round systematiquement ») — tournois lances depuis (ts.guestHoles).
+  // Le joueur en trop d'une equipe plus nombreuse ne joue plus contre un joueur de l'equipe adverse qui jouerait deux fois :
+  // a la FIN DE LA RONDE (plus aucun duel ordinaire a jouer ni en cours), il affronte le joueur d'une autre equipe le plus
+  // proche de son ELO, libre (il a joue son match) ; ses points vont a l'equipe incomplete. Pas de mercenaire possible (deux
+  // equipes seulement) : la regle d'avant. Le match porte une ligne GUEST (ronde, joueur en trop) : il ne compte que pour ce
+  // trou, jamais comme un duel ordinaire entre ces deux joueurs.
+  const guestOf = (m: BmMatch): { round: number; extra: string } | null => {
+    const e = m.events.find((x) => x.kind === "GUEST");
+    if (!e) return null;
+    const d = (e.data ?? {}) as { round?: unknown; extra?: unknown };
+    return { round: Number(d.round) || 0, extra: typeof d.extra === "string" ? d.extra : "" };
+  };
+  const regular = matches.filter((m) => !guestOf(m));
+  const live = regular.filter((m) => matchState(m).status !== "CANCELLED");
+  const guestUses = new Map<string, number>(); // matchs de mercenaire de chacun (pour faire tourner)
+  const fixedGuests = (round: number) => {
+    const out = new Map<string, string | null>();
+    for (const m of matches) {
+      const g = guestOf(m);
+      if (!g || matchState(m).status === "CANCELLED") continue;
+      const id = g.extra === m.playerAId ? m.playerBId : m.playerAId;
+      if (g.round === round && g.extra) out.set(g.extra, id);
+    }
+    return out;
+  };
+  for (const m of matches) { const g = guestOf(m); if (g && matchState(m).status !== "CANCELLED") { const id = g.extra === m.playerAId ? m.playerBId : m.playerAId; guestUses.set(id, (guestUses.get(id) ?? 0) + 1); } }
+  // MONEY TIME (Sartay 30/11 : « lors du dernier match de chaque round, les points rapportes a l'equipe comptent double ;
+  // l'occasion de relancer une partie perdue d'avance ; sauf si le dernier match est un mercenaire ») — case cochee au
+  // lancement (ts.moneyTime). Le dernier duel ordinaire de la rencontre : celui qui reste seul a jouer (annonce), puis, la
+  // rencontre finie, celui qui s'est termine en dernier. Jamais un match de mercenaire. Au moins 2 duels dans la rencontre.
+  const finishedAt = (id: string | null) => { const m = id ? matches.find((x) => x.id === id) : undefined; const sc = m ? m.events.filter((e) => e.kind === "SCORE").map((e) => e.at) : []; return sc.length ? Math.min(...sc) : 0; };
+  const markMoney = (list: TeamPairing[]) => {
+    const reg = list.filter((p) => !p.guest && p.status !== "gone" && p.status !== "bye");
+    if (reg.length < 2) return;
+    const open = reg.filter((p) => !settled(p));
+    const money = open.length === 1 ? open[0] : open.length === 0 ? [...reg].sort((p, q) => finishedAt(q.matchId) - finishedAt(p.matchId))[0] : null;
+    if (!money) return;
+    money.money = true;
+    money.pts = [money.pts[0] * 2, money.pts[1] * 2];
+  };
   const extraUses = new Map<string, number>(); // matchs en plus deja attribues (rotation, 27/11), ronde apres ronde
 
-  const rencontre = (x: string | null | undefined, y: string | null | undefined, round: number, stage: string, needWinner: boolean): Rencontre => {
+  // guests : mercenaires de la ronde (joueur en trop → mercenaire ; null = aucun possible, regle d'avant ; absent = pas encore
+  // choisi). probe : premier passage (on regarde la ronde sans rien compter).
+  const rencontre = (x: string | null | undefined, y: string | null | undefined, round: number, stage: string, needWinner: boolean, guests: Map<string, string | null> | null = null, probe = false): Rencontre => {
     const key = `${round}:${x ?? "?"}-${y ?? "?"}`;
     if (x === undefined || y === undefined) return { key, round, x, y, stage, matches: [], pts: [0, 0], wins: [0, 0], status: "wait", winner: null, begun: null };
     if (x === null || y === null) return { key, round, x, y, stage, matches: [], pts: [0, 0], wins: [0, 0], status: "bye", winner: x === null ? (y === null ? null : "Y") : "X", begun: null };
@@ -394,14 +438,26 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
     const xs = withSubs(x, membersAt(x, begun), sx), ys = withSubs(y, membersAt(y, begun), sy);
     const playedPairs = new Set(live.filter((m) => (xi.has(m.playerAId) && yi.has(m.playerBId)) || (yi.has(m.playerAId) && xi.has(m.playerBId))).map((m) => pairKey(m.playerAId, m.playerBId)));
     const planned = pairUp(xs, ys, { prior: extraUses, played: playedPairs });
-    for (const p of planned) if (p.wave === 2) { const sm = xs.length < ys.length ? p.a : p.b; extraUses.set(sm, (extraUses.get(sm) ?? 0) + 1); }
-    const list: TeamPairing[] = planned.map(({ a, b, wave }) => {
-      const raw = pairingOf(a, b, matches);
+    const bigX = xs.length > ys.length;
+    const pairing = (a: string, b: string, wave: 1 | 2, pool: BmMatch[], guest: boolean): TeamPairing => {
+      const raw = pairingOf(a, b, pool);
       const status: PairingStatus = (isAwayNow(a) || isAwayNow(b)) && (raw.status === "todo" || raw.status === "disputed") ? "gone" : raw.status;
       const pp = raw.status === "played" && raw.matchId ? pointsOf.get(raw.matchId) : undefined;
       const pts: [number, number] = pp ? (pp.a === a ? [pp.pa, pp.pb] : [pp.pb, pp.pa]) : [0, 0];
-      return { a, b, wave, status, matchId: raw.matchId, sets: raw.sets, winner: status === "played" ? raw.winner : null, pts };
+      return { a, b, wave, status, matchId: raw.matchId, sets: raw.sets, winner: status === "played" ? raw.winner : null, pts, ...(guest ? { guest: true } : {}) };
+    };
+    const guestPool = ts.guestHoles ? matches.filter((m) => guestOf(m)?.round === round) : [];
+    const list: TeamPairing[] = planned.map(({ a, b, wave }) => {
+      if (ts.guestHoles && wave === 2 && guests) {
+        const e = bigX ? a : b;
+        const g = guests.get(e);
+        if (g === undefined) return { a: bigX ? e : "", b: bigX ? "" : e, wave, status: "wait" as PairingStatus, matchId: null, sets: null, winner: null, pts: [0, 0] as [number, number], guest: true };
+        if (g !== null) return pairing(bigX ? e : g, bigX ? g : e, wave, guestPool, true);
+      }
+      return pairing(a, b, wave, regular, false);
     });
+    if (!probe) for (const p of list) if (p.wave === 2 && !p.guest) { const sm = bigX ? p.b : p.a; extraUses.set(sm, (extraUses.get(sm) ?? 0) + 1); }
+    if (ts.moneyTime) markMoney(list);
     const pts: [number, number] = [list.reduce((t, p) => t + p.pts[0], 0), list.reduce((t, p) => t + p.pts[1], 0)];
     const wins: [number, number] = [list.filter((p) => p.winner === "A").length, list.filter((p) => p.winner === "B").length];
     // Une equipe sans joueur present : forfait, l'autre gagne.
@@ -418,6 +474,34 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
     return { key, round, x, y, stage, matches: list, pts, wins, status, winner, begun };
   };
 
+  // Une ronde entiere (30/11, mercenaires) : un premier passage pour voir si la ronde est finie, puis le choix des
+  // mercenaires (le plus proche en ELO, libre, d'une autre equipe ; un match de mercenaire de plus = 30 points d'ELO
+  // d'ecart en plus, pour faire tourner), puis la ronde avec ses mercenaires.
+  type RoundPair = { x: string | null | undefined; y: string | null | undefined; stage: string; need: boolean };
+  const buildRound = (pairs: RoundPair[], n: number): Rencontre[] => {
+    if (!ts.guestHoles) return pairs.map((p) => rencontre(p.x, p.y, n, p.stage, p.need));
+    const fixed = fixedGuests(n);
+    const probe = pairs.map((p) => rencontre(p.x, p.y, n, p.stage, p.need, fixed, true));
+    const holes = probe.flatMap((r) => r.matches.filter((p) => p.guest && p.status === "wait").map((p) => ({ e: p.a || p.b, r })));
+    const roundOpen = probe.some((r) => r.matches.some((p) => !p.guest && (p.status === "todo" || p.status === "live")));
+    if (holes.length && !roundOpen) {
+      // Occupes : tout joueur qui a encore un match a jouer dans la ronde, y compris les autres joueurs en trop (ils n'ont pas joue).
+      const busy = new Set(probe.flatMap((r) => r.matches.filter((p) => !settled(p)).flatMap((p) => [p.a, p.b]).filter(Boolean)));
+      const used = new Set([...fixed.values()].filter((v): v is string => !!v));
+      const eloOf = (id: string) => players.find((p) => p.studentId === id)?.elo ?? 1000;
+      for (const h of [...holes].sort((p, q) => eloOf(q.e) - eloOf(p.e) || p.e.localeCompare(q.e))) {
+        const here = new Set([h.r.x, h.r.y]);
+        const cost = (p: TourPlayer) => Math.abs(p.elo - eloOf(h.e)) + 30 * (guestUses.get(p.studentId) ?? 0);
+        const best = players
+          .filter((p) => !here.has(p.pool) && p.studentId !== h.e && !p.gone && !isAwayNow(p.studentId) && !busy.has(p.studentId) && !used.has(p.studentId))
+          .sort((p, q) => cost(p) - cost(q) || p.studentId.localeCompare(q.studentId))[0];
+        fixed.set(h.e, best?.studentId ?? null);
+        if (best) used.add(best.studentId);
+      }
+    }
+    return pairs.map((p) => rencontre(p.x, p.y, n, p.stage, p.need, fixed));
+  };
+
   const rounds: TeamRound[] = [];
   const places = new Map<string, { lo: number; hi: number }>();
   const groupOf = new Map<string, number>();
@@ -431,12 +515,15 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
     for (let n = 1; size >> n >= 1; n++) {
       const next: { lo: number; slots: Slot[] }[] = [];
       const list: Rencontre[] = [];
+      // Toute la ronde d'abord (mercenaires : ils dependent des autres rencontres de la ronde), puis le tableau avance.
+      const built = buildRound(blocks.flatMap((g) => { const L = g.slots.length; const out: RoundPair[] = []; for (let i = 0; i < L; i += 2) out.push({ x: g.slots[i], y: g.slots[i + 1], stage: stageOf(g.lo, L), need: true }); return out; }), n);
+      let k = 0;
       for (const g of blocks) {
         const L = g.slots.length;
         for (const sl of g.slots) if (sl) places.set(sl, { lo: g.lo, hi: g.lo + L - 1 });
         const win: Slot[] = [], lose: Slot[] = [];
         for (let i = 0; i < L; i += 2) {
-          const r = rencontre(g.slots[i], g.slots[i + 1], n, stageOf(g.lo, L), true);
+          const r = built[k++];
           if (r.status !== "bye" || r.x || r.y) list.push(r);
           const decided = (r.status === "done" || r.status === "bye") && r.winner;
           win.push(decided ? (r.winner === "X" ? r.x : r.y) : r.status === "bye" ? null : undefined);
@@ -456,7 +543,7 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
     const per = Array.from({ length: groups }, (_, g) => roundRobin(letters.filter((l) => groupOf.get(l) === g)));
     const count = Math.max(0, ...per.map((r) => r.length));
     for (let n = 1; n <= count; n++) {
-      const list = per.flatMap((r, g) => (r[n - 1] ?? []).map(([x, y]) => rencontre(x, y, n, groups > 1 ? `Poule ${g + 1}` : "", false)));
+      const list = buildRound(per.flatMap((r, g) => (r[n - 1] ?? []).map(([x, y]) => ({ x, y, stage: groups > 1 ? `Poule ${g + 1}` : "", need: false }))), n);
       rounds.push({ n, label: `Ronde ${n}`, rencontres: list });
     }
   }
@@ -519,6 +606,19 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
 }
 
 // Le match a-b est-il un match d'une rencontre, encore a jouer ?
+// Le match a encoder entre a et b est-il un match de mercenaire ? Sa ronde et le joueur en trop (ligne GUEST du match).
+export function pendingTeamGuest(st: TeamsState, a: string, b: string): { round: number; extra: string } | null {
+  const teamOf = new Map(st.teams.flatMap((t) => t.members.map((m) => [m.id, t.letter] as const)));
+  for (const r of st.rounds) for (const x of r.rencontres) for (const p of x.matches) {
+    if (!p.guest || !p.a || !p.b || (p.status !== "todo" && p.status !== "disputed")) continue;
+    if (!((p.a === a && p.b === b) || (p.a === b && p.b === a))) continue;
+    const inHere = (id: string) => teamOf.get(id) === x.x || teamOf.get(id) === x.y;
+    return { round: r.n, extra: inHere(p.a) ? p.a : p.b };
+  }
+  return null;
+}
+// Points d'un match a doubler pour l'affichage des enjeux (money time).
+export const doubleStakes = (st: TeamStakes): TeamStakes => ({ ...st, win: [st.win[0] * 2, st.win[1] * 2], lose: [st.lose[0] * 2, st.lose[1] * 2], draw: st.draw ? [st.draw[0] * 2, st.draw[1] * 2] : null, base: st.base * 2, coef: st.coef * 2, coefOpp: st.coefOpp * 2 });
 export function pendingTeamPairing(st: TeamsState, a: string, b: string): boolean {
   return st.rounds.some((r) => r.rencontres.some((x) => x.matches.some((p) => ((p.a === a && p.b === b) || (p.a === b && p.b === a)) && (p.status === "todo" || p.status === "disputed"))));
 }
