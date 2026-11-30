@@ -110,7 +110,7 @@ export default async function ElevePage() {
         <InstallButton dismissible />
 
         <section>
-          <h2 className={`${ui.eyebrow} mb-2`}>WOD en cours</h2>
+          <h2 className={`${ui.eyebrow} mb-2`}>{cards.length > 0 && cards.every((c) => c.s.wodType === "BADMINTON") ? "Cours en ce moment" : "WOD en cours"}</h2>
           {cards.length === 0 ? (
             <p className={`${ui.cardPad} ${ui.muted}`}>
               Aucune séance ouverte pour ta classe en ce moment. Elle s&apos;ouvrira automatiquement pendant ton cours d&apos;EP (ou quand le prof l&apos;ouvrira).

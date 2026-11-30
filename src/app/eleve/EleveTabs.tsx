@@ -8,7 +8,8 @@ import { cx, ui } from "@/lib/ui";
 export function EleveTabs({ active, todo = 0, bareme = false, classement = false }: { active: "wods" | "selfevals" | "bareme" | "classement"; todo?: number; bareme?: boolean; classement?: boolean }) {
   const compact = bareme || classement;
   const tabs = [
-    { id: "wods", href: "/eleve", label: "💪 Mes WOD" },
+    // 30/11 (Sartay : « les boutons s appellent encore Mes WOD alors qu on est en badminton ») : « Mes cours » au badminton.
+    { id: "wods", href: "/eleve", label: classement ? "🏸 Mes cours" : "💪 Mes WOD" },
     { id: "selfevals", href: "/eleve/auto-evaluations", label: compact ? "📝 Auto-évaluations" : "📝 Mes auto-évaluations" },
     ...(bareme ? [{ id: "bareme", href: "/eleve/baremes", label: "🎯 Barèmes" }] : []),
     ...(classement ? [{ id: "classement", href: "/eleve/classement", label: "🏸 Classement" }] : []),

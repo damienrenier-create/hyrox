@@ -44,7 +44,7 @@ export default async function MesAutoEvaluationsPage() {
         ))}
 
         {evals.length === 0 ? (
-          <p className={`${ui.cardPad} ${ui.muted}`}>Tes auto-évaluations apparaîtront ici après ton premier WOD.</p>
+          <p className={`${ui.cardPad} ${ui.muted}`}>Tes auto-évaluations apparaîtront ici après ton premier cours.</p>
         ) : (
           <>
             <ul className="space-y-2">
