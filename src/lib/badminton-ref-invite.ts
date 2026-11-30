@@ -7,8 +7,9 @@
 //   seance : un absent ne « prend » jamais un match a la place d'un eleve present).
 // - LE MATCH : une rencontre « a jouer » (ni en direct, ni encodee) du coup de sifflet en cours, sans lui ; d'abord celles qui
 //   ont un terrain (elles commencent maintenant), puis celles qui attendent un terrain.
-//   Poules (et handicap) : la ronde en cours de SA poule. Par equipes : la vague en cours, jamais une rencontre de son
-//   equipe (un arbitre neutre). Tableau : rien (pas de « poule »).
+//   Poules (et handicap) : la ronde en cours de SA poule. Par equipes (Sartay 30/11 : « en fait, au tournoi par equipes,
+//   les poules sont des equipes » ; il arbitre ET coache) : la vague en cours, un match de SON equipe (un coequipier contre
+//   l'equipe adverse). Tableau : rien (pas de « poule »).
 // - UN ARBITRE PAR MATCH : les eleves au repos (ordre fixe) recoivent chacun un match different ; s'il y a plus d'eleves au
 //   repos que de matchs, les derniers ne recoivent rien. Un match qu'un arbitre ouvre en direct n'est plus « a jouer » : au
 //   rafraichissement suivant, il n'est plus propose a personne.
@@ -44,10 +45,10 @@ export function refereeInvites(t: { kind: TourKind; players: TourPlayer[]; setti
     const r = st.rounds.find((x) => x.n === round);
     if (!r) return out;
     const now = r.rencontres.flatMap((x) => x.matches.filter((p) => p.wave === wave));
-    const cands: Cand[] = r.rencontres.flatMap((x) => x.matches.filter((p) => p.wave === wave && p.status === "todo" && !gone.has(p.a) && !gone.has(p.b)).map((p) => ({ a: p.a, b: p.b, label: `${r.label || `Ronde ${r.n}`}${wave === 2 ? " (2e vague)" : ""} · équipes ${x.x} – ${x.y}`, team: [x.x, x.y] as Cand["team"] })));
+    const cands: Cand[] = r.rencontres.flatMap((x) => x.matches.filter((p) => p.wave === wave && p.status === "todo" && !gone.has(p.a) && !gone.has(p.b)).map((p) => ({ a: p.a, b: p.b, label: `${r.label || `Ronde ${r.n}`}${wave === 2 ? " (2e vague)" : ""} · rencontre équipe ${x.x} – équipe ${x.y}`, team: [x.x, x.y] as Cand["team"] })));
     const teamOf = new Map(t.players.map((p) => [p.studentId, p.pool]));
     const resting = t.players.map((p) => p.studentId).filter((id) => free(id) && !pendingFor(id, now));
-    assign(resting, cands, (id, c) => !c.team?.includes(teamOf.get(id)));
+    assign(resting, cands, (id, c) => !!c.team?.includes(teamOf.get(id)));
     return out;
   }
   for (const pool of poolsOf(t.players, matches, t.kind === "HANDICAP" ? t.settings : null, t.settings.poolLegs)) {

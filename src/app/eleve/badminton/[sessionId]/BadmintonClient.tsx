@@ -15,6 +15,7 @@ import { BetBox, type BetData } from "./BetBox";
 import { VoteBox, type VoteData } from "./VoteBox";
 import { RefereeInvite, type RefInviteData } from "./RefereeInvite";
 import { TipsBox, type TipsDueData } from "./TipsBox";
+import { OURS, THEIRS, TeamRecap, type RecapRencontre } from "./TeamRecap";
 import { StrokeScoutBoard, type StrokeResume } from "../../../_components/StrokeScoutBoard";
 
 // Ecran eleve du badminton (telephone) : « à signer » en haut, puis « Encoder un match » (j'ai joue / j'ai arbitre),
@@ -33,6 +34,7 @@ export type TeamCardData = {
   scoring: "ELO" | "POINTS"; // comment l'equipe marque (26/11)
   tourId: string;
   // Mon equipe (30/11, Sartay : « l'acces a leur equipe pour les joueurs ») : les joueurs, le coach, leurs points (pas d'ELO).
+  recap?: RecapRencontre[]; // toutes les rencontres de mon equipe (onglet « Récap », 30/11)
   members?: { id: string; name: string; coach: boolean; me: boolean; pts: number; played: number; won: number; away: boolean; late: boolean }[];
   // « Pret » avant un match au temps (26/11) : moi, et combien sur combien.
   ready: { me: boolean; count: number; total: number } | null;
@@ -78,7 +80,7 @@ export function BadmintonClient({ sessionId, meId, writable, roster, toSign, min
           {toSign.map((v) => <MatchCard key={v.id} v={v} viewerId={meId} roster={witnessRoster} />)}
         </section>
       )}
-      {tour && (tour.team ? <TeamCard t={tour} team={tour.team} canPlay={writable} onPlay={playFrom} /> : <TourCard t={tour} canPlay={writable} onPlay={playFrom} />)}
+      {tour && (tour.team ? <TeamTabs t={tour} team={tour.team} canPlay={writable} onPlay={playFrom} /> : <TourCard t={tour} canPlay={writable} onPlay={playFrom} />)}
       {refInvite && writable && <RefereeInvite sessionId={sessionId} invite={refInvite} hidden={!!live || !!strokes || tipsDue.length > 0 || (open && openAs === "referee" && presetA === refInvite.a.id && preset === refInvite.b.id)} onAccept={() => refereeFrom(refInvite.a.id, refInvite.b.id)} />}
       {/* Mise de certitude (26/11 soir) : sur mon prochain match de tournoi, sinon contre l'adversaire que je choisis. */}
       {bet && writable && (tour && tour.opponent && tour.status === "todo" ? (betTour && <BetBox key={tour.opponent.id} sessionId={sessionId} data={bet} opponent={tour.opponent} />) : (betLesson && <BetBox sessionId={sessionId} data={bet} roster={roster} />))}
@@ -335,6 +337,21 @@ function ReadyBox({ tourId, ready }: { tourId: string; ready: { me: boolean; cou
   );
 }
 
+// Tournoi par equipes : deux onglets (Sartay 30/11 : « un onglet recap des matchs et enjeu de la poule, uniquement lors
+// d'un tournoi par equipes ») : mon prochain match (la carte), ou le recap de toutes les rencontres de mon equipe.
+function TeamTabs({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCardData; canPlay: boolean; onPlay: (opponentId: string) => void }) {
+  const [tab, setTab] = useState<"now" | "recap">("now");
+  return (
+    <div className="space-y-2">
+      <div className={cx(ui.segmented, "w-full grid grid-cols-2")} role="tablist">
+        <button type="button" role="tab" aria-selected={tab === "now"} onClick={() => setTab("now")} className={cx("py-2 rounded-lg text-sm font-bold", tab === "now" ? ui.segOn : ui.segOff)}>🏸 Mon match</button>
+        <button type="button" role="tab" aria-selected={tab === "recap"} onClick={() => setTab("recap")} className={cx("py-2 rounded-lg text-sm font-bold", tab === "recap" ? ui.segOn : ui.segOff)}>📋 Récap de l&apos;équipe {team.letter}</button>
+      </div>
+      {tab === "recap" ? <TeamRecap letter={team.letter} coach={team.coach} recap={team.recap ?? []} table={team.table} groups={team.groups} bracket={team.bracket} /> : <TeamCard t={t} team={team} canPlay={canPlay} onPlay={onPlay} />}
+    </div>
+  );
+}
+
 // Carte du tournoi PAR EQUIPES (Sartay 24/11) : mon equipe et son coach, mon prochain match (contre qui, dans quelle
 // rencontre), le chrono quand on joue au temps, les matchs de la rencontre en cours et le classement des equipes.
 function TeamCard({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCardData; canPlay: boolean; onPlay: (opponentId: string) => void }) {
@@ -392,11 +409,11 @@ function TeamCard({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCar
       ) : null}
       {team.current && (
         <details open>
-          <summary className="cursor-pointer text-xs font-bold text-ink-2">Rencontre en cours : équipe {team.letter} <b>{team.current.pts[0]}</b> – <b>{team.current.pts[1]}</b> équipe {team.oppTeam?.letter ?? "?"}</summary>
+          <summary className="cursor-pointer text-xs font-bold text-ink-2">Rencontre en cours : <span className={OURS}>équipe {team.letter} <b>{team.current.pts[0]}</b></span> – <span className={THEIRS}><b>{team.current.pts[1]}</b> équipe {team.oppTeam?.letter ?? "?"}</span> <span className="font-normal">(en noir : ton équipe, en rouge : l&apos;adversaire)</span></summary>
           <ol className="mt-1 text-sm space-y-0.5">
             {team.current.matches.map((m, i) => (
               <li key={i} className={cx("flex justify-between gap-2 px-1 rounded", m.me && "bg-brand-soft font-bold", m.status === "played" && "text-ink-2")}>
-                <span className="min-w-0 truncate">{m.wave === 2 && <span className="text-xs text-accent-ink">en plus · </span>}{m.ours} – {m.theirs}</span>
+                <span className="min-w-0 truncate">{m.wave === 2 && <span className="text-xs text-accent-ink">en plus · </span>}<span className={OURS}>{m.ours}</span> – <span className={THEIRS}>{m.theirs}</span></span>
                 <span className="whitespace-nowrap text-xs tabular-nums">{m.status === "played" ? `${m.score ?? ""} · ${m.pts[0] ? `+${m.pts[0]} nous` : m.pts[1] ? `+${m.pts[1]} eux` : "0"}` : m.status === "live" ? "🔴 en cours" : m.status === "disputed" ? "⚠️" : m.status === "gone" ? "🚪 parti" : "⏳"}</span>
               </li>
             ))}

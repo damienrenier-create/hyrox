@@ -149,6 +149,23 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
             sub: !!mine.sub,
             scoring: ts.scoring,
             tourId: tour.id,
+            // Recap (30/11) : toutes les rencontres de mon equipe, chaque duel vu de notre cote (nous, puis eux).
+            recap: st.rounds.flatMap((r) => r.rencontres.filter((x) => x.x === mine.team.letter || x.y === mine.team.letter).map((x) => {
+              const us0 = x.x === mine.team.letter;
+              const opp = us0 ? x.y : x.x;
+              const flip = (v: [number, number]): [number, number] => (us0 ? v : [v[1], v[0]]);
+              return {
+                key: x.key, round: r.n, label: r.label, stage: x.stage, status: x.status,
+                opp: opp ? { letter: opp, coach: coachName(opp) } : null,
+                pts: flip(x.pts), wins: flip(x.wins),
+                result: x.winner === null ? null : x.winner === "DRAW" ? ("DRAW" as const) : (x.winner === "X") === us0 ? ("WIN" as const) : ("LOSS" as const),
+                matches: x.matches.map((p) => {
+                  const ours = us0 ? p.a : p.b, theirs = us0 ? p.b : p.a;
+                  const sets = p.sets ? (us0 ? p.sets : swapSets(p.sets)) : null;
+                  return { ours: tref(ours).name, theirs: tref(theirs).name, wave: p.wave, status: p.status, score: sets ? sets.map(([s1, s2]) => `${s1}-${s2}`).join(" ") : null, pts: flip(p.pts), me: ours === me.id };
+                }),
+              };
+            })),
             members: mine.team.members.map((m) => ({ id: m.id, name: tref(m.id).name, coach: m.id === mine.team.coach, me: m.id === me.id, pts: m.pts, played: m.played, won: m.won, away: m.away, late: m.late })),
             // « Pret » (26/11) : seulement si je joue dans la prochaine vague au temps et que son chrono n'est pas lance.
             ready: (() => { const rs = readyState(st, ts); return rs && rs.expected.includes(me.id) ? { me: rs.ready.includes(me.id), count: rs.ready.length, total: rs.expected.length } : null; })(),

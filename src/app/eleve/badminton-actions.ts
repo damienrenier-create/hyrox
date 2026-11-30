@@ -684,7 +684,7 @@ export async function voteCoachAction(sessionId: string, candidateId: string, ki
     const group = tours[0] ? voteGroup(tours[0], c.userId) : null;
     if (!group) return { error: "Tu n'as pas joué le tournoi de ce cours." };
     // 30/11 : pour soi, ou « personne », c'est permis.
-    if (pick !== VOTE_NONE && pick !== c.userId && !group.includes(pick)) return { error: "Vote pour un élève de ta poule." };
+    if (pick !== VOTE_NONE && pick !== c.userId && !group.includes(pick)) return { error: "Vote pour un élève de ton équipe." };
   } else if (!opponentsToday(await loadMatches(c.session.id), c.userId).includes(pick)) return { error: "Vote pour un de tes adversaires du jour." };
   const at = Date.now();
   for (let attempt = 0; attempt < 6; attempt++) {
