@@ -19,6 +19,7 @@ type Props = {
   // jour notee avant le premier match y est deja. Textes propres : delai de 3 jours, heure du premier envoi.
   draft?: boolean;
   expiredText?: string;
+  notYetText?: string; // badminton (30/11) : « apres ton 2e match »
   firstSent?: boolean;
 };
 
@@ -43,7 +44,7 @@ const LEVEL_STYLE: Record<QualityCode, { idle: string; on: string }> = {
   E: { idle: "bg-sky-50 border-sky-100", on: "bg-sky-600 border-sky-700 text-white" },
 };
 
-export function SelfEvalGrid({ sessionId, criteria, instruction, initial, state, closesAt, submittedAt, draft = false, expiredText, firstSent = false }: Props) {
+export function SelfEvalGrid({ sessionId, criteria, instruction, initial, state, closesAt, submittedAt, draft = false, expiredText, notYetText, firstSent = false }: Props) {
   const router = useRouter();
   const [answers, setAnswers] = useState<Record<string, QualityCode>>(() => {
     const out: Record<string, QualityCode> = {};
@@ -93,7 +94,7 @@ export function SelfEvalGrid({ sessionId, criteria, instruction, initial, state,
     <div>
       {state === "notYet" && (
         <p className={`${ui.alertWarn} mb-4`}>
-          ⏳ L&apos;auto-évaluation s&apos;ouvrira dès que ton équipe aura terminé le WOD (et restera disponible 24 h).
+          ⏳ {notYetText ?? "L'auto-évaluation s'ouvrira dès que ton équipe aura terminé le WOD (et restera disponible 24 h)."}
         </p>
       )}
       {state === "expired" && (

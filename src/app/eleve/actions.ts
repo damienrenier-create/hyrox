@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/session-server";
 import { buildSessionStandings } from "@/lib/session-standings";
 import { selfEvalGridFor, selfEvalWindow } from "@/lib/wod-engines/core/self-eval";
-import { selfEvalOpen, studentInSession } from "@/lib/badminton-server";
+import { SELF_EVAL_MIN_MATCHES, selfEvalGate, selfEvalOpen, studentInSession } from "@/lib/badminton-server";
 import { BM_SELF_EVAL_DAYS } from "@/lib/self-eval-timing";
 import { isQualityCode } from "@/lib/wod-engines/core/quality";
 
@@ -33,6 +33,9 @@ export async function submitSelfEvaluationAction(
     const me = await db.orm.public.User.where({ id: user.id }).first();
     if (!(await studentInSession(session, user.id, me?.className ?? null))) return { error: "Tu n'es pas dans cette séance." };
     if (!selfEvalOpen(session)) return { error: `Trop tard : l'auto-évaluation se remplit au plus tard ${BM_SELF_EVAL_DAYS} jours après le cours.` };
+    // 30/11 : pas avant d'avoir joue 2 matchs (sauf un eleve qui ne joue pas).
+    const gate = await selfEvalGate(session, user.id);
+    if (gate.blocked) return { error: `Joue d'abord tes matchs : l'auto-évaluation s'ouvre après ton ${SELF_EVAL_MIN_MATCHES}e match (${gate.played}/${SELF_EVAL_MIN_MATCHES} joué${gate.played > 1 ? "s" : ""}).` };
   } else {
     // L'eleve doit avoir participe (membre d'une equipe de cette seance, encode par le greffier).
     const memberships = await db.orm.public.TeamMember.where({ userId: user.id }).all();

@@ -264,6 +264,18 @@ export function selfEvalOpen(session: SessionLike, nowMs = Date.now()): boolean 
   if (session.opensAt && nowMs < toMs(session.opensAt)) return false;
   return nowMs < selfEvalEnd(session);
 }
+// Pas d auto-evaluation avant 2 matchs (Sartay 30/11 : « remplir son auto-eval avant d avoir fait 2 matchs ? pas ok, sauf
+// si ce n est pas un joueur evidemment »). Joueur = inscrit a un tournoi du cours (et pas parti), ou a deja joue un match ;
+// un match compte quand il a un score (en attente de validation ou valide). Apres la fin du cours, plus de match possible :
+// le verrou tombe (sinon un eleve elimine apres un match ne pourrait jamais la remplir, et perdrait son classement ELO).
+export const SELF_EVAL_MIN_MATCHES = 2;
+export async function selfEvalGate(session: SessionLike, userId: string, nowMs = Date.now()): Promise<{ played: number; blocked: boolean }> {
+  const played = (await loadMatches(session.id)).filter((m) => (m.playerAId === userId || m.playerBId === userId) && ["PENDING", "VALIDATED"].includes(matchState(m).status)).length;
+  if (played >= SELF_EVAL_MIN_MATCHES || nowMs >= sessionEndMs(session)) return { played, blocked: false };
+  const mine = (await loadTournaments(session.id)).flatMap((t) => t.players.filter((p) => p.studentId === userId));
+  const player = !mine.some((p) => p.gone) && (mine.length > 0 || played > 0);
+  return { played, blocked: player };
+}
 
 // CLASSEMENT ELO reserve a ceux qui ont rempli leur auto-evaluation (Sartay 26/11 soir : « bonne idee : pour avoir acces
 // au classement ELO, faut avoir rempli l'auto-eval »). Le cours qui compte : le dernier cours de badminton ou l'eleve a
