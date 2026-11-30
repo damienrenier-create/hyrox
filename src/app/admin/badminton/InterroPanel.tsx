@@ -3,7 +3,7 @@ import { readQuizOpen } from "@/lib/session-roles";
 import { STROKES } from "@/lib/badminton-scout";
 import { buildFill, readFillAnswers } from "@/lib/badminton-quiz";
 import type { BmPerson } from "@/lib/badminton-server";
-import { setBmInterroOpenAction } from "./interro-actions";
+import { setBmInterroOpenAction, setSelfEvalAllAction } from "./interro-actions";
 import { btn, cx, ui } from "@/lib/ui";
 
 // Interro des criteres de reussite (Sartay 30/11) : ouvrir / fermer, et les resultats (le prof seul : caches sur le PC
@@ -21,7 +21,16 @@ export async function InterroPanel({ sessionId, settings, pupils, showResults }:
   const notYet = pupils.filter((p) => !sent.has(p.id)).sort((x, y) => (x.className ?? "").localeCompare(y.className ?? "") || x.lastName.localeCompare(y.lastName, "fr"));
   const mean = rows.length ? rows.reduce((s, r) => s + r.score / Math.max(1, r.total), 0) / rows.length : null;
 
+  const seAll = (settings as { selfEvalAll?: unknown } | null)?.selfEvalAll === true;
   return (
+    <>
+    {/* Auto-evaluation (30/11) : ouverte quand l'eleve a joue 75 % de ses matchs (l'aller des poules), ou a tous d'un clic. */}
+    <form action={setSelfEvalAllAction} className={`${ui.card} p-3 flex flex-wrap items-center justify-between gap-2`}>
+      <p className="text-sm"><b>📝 Auto-évaluation</b> <span className="text-ink-2">· {seAll ? "ouverte à tous pour ce cours" : "s'ouvre quand l'élève a joué 75 % de ses matchs (aller des poules, sans les revanches) ; à tous à la fin du cours"}</span></p>
+      <input type="hidden" name="id" value={sessionId} />
+      <input type="hidden" name="on" value={seAll ? "0" : "1"} />
+      <button type="submit" className={seAll ? btn.smGhost : btn.smSuccess}>{seAll ? "Revenir à la règle des 75 %" : "🔓 Ouvrir l'auto-éval à tous maintenant"}</button>
+    </form>
     <section className={`${ui.card} p-4 space-y-3`} aria-labelledby="interro-title">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -83,5 +92,6 @@ export async function InterroPanel({ sessionId, settings, pupils, showResults }:
         </details>
       )}
     </section>
+    </>
   );
 }

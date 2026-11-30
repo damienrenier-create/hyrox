@@ -277,6 +277,8 @@ export const SELF_EVAL_SHARE = 0.75;
 export async function selfEvalGate(session: SessionLike, userId: string, nowMs = Date.now()): Promise<{ played: number; need: number; blocked: boolean }> {
   const played = (await loadMatches(session.id)).filter((m) => (m.playerAId === userId || m.playerBId === userId) && ["PENDING", "VALIDATED"].includes(matchState(m).status)).length;
   if (nowMs >= sessionEndMs(session)) return { played, need: 0, blocked: false };
+  // Le prof l'a ouverte a tous (30/11 : « lance l'auto-eval pour tout le monde maintenant »).
+  if ((session.settings as { selfEvalAll?: unknown } | null)?.selfEvalAll === true) return { played, need: 0, blocked: false };
   const tours = (await loadTournaments(session.id)).sort((x, y) => y.createdAt - x.createdAt);
   const t = tours.find((x) => x.players.some((p) => p.studentId === userId));
   const me = t?.players.find((p) => p.studentId === userId);
@@ -288,7 +290,8 @@ export async function selfEvalGate(session: SessionLike, userId: string, nowMs =
     ? teamsOf(t.players, tm, t.settings).rounds.flatMap((r) => r.rencontres.flatMap((x) => x.matches.filter(mine)))
     : t.kind === "BRACKET"
       ? bracketOf(t.players, tm).rounds.flatMap((r) => r.groups.flatMap((g) => g.pairings.filter(mine)))
-      : poolsOf(t.players, tm, t.kind === "HANDICAP" ? t.settings : null, t.settings.poolLegs).flatMap((p) => [...p.rounds.flatMap((r) => r.pairings), ...p.catchUp].filter(mine));
+      // Poules (30/11 : « 75 % de la premiere ronde des poules evidemment ; une revanche ne doit pas en faire partie ») : l'aller seul.
+      : poolsOf(t.players, tm, t.kind === "HANDICAP" ? t.settings : null, t.settings.poolLegs).flatMap((p) => [...p.rounds.filter((r) => !p.twice || r.n <= p.rounds.length / 2).flatMap((r) => r.pairings), ...p.catchUp].filter(mine));
   const real = all.filter((p) => p.status !== "bye" && p.status !== "gone" && p.status !== "wait");
   const done = real.filter((p) => p.status === "played" || p.status === "disputed" || p.status === "tie").length;
   const need = Math.max(1, Math.ceil(real.length * SELF_EVAL_SHARE));
