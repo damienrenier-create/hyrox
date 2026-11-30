@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/session-server";
-import { isDateKey, readCategory, type NoteView } from "@/lib/student-notes";
+import { isDateKey, readCategory, type NoteView, tenueInfo } from "@/lib/student-notes";
 import { notesOf } from "@/lib/student-notes-server";
 
 // Notes perso des profs sur leurs eleves (Sartay 13/11, voir src/lib/student-notes.ts). Seul l'AUTEUR agit sur ses notes ;
@@ -37,12 +37,15 @@ export async function studentNotesAction(studentId: string): Promise<{ error: st
 export async function addNoteAction(input: { studentId: string; category?: string | null; text: string; until?: string | null }): Promise<R> {
   const u = await staff();
   if (!u) return { error: "Réservé aux profs." };
-  const text = String(input.text ?? "").trim().slice(0, 600);
+  const category = readCategory(input.category);
+  const tenue = tenueInfo(category);
+  // Tenue (30/11) : le niveau suffit, le texte est facultatif ; « tenue parfaite » ne revient pas en debut de cours (masquee d'office, elle compte quand meme).
+  const text = (String(input.text ?? "").trim() || (tenue ? tenue.name : "")).slice(0, 600);
   if (!text) return { error: "Écris la note." };
   const s = await db.orm.public.User.where({ id: String(input.studentId ?? ""), role: "STUDENT" }).first();
   if (!s) return { error: "Choisis un élève." };
   const until = input.until && isDateKey(input.until) ? input.until : null;
-  await db.orm.public.StudentNote.create({ authorId: u.id, studentId: s.id, category: readCategory(input.category), text, until });
+  await db.orm.public.StudentNote.create({ authorId: u.id, studentId: s.id, category, text, until, ...(category === "TENUE_OK" ? { hiddenAt: Temporal.Now.instant() } : {}) });
   refresh();
   return { ok: true };
 }

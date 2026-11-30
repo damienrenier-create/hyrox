@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { addNoteAction, addPeriodAction, cancelPeriodAction, hideNoteAction, seePeriodAction, unhideNoteAction } from "./actions";
-import { NOTE_CATEGORIES, type NoteCategory } from "@/lib/student-notes";
+import { NOTE_CATEGORIES, type NoteCategory, type TenueLevel } from "@/lib/student-notes";
+import { TenuePicker } from "../../_components/TenuePicker";
 import { btn, cx, ui } from "@/lib/ui";
 
 export type NoteRosterRow = { id: string; name: string; className: string | null };
@@ -15,6 +16,7 @@ export function NoteForm({ roster, preset }: { roster: NoteRosterRow[]; preset: 
   const [studentId, setStudentId] = useState<string | null>(preset && roster.some((r) => r.id === preset) ? preset : null);
   const [q, setQ] = useState("");
   const [category, setCategory] = useState<NoteCategory | null>(null);
+  const [level, setLevel] = useState<TenueLevel | null>(null); // 30/11 : niveau de tenue
   const [text, setText] = useState("");
   const [until, setUntil] = useState("");
   const [error, setError] = useState("");
@@ -30,13 +32,15 @@ export function NoteForm({ roster, preset }: { roster: NoteRosterRow[]; preset: 
     setError("");
     setSaved("");
     if (!studentId) { setError("Choisis un élève."); return; }
+    if (category === "TENUE" && !level) { setError("Choisis : tenue parfaite, incomplète, inadaptée ou pas de tenue."); return; }
     start(async () => {
-      const r = await addNoteAction({ studentId, category, text, until: until || null });
+      const r = await addNoteAction({ studentId, category: category === "TENUE" ? level : category, text, until: until || null });
       if ("error" in r) { setError(r.error); return; }
       setSaved(`Note enregistrée pour ${picked?.name ?? "l'élève"}.`);
       setText("");
       setUntil("");
       setCategory(null);
+      setLevel(null);
       router.refresh();
     });
   }
@@ -67,9 +71,10 @@ export function NoteForm({ roster, preset }: { roster: NoteRosterRow[]; preset: 
         <div className={cx(ui.segmented, "flex-wrap")}>
           {NOTE_CATEGORIES.map((c) => <button key={c.id} type="button" onClick={() => setCategory(category === c.id ? null : c.id)} className={seg(category === c.id)}>{c.icon} {c.name}</button>)}
         </div>
+        {category === "TENUE" && <div className="mt-2"><TenuePicker value={level} onChange={setLevel} /></div>}
       </div>
       <div>
-        <span className={ui.label}>La note</span>
+        <span className={ui.label}>{category === "TENUE" ? "Précision (facultatif)" : "La note"}</span>
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={600} placeholder="ex. certificat médical jusqu'au 20/12 · pas en ordre administratif · pas sa tenue" className={ui.input} aria-label="Texte de la note" />
       </div>
       <div className="flex flex-wrap items-end gap-3">

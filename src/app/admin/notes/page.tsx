@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session-server";
 import { db } from "@/lib/db";
 import { inPeriod, notesOf, periodBounds, periodsOf, todayKeyBxl } from "@/lib/student-notes-server";
-import { fmtDay, noteActive, noteIcon, type NoteView } from "@/lib/student-notes";
+import { fmtDay, noteActive, noteIcon, isTenue, schoolYearStart, tenueInfo, tenueStats, tenueText, type NoteView } from "@/lib/student-notes";
 import { TopBar } from "../../_components/TopBar";
 import { MarkPeriodSeen, NoteForm, NoteToggle, PeriodCancel, PeriodForm, PrintButton, type NoteRosterRow } from "./NotesClient";
 import { cx, ui } from "@/lib/ui";
@@ -98,6 +98,25 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
       <TopBar title="📝 Mes notes sur les élèves" subtitle="Elles s'affichent au début des cours ; vous seul les voyez" back={{ href: "/admin", label: "Console" }} />
       <main className={`${ui.container} py-6 space-y-5`}>
         <NoteForm roster={roster} preset={eleve ?? null} />
+        {(() => {
+          // 👕 Tenues oubliees (30/11) : par eleve, cette annee scolaire et depuis le debut (jours distincts, notes jamais effacees).
+          const ids = [...new Set(notes.filter((n) => isTenue(n.category)).map((n) => n.studentId))];
+          const rows = ids.map((id) => { const mine = notes.filter((n) => n.studentId === id); return { id, name: mine[0].studentName, className: mine[0].className, ...tenueStats(mine, today) }; });
+          const bad = (t: { TENUE_NONE: number; TENUE_INADAPTEE: number; TENUE_INCOMPLETE: number }) => t.TENUE_NONE * 100 + t.TENUE_INADAPTEE * 10 + t.TENUE_INCOMPLETE;
+          rows.sort((a, b) => bad(b.year) - bad(a.year) || bad(b.total) - bad(a.total) || a.name.localeCompare(b.name, "fr"));
+          return (
+            <section className={`${ui.cardPad} space-y-2`}>
+              <h3 className={ui.h3}>👕 Tenues</h3>
+              <p className={ui.hint}>✅ parfaite · 🟠 incomplète · ⚠️ inadaptée · ❌ pas de tenue (les anciennes notes « Tenue » sans niveau comptent ❌). Un seul compte par jour : la dernière note du jour. Année scolaire depuis le {fmtDay(schoolYearStart(today))} ; « depuis le début » = toute sa scolarité dans REPS.</p>
+              {rows.length === 0 ? <p className={ui.muted}>Aucune note de tenue.</p> : (
+                <div className="overflow-x-auto"><table className="w-full text-sm">
+                  <thead><tr><th className={ui.th}>Élève</th><th className={ui.th}>Classe</th><th className={`${ui.th} text-right`}>Cette année</th><th className={`${ui.th} text-right`}>Depuis le début</th><th className={ui.th}>Jours</th></tr></thead>
+                  <tbody>{rows.map((r) => <tr key={r.id} className={ui.tr}><td className="p-2"><Link href={`/admin/notes?eleve=${r.id}`} className="font-bold hover:underline">{r.name}</Link></td><td className="p-2">{r.className ?? ""}</td><td className="p-2 text-right font-extrabold whitespace-nowrap">{tenueText(r.year)}</td><td className="p-2 text-right whitespace-nowrap">{tenueText(r.total)}</td><td className="p-2 text-xs text-ink-2">{r.days.slice(-6).map((d) => `${fmtDay(d.day)} ${tenueInfo(d.level)?.icon ?? ""}`).join(", ")}{r.days.length > 6 ? "…" : ""}</td></tr>)}</tbody>
+                </table></div>
+              )}
+            </section>
+          );
+        })()}
         <section className={`${ui.cardPad} space-y-3`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className={ui.h3}>Mes notes</h3>

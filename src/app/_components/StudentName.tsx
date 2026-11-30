@@ -1,12 +1,13 @@
 "use client";
 
 import { createContext, useContext, useMemo, useState, useTransition, type ReactNode } from "react";
+import { TenuePicker } from "./TenuePicker";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { addNoteAction, hideNoteAction, studentNotesAction, unhideNoteAction } from "@/app/admin/notes/actions";
 import { setScoutUnlockAction } from "@/app/eleve/badminton-actions";
-import { NOTE_CATEGORIES, fmtDay, noteActive, noteIcon, type NoteCategory, type NoteView } from "@/lib/student-notes";
+import { NOTE_CATEGORIES, fmtDay, noteActive, noteIcon, type NoteCategory, type NoteView, tenueStats, tenueText, type TenueLevel } from "@/lib/student-notes";
 import { btn, cx, ui } from "@/lib/ui";
 
 // Le nom d'un eleve, CLIQUABLE partout chez les profs (Sartay 15/11 : « est-ce que je peux mettre une note sur un eleve en
@@ -66,6 +67,7 @@ function NotesDialog({ id, name, data, loading, reload, onClose }: { id: string;
   const scout = useContext(ScoutUnlockContext);
   const scoutOpen = !!scout && (scout.on || scout.unlocked.has(id));
   const [category, setCategory] = useState<NoteCategory | null>(null);
+  const [level, setLevel] = useState<TenueLevel | null>(null); // 30/11 : niveau de tenue
   const [text, setText] = useState("");
   const [until, setUntil] = useState("");
   const [error, setError] = useState("");
@@ -86,7 +88,8 @@ function NotesDialog({ id, name, data, loading, reload, onClose }: { id: string;
   }
   const add = () => {
     if (!student) return;
-    run(() => addNoteAction({ studentId: student.id, category, text, until: until || null }), () => { setText(""); setUntil(""); setCategory(null); setSaved("Note enregistrée."); });
+    if (category === "TENUE" && !level) { setError("Choisis : tenue parfaite, incomplète, inadaptée ou pas de tenue."); return; }
+    run(() => addNoteAction({ studentId: student.id, category: category === "TENUE" ? level : category, text, until: until || null }), () => { setText(""); setUntil(""); setCategory(null); setLevel(null); setSaved("Note enregistrée."); });
   };
   const seg = (on: boolean) => cx("text-xs font-bold px-2 py-1 rounded-lg whitespace-nowrap", on ? ui.segOn : ui.segOff);
   return (
@@ -121,6 +124,7 @@ function NotesDialog({ id, name, data, loading, reload, onClose }: { id: string;
                 <button type="button" disabled={pending} onClick={() => run(async () => { for (const n of active) { const r = await hideNoteAction(n.id); if ("error" in r) return r; } return { ok: true }; }, () => setSaved("Plus de notification : le nom n'est plus en rouge, jusqu'à la prochaine note."))} className={cx(btn.smGhost, "w-full")}>🔕 Ne plus notifier (jusqu&apos;à la prochaine note)</button>
               ) : null;
             })()}
+            {(() => { const today = new Date().toLocaleDateString("fr-CA", { timeZone: "Europe/Brussels" }); const t = tenueStats(data.notes, today); return t.days.length > 0 ? <p className="rounded-xl bg-warn-soft text-warn-ink px-3 py-2 text-sm">👕 Tenue cette année scolaire : <b>{tenueText(t.year)}</b> · depuis le début : {tenueText(t.total)}</p> : null; })()}
             {data.notes.length === 0 ? <p className={ui.hint}>Aucune note sur cet élève.</p> : (
               <div className="space-y-2 max-h-64 overflow-auto">
                 {data.notes.map((n) => (
@@ -139,10 +143,11 @@ function NotesDialog({ id, name, data, loading, reload, onClose }: { id: string;
               <div className={cx(ui.segmented, "flex-wrap")}>
                 {NOTE_CATEGORIES.map((c) => <button key={c.id} type="button" onClick={() => setCategory(category === c.id ? null : c.id)} className={seg(category === c.id)}>{c.icon} {c.name}</button>)}
               </div>
-              <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={600} placeholder="Nouvelle note (vous seul la verrez)" className={ui.input} aria-label="Nouvelle note" />
+              {category === "TENUE" && <TenuePicker value={level} onChange={setLevel} />}
+              <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={600} placeholder={category === "TENUE" ? "Précision (facultatif)" : "Nouvelle note (vous seul la verrez)"} className={ui.input} aria-label="Nouvelle note" />
               <div className="flex flex-wrap items-center gap-2">
                 <input type="date" value={until} onChange={(e) => setUntil(e.target.value)} className={`${ui.input} w-auto`} aria-label="Jusqu'au (facultatif)" title="Jusqu'au (facultatif)" />
-                <button type="button" disabled={pending || !text.trim()} onClick={add} className={btn.smPrimary}>{pending ? "…" : "Ajouter la note"}</button>
+                <button type="button" disabled={pending || (!text.trim() && !(category === "TENUE" && level))} onClick={add} className={btn.smPrimary}>{pending ? "…" : "Ajouter la note"}</button>
                 <Link href={`/admin/eleves/${student.id}`} className="ml-auto text-sm underline">Sa fiche →</Link>
               </div>
             </div>
