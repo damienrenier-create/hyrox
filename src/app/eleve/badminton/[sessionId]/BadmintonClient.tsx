@@ -52,6 +52,7 @@ export function BadmintonClient({ sessionId, meId, writable, roster, toSign, min
   const [openAs, setOpenAs] = useState<"player" | "referee">("player"); // scouting (26/11) : ouvrir directement « J'ai arbitre · en direct »
   // Reprendre un direct de tournoi : avec l'objectif et la regle de ce match.
   const resume = (v: BmView) => setLive({ id: v.id, aName: v.a.name, bName: v.b.name, sets: v.sets, target: liveRules[v.id]?.target, rule: liveRules[v.id], theme: v.theme, head: v.handicap, bets: v.bets });
+  const playFrom = (id: string) => { setPreset(id); setOpenAs("player"); setOpen(true); setTimeout(() => document.getElementById("encoder")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80); };
   return (
     <main className="max-w-xl mx-auto p-4 space-y-5">
       {live && <LiveBoard key={live.id} matchId={live.id} aName={live.aName} bName={live.bName} initialSets={live.sets} initialTarget={live.target} rule={live.rule} theme={live.theme} headStart={live.head ?? null} bets={live.bets ?? null} scout={live.scouting ? scout : null} scouting={!!live.scouting} focus={live.focus ?? null} onClose={() => setLive(null)} />}
@@ -60,7 +61,15 @@ export function BadmintonClient({ sessionId, meId, writable, roster, toSign, min
       {!writable && <p className={ui.alertInfo}>La séance est terminée depuis plus de 24 h : tu peux seulement consulter tes matchs.</p>}
       {theme && writable && <p className={ui.alertInfo}>🎲 <b>Matchs à thème aujourd&apos;hui : {themeText(theme)}.</b> {THEME_KINDS.find((k) => k.id === theme.kind)?.rule} Le mieux : un arbitre en direct (« J&apos;arbitre »), qui applique la règle à chaque échange.</p>}
       {handicapOn && writable && <p className={ui.alertInfo}>⚖️ <b>Matchs à handicap aujourd&apos;hui</b> : le moins bien classé commence chaque set avec des points d&apos;avance (selon l&apos;écart d&apos;ELO) ; comptez-les dans le score final.</p>}
-      {tour && (tour.team ? <TeamCard t={tour} team={tour.team} canPlay={writable} onPlay={(id) => { setPreset(id); setOpen(true); }} /> : <TourCard t={tour} canPlay={writable} onPlay={(id) => { setPreset(id); setOpen(true); }} />)}
+      {/* 30/11 (Sartay : Jules touchait « Encoder ce match » alors que Gaetan l avait deja encode) : ce qui est a signer passe AVANT la carte du tournoi ; le formulaire s ouvre a l ecran ; le bouton nomme l adversaire. */}
+      {toSign.length > 0 && (
+        <section className="space-y-2 rounded-2xl border-2 border-accent p-2">
+          <h2 className={ui.eyebrow}>✍️ À signer · {toSign.length}</h2>
+          <p className={ui.hint}><b>Ton adversaire a déjà encodé votre match : ne l&apos;encode pas une 2e fois.</b> Si le score est juste, signe-le ; sinon corrige-le (il devra signer ta correction).</p>
+          {toSign.map((v) => <MatchCard key={v.id} v={v} viewerId={meId} roster={witnessRoster} />)}
+        </section>
+      )}
+      {tour && (tour.team ? <TeamCard t={tour} team={tour.team} canPlay={writable} onPlay={playFrom} /> : <TourCard t={tour} canPlay={writable} onPlay={playFrom} />)}
       {/* Mise de certitude (26/11 soir) : sur mon prochain match de tournoi, sinon contre l'adversaire que je choisis. */}
       {bet && writable && (tour && tour.opponent && tour.status === "todo" ? (betTour && <BetBox key={tour.opponent.id} sessionId={sessionId} data={bet} opponent={tour.opponent} />) : (betLesson && <BetBox sessionId={sessionId} data={bet} roster={roster} />))}
       {free && <p className={ui.alertInfo}>Un match libre compte au classement quand il est <b>officiel</b> : 2 autres élèves l&apos;attestent (l&apos;arbitre en est un), ou ton prof le valide.</p>}
@@ -73,16 +82,8 @@ export function BadmintonClient({ sessionId, meId, writable, roster, toSign, min
         </section>
       )}
 
-      {toSign.length > 0 && (
-        <section className="space-y-2">
-          <h2 className={ui.eyebrow}>✍️ À signer · {toSign.length}</h2>
-          <p className={ui.hint}>Ton adversaire a encodé votre match. Si le score est juste, signe-le ; sinon corrige-le (il devra signer ta correction).</p>
-          {toSign.map((v) => <MatchCard key={v.id} v={v} viewerId={meId} roster={witnessRoster} />)}
-        </section>
-      )}
-
       {writable && (
-        <section>
+        <section id="encoder" className="scroll-mt-4">
           {open ? <NewMatch key={`${preset ?? "nouveau"}|${openAs}`} initialB={preset} initialMode={openAs} sessionId={sessionId} meId={meId} roster={roster} free={free} onDone={() => { setOpen(false); router.refresh(); }} onClose={() => setOpen(false)} onLive={(x) => { setOpen(false); setLive(x); }} /> : (
             <button type="button" onClick={() => { setOpenAs("player"); setOpen(true); }} className={cx(btn.lgPrimary, "w-full")}>＋ Encoder un match{free ? " libre" : ""}</button>
           )}
@@ -258,7 +259,7 @@ function TourCard({ t, canPlay, onPlay }: { t: TourCardData; canPlay: boolean; o
           {h && h.theirs > 0 && <p className="text-sm rounded-lg bg-card px-2 py-1">⚖️ Handicap : <b>{t.opponent.name.split(" ")[0]} commence chaque set avec <span className={BM_ADVANCE}>{h.theirs} point{h.theirs > 1 ? "s" : ""} d&apos;avance</span></b> <b className={BM_ADVANCE}>(0-{h.theirs})</b>. Comptez-les dans le score final. L&apos;avance change après chaque match joué.</p>}
           {/* Sans avance, on le DIT (Sartay 16/11 : « si y a pas de point d'avance, signifie-le ! ») */}
           {h && h.mine === 0 && h.theirs === 0 && <p className="text-sm rounded-lg bg-card px-2 py-1">⚖️ Handicap : <b className={BM_ADVANCE}>aucun point d&apos;avance</b> dans ce match : <b>vous commencez tous les deux à <span className={BM_ADVANCE}>0-0</span></b>. L&apos;avance change après chaque match joué.</p>}
-          {canPlay && <button type="button" onClick={() => onPlay(t.opponent!.id)} className={cx(btn.primary, "w-full")}>Encoder ce match</button>}
+          {canPlay && <button type="button" onClick={() => onPlay(t.opponent!.id)} className={cx(btn.primary, "w-full")}>Encoder mon match contre {t.opponent!.name.split(" ")[0]}</button>}
         </div>
       ) : t.status === "live" ? (
         <p className="text-sm">{ronde} : ton match contre <b>{t.opponent?.name}</b> est arbitré en direct.</p>
@@ -363,7 +364,7 @@ function TeamCard({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCar
           {t.headStart && t.status === "todo" && <p className="text-sm rounded-lg bg-card px-2 py-1">⚖️ Handicap : {t.headStart.mine > 0 ? <b>tu commences chaque set avec <span className={BM_ADVANCE}>{t.headStart.mine} point{t.headStart.mine > 1 ? "s" : ""} d&apos;avance ({t.headStart.mine}-0)</span></b> : t.headStart.theirs > 0 ? <b>{t.opponent.name.split(" ")[0]} commence chaque set avec <span className={BM_ADVANCE}>{t.headStart.theirs} point{t.headStart.theirs > 1 ? "s" : ""} d&apos;avance (0-{t.headStart.theirs})</span></b> : <b className={BM_ADVANCE}>aucun point d&apos;avance (0-0)</b>}. Comptez-les dans le score final ; ils ne comptent pas dans les points de l&apos;équipe.</p>}
           {team.wave === 2 && <p className={ui.hint}>Match en plus : les deux équipes n&apos;ont pas le même nombre de joueurs, tu joues contre le joueur le plus proche de ton ELO{team.time ? " (au 2e coup de sifflet)" : ""}.</p>}
           {team.time && !timerHere && <p className={ui.hint}>⏱️ Matchs de {team.minutes} min : attends le coup de sifflet du prof.</p>}
-          {t.status === "live" ? <p className="text-sm">Ton match est arbitré en direct.</p> : t.status === "disputed" ? <p className="text-sm">Ton match est contesté : ton prof va trancher.</p> : canPlay && <button type="button" onClick={() => onPlay(t.opponent!.id)} className={cx(btn.primary, "w-full")}>Encoder ce match</button>}
+          {t.status === "live" ? <p className="text-sm">Ton match est arbitré en direct.</p> : t.status === "disputed" ? <p className="text-sm">Ton match est contesté : ton prof va trancher.</p> : canPlay && <button type="button" onClick={() => onPlay(t.opponent!.id)} className={cx(btn.primary, "w-full")}>Encoder mon match contre {t.opponent!.name.split(" ")[0]}</button>}
         </div>
       ) : null}
       {team.current && (
