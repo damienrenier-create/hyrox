@@ -25,14 +25,25 @@ export const slotLabel = (slot: number, perCourt: 1 | 2) => (perCourt === 1 ? St
 type Pair = { a: string; b: string; status: PairingStatus };
 export type CourtGroup = { key: string; capacity: number; pairings: Pair[] };
 // Pour chaque rencontre en cours ou a jouer : sa place (numero), ou null = en attente d'un terrain.
-export function assignCourts(groups: CourtGroup[], cs: CourtSettings): Map<string, number | null> {
+export function assignCourts(groups: CourtGroup[], cs: CourtSettings, fair = false): Map<string, number | null> {
   const total = Math.max(1, cs.courts * cs.perCourt);
   const live = groups.filter((g) => g.pairings.some((p) => p.status === "todo" || p.status === "live" || p.status === "disputed"));
   // Taille des blocs : ce qu'il faut, sinon une part (au moins 1 par groupe, tant qu'il reste des places).
   const want = live.map((g) => Math.max(1, g.capacity));
   const sum = want.reduce((t, x) => t + x, 0);
   let size = want.slice();
-  if (sum > total) {
+  if (fair && sum > total) {
+    // 30/11 (Sartay : « toutes les poules doivent avancer au meme niveau ; pas ok de faire jouer toute une poule pendant que
+    // les autres n'ont pas encore joue ») : une place a la fois au groupe le moins servi (part de ses besoins), a egalite le
+    // premier ; plus de bloc genereux pour les premiers et d'une seule place pour le dernier.
+    size = want.map(() => 0);
+    for (let left = total; left > 0; left--) {
+      let k = -1;
+      want.forEach((w, i) => { if (size[i] < w && (k < 0 || size[i] / w < size[k] / want[k])) k = i; });
+      if (k < 0) break;
+      size[k]++;
+    }
+  } else if (sum > total) {
     size = want.map((w) => Math.floor((w * total) / sum));
     let left = total - size.reduce((t, x) => t + x, 0);
     for (let i = 0; i < size.length && left > 0; i++) if (size[i] === 0) { size[i] = 1; left--; }
@@ -64,7 +75,7 @@ export function assignCourts(groups: CourtGroup[], cs: CourtSettings): Map<strin
 }
 
 // Les groupes d'un tournoi : poules (ronde en cours + rattrapages), rencontres d'equipes (prochaine vague), blocs du tableau.
-export function courtGroups(t: { kind: TourKind; players: TourPlayer[]; settings: TourSettings }, matches: BmMatch[]): CourtGroup[] {
+export function courtGroups(t: { kind: TourKind; players: TourPlayer[]; settings: TourSettings }, matches: BmMatch[], fair = false): CourtGroup[] {
   // Rencontres reelles (deux joueurs connus, ni repos ni attente du tour precedent).
   const real = (list: { a: string | null | undefined; b: string | null | undefined; status: PairingStatus }[]): Pair[] => list.flatMap((p) => (typeof p.a === "string" && typeof p.b === "string" && p.status !== "bye" && p.status !== "wait" ? [{ a: p.a, b: p.b, status: p.status }] : []));
   if (t.kind === "TEAMS") {
@@ -73,7 +84,9 @@ export function courtGroups(t: { kind: TourKind; players: TourPlayer[]; settings
     const r = st.rounds.find((x) => x.n === st.next!.round);
     return (r?.rencontres ?? []).map((x) => {
       const ps = real(x.matches.filter((p) => p.wave === st.next!.wave));
-      return { key: x.key, capacity: ps.length, pairings: ps };
+      // fair (30/11, Sartay : « laisser le temps aux joueurs d'une meme equipe de jouer, d'arbitrer, de coacher et de
+      // scouter ; si toute l'equipe joue en meme temps ils n'en ont pas l'occasion ») : la moitie de la rencontre a la fois.
+      return { key: x.key, capacity: fair ? Math.max(1, Math.ceil(ps.length / 2)) : ps.length, pairings: ps };
     });
   }
   if (t.kind === "BRACKET") {
@@ -95,6 +108,7 @@ export function courtGroups(t: { kind: TourKind; players: TourPlayer[]; settings
 // Le terrain de chaque rencontre du tournoi (cle pairKey) : son nom, ou null = en attente.
 export function tourCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSettings & { courts?: number; perCourt?: 1 | 2 } }, matches: BmMatch[]): Map<string, string | null> {
   const cs = readCourtSettings(t.settings);
-  const slots = assignCourts(courtGroups(t, matches), cs);
+  const fair = (t.settings as { fairCourts?: boolean }).fairCourts === true;
+  const slots = assignCourts(courtGroups(t, matches, fair), cs, fair);
   return new Map([...slots].map(([k, s]) => [k, s === null ? null : slotLabel(s, cs.perCourt)]));
 }

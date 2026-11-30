@@ -364,7 +364,7 @@ export async function createTournamentAction(sessionId: string, input: { kind: s
   const t = await db.transaction(async (tx) => {
     // launchGames (13/11) : matchs joues par chacun au lancement, pour le K de l'ELO du moment au championnat a handicap.
     const launchGames = Object.fromEntries(ids.map((id) => [id, board.entries.get(id)?.games ?? 0]));
-    const t = await tx.orm.public.BadmintonTournament.create({ sessionId, kind, label: `${TOUR_KINDS.find((k) => k.id === kind)!.name} du ${day}`, settings: { ...settings, launchGames, ...(manual ? { manualPools: true } : {}) }, createdById: c.userId });
+    const t = await tx.orm.public.BadmintonTournament.create({ sessionId, kind, label: `${TOUR_KINDS.find((k) => k.id === kind)!.name} du ${day}`, settings: { ...settings, fairCourts: true, launchGames, ...(manual ? { manualPools: true } : {}) }, createdById: c.userId });
     for (const p of players) await tx.orm.public.BadmintonTournamentPlayer.create({ tournamentId: t.id, studentId: p.studentId, pool: p.pool, seed: p.seed, elo: p.elo });
     return t;
   });
@@ -394,7 +394,7 @@ async function createTeamTournament(c: Ctx, sessionId: string, ids: string[], in
   const day = new Date().toLocaleDateString("fr-BE", { day: "2-digit", month: "2-digit", timeZone: "Europe/Brussels" });
   const t = await db.transaction(async (tx) => {
     const launchGames = Object.fromEntries(ids.map((id) => [id, gamesOf(id)]));
-    const t = await tx.orm.public.BadmintonTournament.create({ sessionId, kind: "TEAMS", label: `Tournoi par équipes du ${day}`, settings: JSON.parse(JSON.stringify({ ...settings, launchGames })), createdById: c.userId });
+    const t = await tx.orm.public.BadmintonTournament.create({ sessionId, kind: "TEAMS", label: `Tournoi par équipes du ${day}`, settings: JSON.parse(JSON.stringify({ ...settings, fairCourts: true, launchGames })), createdById: c.userId });
     for (const p of players) await tx.orm.public.BadmintonTournamentPlayer.create({ tournamentId: t.id, studentId: p.studentId, pool: p.pool, seed: p.seed, elo: p.elo });
     return t;
   });
