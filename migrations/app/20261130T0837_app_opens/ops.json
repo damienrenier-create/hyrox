@@ -1,0 +1,122 @@
+[
+  {
+    "id": "table.appOpen",
+    "label": "Create table \"appOpen\"",
+    "summary": "Creates table \"appOpen\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "appOpen"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"appOpen\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"appOpen\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"appOpen\"",
+        "sql": "CREATE TABLE \"public\".\"appOpen\" (\n  \"firstAt\" timestamptz DEFAULT (now()) NOT NULL,\n  \"id\" text NOT NULL,\n  \"lastAt\" timestamptz DEFAULT (now()) NOT NULL,\n  \"opens\" int4 DEFAULT 1 NOT NULL,\n  \"platform\" text,\n  \"schoolId\" text,\n  \"userId\" text NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"appOpen\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"appOpen\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "unique.appOpen.appOpen_userId_key",
+    "label": "Add unique constraint on \"appOpen\" (userId)",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "appOpen_userId_key",
+        "table": "appOpen"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"appOpen_userId_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "appOpen_userId_key",
+          "public",
+          "\"public\".\"appOpen\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add unique constraint \"appOpen_userId_key\"",
+        "sql": "ALTER TABLE \"public\".\"appOpen\" ADD CONSTRAINT \"appOpen_userId_key\" UNIQUE (\"userId\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"appOpen_userId_key\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "appOpen_userId_key",
+          "public",
+          "\"public\".\"appOpen\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.appOpen.appOpen_schoolId_idx_82b454d7",
+    "label": "Create index \"appOpen_schoolId_idx_82b454d7\" on \"appOpen\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "appOpen_schoolId_idx_82b454d7",
+        "table": "appOpen"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"appOpen_schoolId_idx_82b454d7\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"appOpen_schoolId_idx_82b454d7\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"appOpen_schoolId_idx_82b454d7\"",
+        "sql": "CREATE INDEX \"appOpen_schoolId_idx_82b454d7\" ON \"public\".\"appOpen\" (\"schoolId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"appOpen_schoolId_idx_82b454d7\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"appOpen_schoolId_idx_82b454d7\""
+        ]
+      }
+    ]
+  }
+]

@@ -4,6 +4,10 @@
   "target": "postgres",
   "profileHash": "3916f444a8a17ad749191acf9e08dad97d1a327b88c2f1d45d12f240296aa8b2",
   "roots": {
+    "appOpen": {
+      "model": "AppOpen",
+      "namespace": "public"
+    },
     "badmintonEvent": {
       "model": "BadmintonEvent",
       "namespace": "public"
@@ -269,6 +273,87 @@
           }
         },
         "models": {
+          "AppOpen": {
+            "fields": {
+              "firstAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/timestamptz-temporal@1",
+                  "kind": "scalar"
+                }
+              },
+              "id": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "lastAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/timestamptz-temporal@1",
+                  "kind": "scalar"
+                }
+              },
+              "opens": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              },
+              "platform": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "schoolId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "userId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {},
+            "storage": {
+              "fields": {
+                "firstAt": {
+                  "column": "firstAt"
+                },
+                "id": {
+                  "column": "id"
+                },
+                "lastAt": {
+                  "column": "lastAt"
+                },
+                "opens": {
+                  "column": "opens"
+                },
+                "platform": {
+                  "column": "platform"
+                },
+                "schoolId": {
+                  "column": "schoolId"
+                },
+                "userId": {
+                  "column": "userId"
+                }
+              },
+              "namespaceId": "public",
+              "table": "appOpen"
+            }
+          },
           "BadmintonEvent": {
             "fields": {
               "at": {
@@ -4986,6 +5071,80 @@
       "public": {
         "entries": {
           "table": {
+            "appOpen": {
+              "columns": {
+                "firstAt": {
+                  "codecId": "pg/timestamptz-temporal@1",
+                  "default": {
+                    "expression": "now()",
+                    "kind": "function"
+                  },
+                  "nativeType": "timestamptz",
+                  "nullable": false
+                },
+                "id": {
+                  "codecId": "pg/text@1",
+                  "nativeType": "text",
+                  "nullable": false
+                },
+                "lastAt": {
+                  "codecId": "pg/timestamptz-temporal@1",
+                  "default": {
+                    "expression": "now()",
+                    "kind": "function"
+                  },
+                  "nativeType": "timestamptz",
+                  "nullable": false
+                },
+                "opens": {
+                  "codecId": "pg/int4@1",
+                  "default": {
+                    "kind": "literal",
+                    "value": 1
+                  },
+                  "nativeType": "int4",
+                  "nullable": false
+                },
+                "platform": {
+                  "codecId": "pg/text@1",
+                  "nativeType": "text",
+                  "nullable": true
+                },
+                "schoolId": {
+                  "codecId": "pg/text@1",
+                  "nativeType": "text",
+                  "nullable": true
+                },
+                "userId": {
+                  "codecId": "pg/text@1",
+                  "nativeType": "text",
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [],
+              "indexes": [
+                {
+                  "columns": [
+                    "schoolId"
+                  ],
+                  "name": "appOpen_schoolId_idx_82b454d7",
+                  "prefix": "appOpen_schoolId_idx",
+                  "unique": false
+                }
+              ],
+              "primaryKey": {
+                "columns": [
+                  "id"
+                ]
+              },
+              "uniques": [
+                {
+                  "columns": [
+                    "userId"
+                  ]
+                }
+              ]
+            },
             "badmintonEvent": {
               "columns": {
                 "at": {
@@ -8613,12 +8772,23 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "0fe14332d401ddbfc5b757c372f0c8c2509f7768837581da1b3d98c4e854db12"
+    "storageHash": "d7cdabfa4f83eea8a132e5beaf404f643caea834d88f48f2ad357ac51771d102"
   },
   "execution": {
-    "executionHash": "2e470564331a03438610ae48a9f76181d15d9e6d884277c0da3c1a20df5a41c1",
+    "executionHash": "e3cd973e158de99286d4f0da2a220b53a57be93dcfa1620b51dfa81d9a5f0894",
     "mutations": {
       "defaults": [
+        {
+          "onCreate": {
+            "id": "uuidv4",
+            "kind": "generator"
+          },
+          "ref": {
+            "column": "id",
+            "namespace": "public",
+            "table": "appOpen"
+          }
+        },
         {
           "onCreate": {
             "id": "uuidv4",

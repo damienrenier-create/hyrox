@@ -34,9 +34,9 @@ import type {
 } from '@prisma/orm-postgres/contract/types';
 
 export type StorageHash =
-  StorageHashBase<'0fe14332d401ddbfc5b757c372f0c8c2509f7768837581da1b3d98c4e854db12'>;
+  StorageHashBase<'d7cdabfa4f83eea8a132e5beaf404f643caea834d88f48f2ad357ac51771d102'>;
 export type ExecutionHash =
-  ExecutionHashBase<'2e470564331a03438610ae48a9f76181d15d9e6d884277c0da3c1a20df5a41c1'>;
+  ExecutionHashBase<'e3cd973e158de99286d4f0da2a220b53a57be93dcfa1620b51dfa81d9a5f0894'>;
 export type ProfileHash =
   ProfileHashBase<'3916f444a8a17ad749191acf9e08dad97d1a327b88c2f1d45d12f240296aa8b2'>;
 
@@ -242,6 +242,15 @@ type DefaultLiteralValue<CodecId extends string, Encoded> = CodecId extends keyo
 
 export type FieldOutputTypes = {
   readonly public: {
+    readonly AppOpen: {
+      readonly id: CodecTypes['pg/text@1']['output'];
+      readonly schoolId: CodecTypes['pg/text@1']['output'] | null;
+      readonly userId: CodecTypes['pg/text@1']['output'];
+      readonly platform: CodecTypes['pg/text@1']['output'] | null;
+      readonly firstAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
+      readonly lastAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
+      readonly opens: CodecTypes['pg/int4@1']['output'];
+    };
     readonly BadmintonEvent: {
       readonly id: CodecTypes['pg/text@1']['output'];
       readonly schoolId: CodecTypes['pg/text@1']['output'] | null;
@@ -652,6 +661,15 @@ export type FieldOutputTypes = {
 };
 export type FieldInputTypes = {
   readonly public: {
+    readonly AppOpen: {
+      readonly id: CodecTypes['pg/text@1']['input'];
+      readonly schoolId: CodecTypes['pg/text@1']['input'] | null;
+      readonly userId: CodecTypes['pg/text@1']['input'];
+      readonly platform: CodecTypes['pg/text@1']['input'] | null;
+      readonly firstAt: CodecTypes['pg/timestamptz-temporal@1']['input'];
+      readonly lastAt: CodecTypes['pg/timestamptz-temporal@1']['input'];
+      readonly opens: CodecTypes['pg/int4@1']['input'];
+    };
     readonly BadmintonEvent: {
       readonly id: CodecTypes['pg/text@1']['input'];
       readonly schoolId: CodecTypes['pg/text@1']['input'] | null;
@@ -1062,6 +1080,15 @@ export type FieldInputTypes = {
 };
 export type StorageColumnTypes = {
   readonly public: {
+    readonly appOpen: {
+      readonly firstAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
+      readonly id: CodecTypes['pg/text@1']['output'];
+      readonly lastAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
+      readonly opens: CodecTypes['pg/int4@1']['output'];
+      readonly platform: CodecTypes['pg/text@1']['output'] | null;
+      readonly schoolId: CodecTypes['pg/text@1']['output'] | null;
+      readonly userId: CodecTypes['pg/text@1']['output'];
+    };
     readonly badmintonEvent: {
       readonly at: CodecTypes['pg/timestamptz-temporal@1']['output'];
       readonly authorId: CodecTypes['pg/text@1']['output'];
@@ -1472,6 +1499,15 @@ export type StorageColumnTypes = {
 };
 export type StorageColumnInputTypes = {
   readonly public: {
+    readonly appOpen: {
+      readonly firstAt: CodecTypes['pg/timestamptz-temporal@1']['input'];
+      readonly id: CodecTypes['pg/text@1']['input'];
+      readonly lastAt: CodecTypes['pg/timestamptz-temporal@1']['input'];
+      readonly opens: CodecTypes['pg/int4@1']['input'];
+      readonly platform: CodecTypes['pg/text@1']['input'] | null;
+      readonly schoolId: CodecTypes['pg/text@1']['input'] | null;
+      readonly userId: CodecTypes['pg/text@1']['input'];
+    };
     readonly badmintonEvent: {
       readonly at: CodecTypes['pg/timestamptz-temporal@1']['input'];
       readonly authorId: CodecTypes['pg/text@1']['input'];
@@ -2409,6 +2445,16 @@ export namespace Models {
     cancelledAt: CodecTypes['pg/timestamptz-temporal@1']['output'] | null;
     readonly [RelationKeys]?: never;
   };
+  export type public_AppOpen = {
+    id: CodecTypes['pg/text@1']['output'];
+    schoolId: CodecTypes['pg/text@1']['output'] | null;
+    userId: CodecTypes['pg/text@1']['output'];
+    platform: CodecTypes['pg/text@1']['output'] | null;
+    firstAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
+    lastAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
+    opens: CodecTypes['pg/int4@1']['output'];
+    readonly [RelationKeys]?: never;
+  };
 }
 
 export declare const models: {
@@ -2449,6 +2495,7 @@ export declare const models: {
     LevelLoss: Models.public_LevelLoss;
     StudentNote: Models.public_StudentNote;
     NotePeriod: Models.public_NotePeriod;
+    AppOpen: Models.public_AppOpen;
   };
 };
 
@@ -2470,6 +2517,62 @@ type ContractBase = Omit<
         readonly kind: 'postgres-schema';
         readonly entries: {
           readonly table: {
+            readonly appOpen: {
+              columns: {
+                readonly id: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly schoolId: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
+                readonly userId: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly platform: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
+                readonly firstAt: {
+                  readonly nativeType: 'timestamptz';
+                  readonly codecId: 'pg/timestamptz-temporal@1';
+                  readonly nullable: false;
+                  readonly default: { readonly kind: 'function'; readonly expression: 'now()' };
+                };
+                readonly lastAt: {
+                  readonly nativeType: 'timestamptz';
+                  readonly codecId: 'pg/timestamptz-temporal@1';
+                  readonly nullable: false;
+                  readonly default: { readonly kind: 'function'; readonly expression: 'now()' };
+                };
+                readonly opens: {
+                  readonly nativeType: 'int4';
+                  readonly codecId: 'pg/int4@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/int4@1', 1>;
+                  };
+                };
+              };
+              primaryKey: { readonly columns: readonly ['id'] };
+              uniques: readonly [{ readonly columns: readonly ['userId'] }];
+              indexes: readonly [
+                {
+                  readonly name: 'appOpen_schoolId_idx_82b454d7';
+                  readonly prefix: 'appOpen_schoolId_idx';
+                  readonly columns: readonly ['schoolId'];
+                  readonly unique: false;
+                },
+              ];
+              foreignKeys: readonly [];
+            };
             readonly badmintonEvent: {
               columns: {
                 readonly id: {
@@ -5465,11 +5568,64 @@ type ContractBase = Omit<
       readonly namespace: 'public' & NamespaceId;
       readonly model: 'NotePeriod';
     };
+    readonly appOpen: { readonly namespace: 'public' & NamespaceId; readonly model: 'AppOpen' };
   };
   readonly domain: {
     readonly namespaces: {
       readonly public: {
         readonly models: {
+          readonly AppOpen: {
+            readonly fields: {
+              readonly id: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly schoolId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly userId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly platform: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly firstAt: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-temporal@1';
+                };
+              };
+              readonly lastAt: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-temporal@1';
+                };
+              };
+              readonly opens: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+              };
+            };
+            readonly relations: Record<string, never>;
+            readonly storage: {
+              readonly table: 'appOpen';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly id: { readonly column: 'id' };
+                readonly schoolId: { readonly column: 'schoolId' };
+                readonly userId: { readonly column: 'userId' };
+                readonly platform: { readonly column: 'platform' };
+                readonly firstAt: { readonly column: 'firstAt' };
+                readonly lastAt: { readonly column: 'lastAt' };
+                readonly opens: { readonly column: 'opens' };
+              };
+            };
+          };
           readonly BadmintonEvent: {
             readonly fields: {
               readonly id: {
@@ -8465,6 +8621,14 @@ type ContractBase = Omit<
     readonly executionHash: ExecutionHash;
     readonly mutations: {
       readonly defaults: readonly [
+        {
+          readonly ref: {
+            readonly namespace: 'public';
+            readonly table: 'appOpen';
+            readonly column: 'id';
+          };
+          readonly onCreate: { readonly kind: 'generator'; readonly id: 'uuidv4' };
+        },
         {
           readonly ref: {
             readonly namespace: 'public';

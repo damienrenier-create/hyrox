@@ -26,6 +26,8 @@ import { ORIGIN_SCHOOL, SCHOOLS, schoolById } from "@/lib/school";
 import { btn, cx, ui } from "@/lib/ui";
 import { NotesPopup } from "../_components/NotesPopup";
 import { InstallButton } from "../_components/InstallButton";
+import { AppOpenPing } from "../_components/AppOpenPing";
+import { AppInstalls } from "./AppInstalls";
 import { dueReminder, notesForSessions, periodsOf } from "@/lib/student-notes-server";
 import { fmtDay as fmtNoteDay } from "@/lib/student-notes";
 
@@ -212,6 +214,8 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
       <main className={`${ui.container} py-6 space-y-5`}>
         <NotesPopup notes={notesNow} title={notesTitle} />
         <InstallButton dismissible />
+        <AppOpenPing userId={user.id} />
+        <AppInstalls />
         {reminder && (
           <div className={`${ui.alertInfo} flex flex-wrap items-center gap-2`}>
             <span>📝 Fin de période le <b>{fmtNoteDay(reminder.endDate)}</b>{reminder.label ? ` (${reminder.label})` : ""} : relisez le récapitulatif de vos notes sur les élèves.</span>

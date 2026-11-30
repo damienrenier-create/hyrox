@@ -701,3 +701,17 @@ model NotePeriod {
 
   @@index([authorId])
 }
+
+// App installee (Sartay 30/11 : « enregistrer qui ouvre REPS depuis l'icone installee ») : une ligne par compte, mise a
+// jour (au plus une fois par jour et par telephone) quand REPS s'ouvre en mode app, depuis l'ecran d'accueil. Ajout seul.
+model AppOpen {
+  id       String   @id @default(uuid())
+  schoolId String? // ecole (voir lib/school.ts, filtre automatique dans lib/db.ts)
+  userId   String   @unique
+  platform String?  // ios | android | autre (au dernier passage)
+  firstAt  DateTime @default(now())
+  lastAt   DateTime @default(now())
+  opens    Int      @default(1) // jours ou il l'a ouverte (une fois par jour et par telephone)
+
+  @@index([schoolId])
+}

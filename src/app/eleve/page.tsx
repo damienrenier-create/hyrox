@@ -9,6 +9,7 @@ import { LogoutButton } from "../_components/LogoutButton";
 import { RefereeRequest } from "./RefereeRequest";
 import { EleveTabs } from "./EleveTabs";
 import { InstallButton } from "../_components/InstallButton";
+import { AppOpenPing } from "../_components/AppOpenPing";
 import { loadSelfEvalHistory } from "@/lib/student-self-evals";
 import { evalBaremeVisible } from "@/lib/eval-bareme-server";
 import { TopBar } from "../_components/TopBar";
@@ -108,6 +109,7 @@ export default async function ElevePage() {
       <main className="max-w-2xl mx-auto p-4 space-y-6">
         <EleveTabs active="wods" todo={todo.length} bareme={bareme} classement={classement} />
         <InstallButton dismissible />
+        <AppOpenPing userId={user.id} />
 
         <section>
           <h2 className={`${ui.eyebrow} mb-2`}>{cards.length > 0 && cards.every((c) => c.s.wodType === "BADMINTON") ? "Cours en ce moment" : "WOD en cours"}</h2>
