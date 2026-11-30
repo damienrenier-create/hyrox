@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { sessionEndMs, activeTournament, badmintonRoster, handicapSamples, freeRoster, loadEloBoard, loadMatches, loadScoutingMatches, loadScoutConfigs, loadTournamentMatches, loadTournaments, peopleOf, pickerRef, BM_STAFF_ROLES, type BmPerson, type BmTournament, type EloBoard } from "@/lib/badminton-server";
 import { TIMING_LABEL, selfEvalTiming } from "@/lib/self-eval-timing";
 import { readSessionConstraints } from "@/lib/badminton-constraints";
-import { readCoachTips } from "@/lib/badminton-tips";
+import { readCoachTips, tipsDue, tipsOfMatch, type TipId } from "@/lib/badminton-tips";
 import { tourCourts } from "@/lib/badminton-courts";
 import { readStrokeTap, strokeScoutOf } from "@/lib/badminton-strokes";
 import { VOTE_NONE, latestVotes, readCoachVotes, tallyVotes, votesReceived } from "@/lib/badminton-vote";
@@ -151,6 +151,30 @@ export default async function AdminBadmintonPage({ searchParams }: { searchParam
     .filter((n) => n.studentId === id && (dayOf(n.createdAt) === courseDay || (n.until !== null && n.until >= courseDay && dayOf(n.createdAt) <= courseDay)))
     .sort((a, b) => a.createdAt - b.createdAt)
     .map((n) => ({ icon: noteIcon(n.category), text: n.text }));
+  // Arbitre-coach (30/11, Sartay : « oui, fais le recap ») : les pistes RECUES par chaque eleve a ce cours (une par arbitre et
+  // par match), combien de matchs il a coaches (pistes donnees) et combien il en doit encore.
+  const coachTips = readCoachTips(session.settings);
+  const tipsIn = new Map<string, { ids: Map<TipId, number>; matches: Set<string> }>();
+  const tipsGiven = new Map<string, Set<string>>();
+  const tipsOwed = new Map<string, number>();
+  for (const m of matches) {
+    const st = matchState(m).status;
+    if (st === "CANCELLED") continue;
+    for (const t of tipsOfMatch(m)) {
+      const r = tipsIn.get(t.target) ?? { ids: new Map<TipId, number>(), matches: new Set<string>() };
+      for (const id of t.ids) r.ids.set(id, (r.ids.get(id) ?? 0) + 1);
+      r.matches.add(m.id);
+      tipsIn.set(t.target, r);
+      tipsGiven.set(t.by, (tipsGiven.get(t.by) ?? new Set()).add(m.id));
+    }
+    if (coachTips && tipsDue(m, m.createdById, coachTips.since, st)) tipsOwed.set(m.createdById, (tipsOwed.get(m.createdById) ?? 0) + 1);
+  }
+  const tipsOf = (id: string) => {
+    const r = tipsIn.get(id);
+    const given = tipsGiven.get(id)?.size ?? 0, owed = tipsOwed.get(id) ?? 0;
+    if (!r && !given && !owed) return undefined;
+    return { received: r ? [...r.ids].sort((x, y) => y[1] - x[1]).map(([tip, n]) => ({ id: tip, n })) : [], matches: r?.matches.size ?? 0, given, owed };
+  };
   const selfEvals: BmSelfEvalRow[] = selfIds
     .map((id) => {
       const p = selfPeople.get(id);
@@ -159,7 +183,7 @@ export default async function AdminBadmintonPage({ searchParams }: { searchParam
       return { id, name: p?.name ?? "?", lastName: p?.lastName ?? "", firstName: p?.firstName ?? "", className: p?.className ?? null, answers, grade: answers ? gradeOfAnswers(answers, "BADMINTON") : null, at: se ? toMs(se.submittedAt) : null, timing: se ? TIMING_LABEL[selfEvalTiming(toMs(se.submittedAt), sessionEndMs(session))] : null };
     })
     .sort((a, b) => (a.className ?? "").localeCompare(b.className ?? "", "fr", { numeric: true }) || a.lastName.localeCompare(b.lastName, "fr") || a.firstName.localeCompare(b.firstName, "fr"))
-    .map(({ id, name, className, answers, grade, at, timing }) => ({ id, name, className, answers, grade, at, timing, votes: { coach: received.coach.get(id) ?? 0, hard: received.hard.get(id) ?? 0, nice: received.nice.get(id) ?? 0 }, notes: notesFor(id) }));
+    .map(({ id, name, className, answers, grade, at, timing }) => ({ id, name, className, answers, grade, at, timing, votes: { coach: received.coach.get(id) ?? 0, hard: received.hard.get(id) ?? 0, nice: received.nice.get(id) ?? 0 }, notes: notesFor(id), tips: tipsOf(id) }));
   const seCols = SELF_EVAL_GRIDS.badminton.criteria.map((c) => ({ id: c.id, short: SELF_EVAL_SHORT[c.id] ?? c.label, label: c.label }));
   const board = await loadEloBoard();
   const elo = eloRows(board, classes.length > 0 && classes.every((c) => isTestClass(c)));

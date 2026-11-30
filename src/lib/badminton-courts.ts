@@ -19,6 +19,23 @@ export function readCourtSettings(raw: unknown): CourtSettings {
   const n = Number(o.courts);
   return { courts: Number.isInteger(n) && n >= 1 && n <= 20 ? n : DEFAULT_COURTS, perCourt: Number(o.perCourt) === 2 ? 2 : 1 };
 }
+// Terrains preferes (Sartay 30/11 : « tant que faire se peut, envoyer, par ordre de preference, les tetes de serie sur les
+// terrains suivants : 8 terrains : 1 - 8 - 4 - 5 - 2 - 7 - 6 - 3 ; 10 terrains : 3 - 5 - 6 - 8 »). Les places sont rangees
+// de la plus forte a la plus faible (poule A d'abord, et dans une poule le match de sa tete de serie ; equipes : la premiere
+// rencontre, le duel des coachs d'abord) : la k-ieme place va sur le k-ieme terrain de cette liste, puis les autres terrains
+// dans l'ordre. Autre nombre de terrains : dans l'ordre 1, 2, 3…
+export const COURT_PREFS: Record<number, number[]> = { 8: [1, 8, 4, 5, 2, 7, 6, 3], 10: [3, 5, 6, 8] };
+export function courtOrder(n: number): number[] {
+  const pref = (COURT_PREFS[n] ?? []).filter((c) => c >= 1 && c <= n);
+  return [...pref, ...Array.from({ length: n }, (_, i) => i + 1).filter((c) => !pref.includes(c))];
+}
+// Place (1, 2, 3… de la plus forte) → place sur le terrain prefere ; demi-terrains : le terrain suit l'ordre, A/B gardes.
+export function preferredSlot(slot: number, cs: CourtSettings): number {
+  const order = courtOrder(cs.courts);
+  if (cs.perCourt === 1) return order[slot - 1] ?? slot;
+  const c = Math.ceil(slot / 2);
+  return ((order[c - 1] ?? c) - 1) * 2 + (slot % 2 ? 1 : 2);
+}
 // Nom d'une place : « 3 » (un match par terrain) ou « 3A » / « 3B » (demi-terrains).
 export const slotLabel = (slot: number, perCourt: 1 | 2) => (perCourt === 1 ? String(slot) : `${Math.ceil(slot / 2)}${slot % 2 ? "A" : "B"}`);
 
@@ -110,6 +127,7 @@ export function tourCourts(t: { kind: TourKind; players: TourPlayer[]; settings:
   const cs = readCourtSettings(t.settings);
   if ((t.settings as { noCourts?: boolean }).noCourts === true) return new Map(); // terrains decoches par le prof (30/11)
   const fair = (t.settings as { fairCourts?: boolean }).fairCourts === true;
+  const seed = (t.settings as { seedCourts?: boolean }).seedCourts === true;
   const slots = assignCourts(courtGroups(t, matches, fair), cs, fair);
-  return new Map([...slots].map(([k, s]) => [k, s === null ? null : slotLabel(s, cs.perCourt)]));
+  return new Map([...slots].map(([k, s]) => [k, s === null ? null : slotLabel(seed ? preferredSlot(s, cs) : s, cs.perCourt)]));
 }

@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { matchesSearch, setsText, STATUS_TEXT, type BmPersonRef, type BmPupilStats, type BmSet, type BmView } from "@/lib/badminton";
+import { tipOf, type TipId } from "@/lib/badminton-tips";
 import { badmintonPulseAction, recordMatchAction, startLiveMatchAction, startScoutingAction } from "@/app/eleve/badminton-actions";
 import { ConstraintsPanel, LiveBoard, MatchCard, PersonPicker, SetsEditor, ThemePanel, emptySets, resultText, setsReady, type LiveRule } from "../../_components/BadmintonParts";
 import type { BmTheme } from "@/lib/badminton-themes";
@@ -23,7 +24,7 @@ import type { HandicapCalibration } from "@/lib/badminton-tournament";
 
 export type BmPupilRow = { id: string; name: string; className: string | null; stats: BmPupilStats };
 // votes / notes (27/11) : donnees pour l'eval (voix recues aux votes de fin de cours, mes notes du jour sur l'eleve).
-export type BmSelfEvalRow = { id: string; name: string; className: string | null; answers: Record<string, string> | null; grade: number | null; at: number | null; timing?: string | null; votes?: { coach: number; hard: number; nice: number }; notes?: { icon: string; text: string }[] };
+export type BmSelfEvalRow = { id: string; name: string; className: string | null; answers: Record<string, string> | null; grade: number | null; at: number | null; timing?: string | null; votes?: { coach: number; hard: number; nice: number }; notes?: { icon: string; text: string }[]; tips?: { received: { id: TipId; n: number }[]; matches: number; given: number; owed: number } };
 export type BmEloRow = { id: string; name: string; className: string | null; rating: number; games: number; won: number; draws: number; lost: number; provisional: boolean };
 type SeCol = { id: string; short: string; label: string };
 type Tab = "matchs" | "eleves" | "autoevals" | "elo" | "tournoi" | "encoder" | "scouting";
@@ -69,8 +70,8 @@ export function BadmintonStaff({ myScouts = NO_SCOUTS, voteDetail = [], noVote =
     L.push(["Élève", "Classe", "Matchs validés", "Victoires", "Égalités", "Défaites", "Sets +", "Sets -", "Points +", "Points -", "À signer", "Contestés", "Arbitrés", "ELO"].join(";"));
     for (const r of rows) { const s = r.stats; const e = eloOf.get(r.id); L.push([r.name, r.className ?? "", s.played, s.won, s.draws, s.lost, s.setsFor, s.setsAgainst, s.pointsFor, s.pointsAgainst, s.pending, s.disputed, s.refereed, e ? fmtElo(e.rating) : ""].map((x) => q(String(x))).join(";")); }
     L.push("");
-    L.push(["Auto-évaluation", "Classe", ...seCols.map((c) => c.label), "Note /5", "Voix meilleur coach", "Voix adversaire le plus difficile", "Voix adversaire le plus agréable", "Mes notes du jour"].join(";"));
-    for (const r of selfEvals) L.push([r.name, r.className ?? "", ...seCols.map((c) => r.answers?.[c.id] ?? ""), r.grade === null ? "" : r.grade.toFixed(1).replace(".", ","), r.votes?.coach ?? 0, r.votes?.hard ?? 0, r.votes?.nice ?? 0, (r.notes ?? []).map((n) => `${n.icon} ${n.text}`).join(" | ")].map((x) => q(String(x))).join(";"));
+    L.push(["Auto-évaluation", "Classe", ...seCols.map((c) => c.label), "Note /5", "Voix meilleur coach", "Voix adversaire le plus difficile", "Voix adversaire le plus agréable", "Mes notes du jour", "Pistes reçues (arbitre-coach)", "Matchs coachés (pistes données)", "Pistes encore dues"].join(";"));
+    for (const r of selfEvals) L.push([r.name, r.className ?? "", ...seCols.map((c) => r.answers?.[c.id] ?? ""), r.grade === null ? "" : r.grade.toFixed(1).replace(".", ","), r.votes?.coach ?? 0, r.votes?.hard ?? 0, r.votes?.nice ?? 0, (r.notes ?? []).map((n) => `${n.icon} ${n.text}`).join(" | "), (r.tips?.received ?? []).map((t) => `${tipOf(t.id)?.short ?? t.id} ×${t.n}`).join(", "), r.tips?.given ?? 0, r.tips?.owed ?? 0].map((x) => q(String(x))).join(";"));
     const blob = new Blob(["﻿" + L.join("\r\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -251,7 +252,7 @@ function SelfEvalTable({ rows, cols }: { rows: BmSelfEvalRow[]; cols: SeCol[] })
   const hm = (ms: number) => new Date(ms).toLocaleString("fr-BE", { weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Brussels" });
   return (
     <section className={`${ui.cardPad} space-y-2`}>
-      <p className={ui.hint}>{done} auto-évaluation{done > 1 ? "s" : ""} rendue{done > 1 ? "s" : ""} sur {rows.length} élève{rows.length > 1 ? "s" : ""}. Note /5 comme au carnet (« Forme du jour » hors note). Pour l&apos;évaluation : 👑 💪 🤝 = voix reçues aux votes de fin de cours (meilleur coach, adversaire le plus difficile, le plus agréable à jouer) ; 📝 = vos notes sur l&apos;élève ce jour-là (et certificats en cours). Tout part dans l&apos;export CSV.</p>
+      <p className={ui.hint}>{done} auto-évaluation{done > 1 ? "s" : ""} rendue{done > 1 ? "s" : ""} sur {rows.length} élève{rows.length > 1 ? "s" : ""}. Note /5 comme au carnet (« Forme du jour » hors note). Pour l&apos;évaluation : 👑 💪 🤝 = voix reçues aux votes de fin de cours (meilleur coach, adversaire le plus difficile, le plus agréable à jouer) ; 📝 = vos notes sur l&apos;élève ce jour-là (et certificats en cours) ; 💡 = pistes d&apos;amélioration reçues de ses arbitres-coachs (×n = nombre d&apos;arbitres qui l&apos;ont cochée), puis 🧑‍🏫 matchs qu&apos;il a coachés (pistes données) et ⚠️ pistes qu&apos;il doit encore. Tout part dans l&apos;export CSV.</p>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -263,6 +264,7 @@ function SelfEvalTable({ rows, cols }: { rows: BmSelfEvalRow[]; cols: SeCol[] })
               <th className={`${ui.th} text-center`} title="Voix reçues : adversaire le plus difficile à jouer">💪</th>
               <th className={`${ui.th} text-center`} title="Voix reçues : adversaire le plus agréable à jouer">🤝</th>
               <th className={ui.th} title="Mes notes sur l'élève ce jour-là">📝</th>
+              <th className={ui.th} title="Arbitre-coach : pistes reçues, matchs coachés, pistes encore dues">💡</th>
               <th className={ui.th}>Envoyée</th>
             </tr>
           </thead>
@@ -275,6 +277,10 @@ function SelfEvalTable({ rows, cols }: { rows: BmSelfEvalRow[]; cols: SeCol[] })
                 <td className="p-2 text-right tabular-nums font-bold">{r.grade === null ? "" : r.grade.toFixed(1).replace(".", ",")}</td>
                 {(["coach", "hard", "nice"] as const).map((k) => <td key={k} className={cx("p-2 text-center tabular-nums", r.votes?.[k] ? "font-black text-ink" : "text-ink-3")}>{r.votes?.[k] || "·"}</td>)}
                 <td className="p-2 text-xs text-ink max-w-56">{(r.notes ?? []).map((n, i) => <span key={i} className="block">{n.icon} {n.text}</span>)}</td>
+                <td className="p-2 text-xs text-ink max-w-64">{r.tips ? <>
+                  {r.tips.received.length > 0 && <span className="block">{r.tips.received.map((t) => `${tipOf(t.id)?.short ?? t.id}${t.n > 1 ? ` ×${t.n}` : ""}`).join(", ")}<span className="text-ink-3"> ({r.tips.matches} match{r.tips.matches > 1 ? "s" : ""})</span></span>}
+                  {(r.tips.given > 0 || r.tips.owed > 0) && <span className="block text-ink-2">{r.tips.given > 0 ? `🧑‍🏫 ${r.tips.given} coaché${r.tips.given > 1 ? "s" : ""}` : ""}{r.tips.owed > 0 ? <span className="text-danger-ink font-bold">{r.tips.given > 0 ? " · " : ""}⚠️ {r.tips.owed} à donner</span> : null}</span>}
+                </> : <span className="text-ink-3">·</span>}</td>
                 <td className="p-2 text-xs whitespace-nowrap">{r.at ? <>{hm(r.at)}{r.timing ? <span className="block text-ink-2">{r.timing}</span> : null}</> : "pas encore"}</td>
               </tr>
             ))}

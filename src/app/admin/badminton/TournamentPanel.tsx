@@ -503,7 +503,7 @@ function TournamentBoard({ t, closed = false, candidates = [] }: { t: TourView; 
             </select>
             </>}
           </div>
-          {t.settings.noCourts ? <p className={ui.hint}>Pas de numéro de terrain : les élèves ne voient aucun terrain, ni vous dans les rencontres. Recochez pour que l&apos;app les attribue de nouveau.</p> : <p className={ui.hint}>L&apos;app donne un terrain à chaque match : les joueurs d&apos;une même poule (ou d&apos;une même rencontre) côte à côte. Un match garde son terrain ; s&apos;il n&apos;y en a pas assez, les matchs attendent et prennent le premier qui se libère dans leur bloc.</p>}
+          {t.settings.noCourts ? <p className={ui.hint}>Pas de numéro de terrain : les élèves ne voient aucun terrain, ni vous dans les rencontres. Recochez pour que l&apos;app les attribue de nouveau.</p> : <p className={ui.hint}>L&apos;app donne un terrain à chaque match : les joueurs d&apos;une même poule (ou d&apos;une même rencontre) côte à côte. Un match garde son terrain ; s&apos;il n&apos;y en a pas assez, les matchs attendent et prennent le premier qui se libère dans leur bloc.{t.settings.seedCourts && (t.settings.courts === 8 || t.settings.courts === 10) ? <> Les têtes de série d&apos;abord sur les terrains {t.settings.courts === 8 ? "1, 8, 4, 5, 2, 7, 6, 3" : "3, 5, 6, 8"}.</> : null}</p>}
         </div>
       )}
       {!closed && !timed && (
