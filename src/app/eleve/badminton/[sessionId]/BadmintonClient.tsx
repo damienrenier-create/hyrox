@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { BmPersonRef, BmSet, BmView } from "@/lib/badminton";
 import { THEME_KINDS, themeText, type BmTheme } from "@/lib/badminton-themes";
@@ -16,7 +16,8 @@ import { VoteBox, type VoteData } from "./VoteBox";
 import { RefereeInvite, type RefInviteData } from "./RefereeInvite";
 import { TipsBox, type TipsDueData } from "./TipsBox";
 import { OURS, THEIRS, TeamRecap, type RecapRencontre } from "./TeamRecap";
-import { RENFORT_BONUS } from "@/lib/badminton-elo";
+import { RenfortCallBox, type RenfortCallData } from "./RenfortCall";
+import { RENFORT_BONUS_TEXT } from "@/lib/badminton-elo";
 import { StrokeScoutBoard, type StrokeResume } from "../../../_components/StrokeScoutBoard";
 
 // Ecran eleve du badminton (telephone) : « à signer » en haut, puis « Encoder un match » (j'ai joue / j'ai arbitre),
@@ -43,6 +44,10 @@ export type TeamCardData = {
   current: { pts: [number, number]; status: string; matches: { ours: string; theirs: string; wave: 1 | 2; status: PairingStatus; score: string | null; pts: [number, number]; me: boolean; guest?: boolean; money?: boolean }[] } | null;
   // Renforts et money time (30/11).
   guestWait?: boolean; mercenary?: { name: string; from: string } | null; iAmMercenary?: boolean; money?: boolean; moneyTime?: boolean;
+  renfortHow?: "accepted" | "designated" | null;
+  renfortRefresh?: { at: number; now: number } | null;
+  renfortCall?: RenfortCallData | null;
+  renfortNews?: { kind: "calling"; until: number; now: number } | { kind: "accepted" | "designated"; name: string; from: string } | null;
   table: { letter: string; coach: string; pts: number; rank: number | null; lo: number; hi: number; group: number; record: string; me: boolean }[]; groups: number;
 };
 // scout (24/11) : le terrain et les couches de cet eleve quand il arbitre en direct ; scoutable (null = scouting verrouille pour lui, 26/11) : les matchs de la seance
@@ -355,6 +360,13 @@ function TeamTabs({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCar
   );
 }
 
+// Recharge la page juste apres `at` (heure du serveur) : la fin d'un appel aux renforts (30/11).
+function RefreshAt({ at, now }: { at: number; now: number }) {
+  const router = useRouter();
+  useEffect(() => { const h = setTimeout(() => router.refresh(), Math.max(500, at - now + 1500)); return () => clearTimeout(h); }, [at, now, router]);
+  return null;
+}
+
 // Carte du tournoi PAR EQUIPES (Sartay 24/11) : mon equipe et son coach, mon prochain match (contre qui, dans quelle
 // rencontre), le chrono quand on joue au temps, les matchs de la rencontre en cours et le classement des equipes.
 function TeamCard({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCardData; canPlay: boolean; onPlay: (opponentId: string) => void }) {
@@ -366,7 +378,10 @@ function TeamCard({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCar
   return (
     <section className={cx(ui.card, "p-3 space-y-2 border-accent bg-accent-soft/30")}>
       {team.ready && <ReadyBox tourId={team.tourId} ready={team.ready} />}
-      {team.sub && (team.iAmMercenary ? <p className={ui.alertInfo}>🦸 <b>Tu viens en renfort !</b> Il manque un joueur à l&apos;équipe <b>{team.letter}</b> : tu as joué ton match, elle compte sur toi contre un joueur de ton niveau. Les points de ce match iront à l&apos;équipe {team.letter}, et <b>si tu gagnes, tu reçois un bonus de +{RENFORT_BONUS} ELO</b>.</p> : <p className={ui.alertInfo}>🔁 Tu remplaces un joueur parti de l&apos;équipe <b>{team.letter}</b> : les points de ce match iront à l&apos;équipe {team.letter}.</p>)}
+      {team.renfortCall && <RenfortCallBox call={team.renfortCall} />}
+      {team.renfortRefresh && <RefreshAt at={team.renfortRefresh.at} now={team.renfortRefresh.now} />}
+      {team.renfortNews && (team.renfortNews.kind === "calling" ? <p className={ui.alertInfo}>🦸 <b>Il manque un joueur à ton équipe</b> pour le dernier match de la rencontre : l&apos;app appelle les 3 meilleurs renforts des autres équipes. Le premier qui répond présent vient jouer pour vous.</p> : team.renfortNews.kind === "accepted" ? <p className={ui.alertOk}>🦸 <b>{team.renfortNews.name}</b> (équipe {team.renfortNews.from}) a répondu présent : il vient en renfort de ton équipe ! Encouragez-le.</p> : <p className={ui.alertWarn}>🦸 Personne n&apos;a répondu à l&apos;appel : l&apos;app a désigné <b>{team.renfortNews.name}</b> (équipe {team.renfortNews.from}) comme renfort de ton équipe. <b>Allez le chercher !</b></p>)}
+      {team.sub && (team.iAmMercenary && team.renfortHow === "designated" ? <p className={ui.alertWarn}>🦸 <b>Tu es désigné renfort</b> de l&apos;équipe <b>{team.letter}</b> : personne n&apos;a répondu à temps, et tu es le joueur le plus proche du niveau de ton adversaire. Ses joueurs vont venir te chercher. Les points de ce match iront à l&apos;équipe {team.letter}, et <b>si tu gagnes, tu reçois {RENFORT_BONUS_TEXT} de points ELO en bonus</b>.</p> : team.iAmMercenary ? <p className={ui.alertInfo}>🦸 <b>Tu viens en renfort !</b> Il manque un joueur à l&apos;équipe <b>{team.letter}</b> : tu as joué ton match, elle compte sur toi contre un joueur de ton niveau. Les points de ce match iront à l&apos;équipe {team.letter}, et <b>si tu gagnes, tu reçois {RENFORT_BONUS_TEXT} de points ELO en bonus</b>.</p> : <p className={ui.alertInfo}>🔁 Tu remplaces un joueur parti de l&apos;équipe <b>{team.letter}</b> : les points de ce match iront à l&apos;équipe {team.letter}.</p>)}
       {team.money && <p className="rounded-xl border-2 border-amber-400 bg-amber-50 text-amber-950 px-3 py-2 text-sm font-bold text-center">💰 MONEY TIME ! C&apos;est le dernier match de la rencontre : ses points comptent DOUBLE pour ton équipe.</p>}
       <div className="flex items-center justify-between gap-2">
         <p className="font-display font-extrabold text-ink">🏆 Tournoi par équipes · Équipe {team.letter}</p>

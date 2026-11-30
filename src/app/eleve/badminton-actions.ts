@@ -7,7 +7,7 @@ import { inPreview, PREVIEW_READ_ONLY } from "@/lib/preview";
 import { BM_FREE, BM_WITNESSES_NEEDED, mustSign, recentDuel, recentTwin, checkLiveSets, checkSets, isOfficial, matchState, readSets, sameSets, setsText, trimLiveSets, type BmKind, type BmMatch, type BmRole, type BmSet } from "@/lib/badminton";
 import { BM_STAFF_ROLES, sessionEndMs, activeTournament, handicapSamples, loadTournamentMatches, badmintonRoster, freeRoster, loadEloBoard, loadMatch, loadMatches, loadTournaments, peopleOf, pupilWindowOpen, studentInSession } from "@/lib/badminton-server";
 import { type PairRule, HANDICAP_ELO_PER_POINT, TOUR_KINDS, calibrateHandicap, checkManualPools, makeManualPools, handicapFor, playersNow, lateBracketSeat, latePool, makePlayers, pairKey, pendingPairing, readGone, readLate, readTeamSettings, readTourKind, readTourSettings, ruleFor, POOL_NAMES } from "@/lib/badminton-tournament";
-import { checkTeams, coachOf, makeTeams, pendingTeamGuest, pendingTeamPairing, readyState, runningTimer, subCandidates, teamPlayers, teamsOf } from "@/lib/badminton-teams";
+import { checkTeams, coachOf, makeTeams, pendingTeamGuest, pendingTeamPairing, readyState, renfortCallFor, runningTimer, subCandidates, teamPlayers, teamsOf } from "@/lib/badminton-teams";
 import { readTheme, sessionTheme, type BmTheme } from "@/lib/badminton-themes";
 import { readStrokeTap, strokeScoutOf } from "@/lib/badminton-strokes";
 import { MAX_LAYER, readCourt, readRally, readScoutConfig, readStrokeSheet, scoutUnlocked, undoneRallies } from "@/lib/badminton-scout";
@@ -482,6 +482,36 @@ export async function teamReadyAction(tournamentId: string, ready: boolean): Pro
     await new Promise((r) => setTimeout(r, 60 + Math.floor(Math.random() * 180)));
   }
   return { error: "Beaucoup de joueurs appuient en même temps : réessaie dans un instant." };
+}
+
+// Appel aux renforts (30/11) : « 🦸 Je viens ! ». Le premier des invites qui repond prend la place (settings.team.renfortCalls) ;
+// deux reponses en meme temps : on relit, une seule reste. 2 s de tolerance apres la fin de l'appel (le reseau).
+export async function acceptRenfortAction(tournamentId: string, round: number, extra: string): Promise<BmResult> {
+  const first = await db.orm.public.BadmintonTournament.where({ id: tournamentId }).first();
+  if (!first || !first.sessionId || first.cancelledAt) return { error: "Ce tournoi est introuvable ou clos." };
+  const c = await context(first.sessionId);
+  if ("error" in c) return c;
+  if (c.staff) return { error: "Réservé aux élèves." };
+  const key = `${Math.round(Number(round))}:${String(extra ?? "")}`;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const t = (await loadTournaments(first.sessionId)).find((x) => x.id === first.id);
+    if (!t || t.kind !== "TEAMS" || !t.settings.team) return { error: "Ce tournoi n'est pas un tournoi par équipes." };
+    const taken = t.settings.team.renfortCalls[key]?.accepted;
+    if (taken) { done(first.sessionId); return taken === c.userId ? { ok: true } : { error: "Un autre renfort a été plus rapide : merci quand même !" }; }
+    const at = Date.now() - 2_000;
+    const call = renfortCallFor(teamsOf(t.players, await loadTournamentMatches(t.id), t.settings, at), c.userId, at);
+    if (!call || `${call.round}:${call.extra}` !== key) return { error: "Cet appel est terminé : le renfort a déjà été trouvé." };
+    const row = (await db.orm.public.BadmintonTournament.where({ id: first.id }).first())!;
+    const cur = (row.settings ?? {}) as Record<string, unknown>;
+    const team = { ...((cur.team ?? {}) as Record<string, unknown>) };
+    const calls = { ...((team.renfortCalls ?? {}) as Record<string, unknown>) };
+    if (calls[key]) continue;
+    calls[key] = { accepted: c.userId, at: Date.now() };
+    team.renfortCalls = calls;
+    await db.orm.public.BadmintonTournament.where({ id: first.id }).update({ settings: JSON.parse(JSON.stringify({ ...cur, team })) });
+    await new Promise((r) => setTimeout(r, 60 + Math.floor(Math.random() * 180)));
+  }
+  return { error: "Beaucoup de réponses en même temps : réessaie." };
 }
 
 // Le coup de sifflet (prof, ou depart automatique quand tout le monde est pret).

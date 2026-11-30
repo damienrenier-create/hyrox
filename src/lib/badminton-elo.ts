@@ -13,7 +13,8 @@
 //   multiplies par sa mise (0 = ×0,8 … 2 = ×1 … 5 = ×1,7) ; chaque joueur a la sienne ; match a HANDICAP (contrainte de la
 //   lecon) : esperance ½, comme au championnat a handicap ;
 // - RENFORT (30/11, tournoi par equipes) : le joueur venu d'une autre equipe boucher le trou d'une equipe incomplete gagne
-//   RENFORT_BONUS points d'ELO EN PLUS s'il gagne ce match (Sartay : « motivons le renfort avec un petit bonus d'ELO ») ;
+//   25 % de points d'ELO EN PLUS s'il gagne ce match (Sartay : « motivons le renfort avec un petit bonus d'ELO » ; « annonce
+//   25 % de bonus ») : ce que la victoire lui rapporte, x1,25 ;
 // - recalcule a chaque affichage dans l'ordre des matchs : rien n'est stocke, une correction ou une contestation se
 //   repercute toute seule ;
 // - un seul classement pour toutes les classes (inter-classes) ; l'eleve le voit dans l'onglet « Classement » de son
@@ -28,7 +29,8 @@ const K_NEW = 40;
 const K_SETTLED = 20;
 export const K_NEW_GAMES = 10;
 const MARGIN_FULL = 16;
-export const RENFORT_BONUS = 5;
+export const RENFORT_BONUS = 0.25; // part des points gagnes en plus (25 %)
+export const RENFORT_BONUS_TEXT = "+25 %";
 
 // even : match a handicap ; themed (24/11) : match a theme, compte pour THEME_ELO_WEIGHT d'un match, sans l'ecart au score.
 // renfort (30/11) : le cote du renfort d'un tournoi par equipes (bonus s'il gagne).
@@ -73,9 +75,10 @@ export function computeElo(games: EloGame[], start?: Map<string, { rating: numbe
     const w = g.themed ? THEME_ELO_WEIGHT : 1;
     const kA = kFactor(A.games) * w;
     const kB = kFactor(B.games) * w;
-    const bonusA = g.renfort === "A" && scoreA === 1 ? RENFORT_BONUS : 0, bonusB = g.renfort === "B" && scoreA === 0 ? RENFORT_BONUS : 0;
-    const afterA = A.rating + kA * m * (scoreA - expectA) * betMult(g.bets?.[0]) + bonusA;
-    const afterB = B.rating + kB * m * (1 - scoreA - (1 - expectA)) * betMult(g.bets?.[1]) + bonusB;
+    const gainA = kA * m * (scoreA - expectA) * betMult(g.bets?.[0]), gainB = kB * m * (1 - scoreA - (1 - expectA)) * betMult(g.bets?.[1]);
+    const bonusA = g.renfort === "A" && scoreA === 1 ? gainA * RENFORT_BONUS : 0, bonusB = g.renfort === "B" && scoreA === 0 ? gainB * RENFORT_BONUS : 0;
+    const afterA = A.rating + gainA + bonusA;
+    const afterB = B.rating + gainB + bonusB;
     const outA = scoreA === 1 ? "W" : scoreA === 0 ? "L" : "D";
     const outB = scoreA === 1 ? "L" : scoreA === 0 ? "W" : "D";
     const flags = { ...(g.even ? { even: true } : {}), ...(g.themed ? { themed: true } : {}) };

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { COURT_COUNTS } from "@/lib/badminton-courts";
 import { HANDICAP_ELO_PER_POINT, POOL_NAMES, autoHandicap, TEAM_COUNTS, TEAM_GROUPS, TEAM_MINUTES, TOUR_CAPS, TOUR_ELO_PER_POINT, TOUR_KINDS, TOUR_POINTS, TOUR_POOL_COUNTS, TOUR_POOL_SIZES, bracketSize, calibrationText, groupsOfPlayers, handicapOf, makePlayers, pairKey, readTourSettings, reconcileGroups, seedOrder, type Bracket, type BracketPairing, type HandicapCalibration, type TeamDraw, type TeamFormat, type TeamMode, type TourKind, type TourPairing, type TourPlayer, type TourPool, type TourSettings } from "@/lib/badminton-tournament";
@@ -146,7 +146,7 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
         {kind === "POOLS" && "Poules par niveau (A = les meilleurs ELO) : chacun contre chacun dans sa poule, ronde par ronde."}
         {kind === "BRACKET" && "Tableau à têtes de série (selon l'ELO) : à chaque tour, les gagnants jouent les places du haut, les perdants celles du bas. Chacun joue tous les tours : classement final de 1 à N."}
         {kind === "HANDICAP" && "Chacun contre chacun ; le moins bien classé commence chaque set avec des points d'avance pour rendre les matchs serrés. À l'ELO, ces matchs comptent comme entre deux joueurs de même niveau. L'avance se recalcule après chaque match joué, avec l'ELO du moment."}
-        {isTeams && (teamCompose === "DUELS" ? "Les meilleurs sont les coachs (un par équipe), puis les équipes sont faites par tranches, en serpent : chaque duel oppose deux joueurs de même niveau (l'équipe du coach le plus fort reçoit le n°2 le plus faible). Les joueurs sont rangés par ELO de forme (l'ELO + la moitié de ses 5 derniers matchs) et ceux qui ont moins de 10 matchs au classement sont répartis entre les équipes." : "Les meilleurs ELO sont les coachs (un par équipe) ; les équipes ont le même nombre de joueurs (à un près) et des totaux d'ELO les plus proches possible.")}{isTeams && " À chaque rencontre, les têtes de série s'affrontent (1er contre 1er, 2e contre 2e…). Une équipe a un joueur de moins ? Son « trou » se joue en fin de ronde : le joueur en trop affronte un renfort, le joueur d'une autre équipe le plus proche de son ELO qui a déjà joué son match (ses points vont à l'équipe incomplète ; s'il gagne, il reçoit un petit bonus d'ELO). Chaque victoire rapporte à l'équipe les points ELO gagnés ; une défaite ne rapporte rien."}
+        {isTeams && (teamCompose === "DUELS" ? "Les meilleurs sont les coachs (un par équipe), puis les équipes sont faites par tranches, en serpent : chaque duel oppose deux joueurs de même niveau (l'équipe du coach le plus fort reçoit le n°2 le plus faible). Les joueurs sont rangés par ELO de forme (l'ELO + la moitié de ses 5 derniers matchs) et ceux qui ont moins de 10 matchs au classement sont répartis entre les équipes." : "Les meilleurs ELO sont les coachs (un par équipe) ; les équipes ont le même nombre de joueurs (à un près) et des totaux d'ELO les plus proches possible.")}{isTeams && " À chaque rencontre, les têtes de série s'affrontent (1er contre 1er, 2e contre 2e…). Une équipe a un joueur de moins ? Son « trou » se joue en fin de ronde : le joueur en trop affronte un renfort, le joueur d'une autre équipe le plus proche de son ELO qui a déjà joué son match (ses points vont à l'équipe incomplète ; s'il gagne, il reçoit +25 % de points ELO en bonus ; les 3 meilleurs candidats sont appelés, le premier qui répond présent dans les 30 secondes prend la place, sinon l'app désigne le meilleur et c'est l'équipe incomplète qui va le chercher). Chaque victoire rapporte à l'équipe les points ELO gagnés ; une défaite ne rapporte rien."}
       </p>
       {/* Reglages : ils passent a la ligne au lieu de se chevaucher (12/11 : « l onglet pour regler le nombre de sets se chevauche »). */}
       <div className="flex flex-wrap gap-x-6 gap-y-3">
@@ -946,6 +946,10 @@ function TeamTimerPanel({ t }: { t: TourView }) {
 }
 
 function TeamsBoard({ st, t, onRule }: { st: TeamsState; t: TourView; onRule?: OnRule }) {
+  // Fin d'un appel aux renforts (30/11) : on recharge pour voir le renfort designe (personne n'encode rien a ce moment-la).
+  const router = useRouter();
+  const callEnd = Math.min(Infinity, ...st.rounds.flatMap((r) => r.rencontres.flatMap((x) => x.matches.flatMap((q) => (q.call ? [q.call.until] : [])))));
+  useEffect(() => { if (!Number.isFinite(callEnd)) return; const h = setTimeout(() => router.refresh(), Math.max(500, callEnd - Date.now() + 1500)); return () => clearTimeout(h); }, [callEnd, router]);
   const names = t.names;
   const nm = (id: string | null | undefined) => (id ? names[id]?.name ?? "?" : "");
   const who = (id: string) => (names[id] && names[id].className !== "prof" ? <StudentName id={id} name={names[id].name} /> : nm(id));
@@ -978,9 +982,10 @@ function TeamsBoard({ st, t, onRule }: { st: TeamsState; t: TourView; onRule?: O
       <p className="flex flex-wrap items-baseline gap-x-1">
         {p.wave === 2 && <span className="text-xs text-accent-ink">{p.guest ? "🦸 renfort ·" : "en plus ·"}</span>}
         {p.money && <span className="text-xs font-black text-accent-ink" title="Money time : ses points comptent double">💰 ×2</span>}
-        <span className={cx(p.winner === "A" && "font-bold")}>{p.a ? who(p.a) : <span className="text-ink-3">renfort en fin de ronde</span>}</span>
+        <span className={cx(p.winner === "A" && "font-bold")}>{p.a ? who(p.a) : <span className="text-ink-3">{p.call ? `🦸 appel en cours (${p.call.ids.map((id) => nm(id).split(" ")[0]).join(", ")})` : "renfort en fin de ronde"}</span>}</span>
         <span className="tabular-nums font-bold">{score}</span>
-        <span className={cx(p.winner === "B" && "font-bold")}>{p.b ? who(p.b) : <span className="text-ink-3">renfort en fin de ronde</span>}</span>
+        <span className={cx(p.winner === "B" && "font-bold")}>{p.b ? who(p.b) : <span className="text-ink-3">{p.call ? `🦸 appel en cours (${p.call.ids.map((id) => nm(id).split(" ")[0]).join(", ")})` : "renfort en fin de ronde"}</span>}</span>
+        {p.renfort && <span className="text-xs text-ink-2">{p.renfort === "accepted" ? "· a répondu présent" : "· désigné par l'app"}</span>}
         {p.status === "played" && (p.pts[0] || p.pts[1]) ? <span className="text-xs text-success-ink font-bold">{p.pts[0] ? `+${p.pts[0]}` : ""}{p.pts[0] && p.pts[1] ? " / " : ""}{p.pts[1] ? `+${p.pts[1]}` : ""}</span> : null}
         <span className="text-xs">{p.status === "played" ? "" : tagOf(p.status)}</span>
         {onRule && p.a && p.b && (p.status === "todo" || p.status === "disputed") && <MatchPoints t={t} a={p.a} b={p.b} onRule={onRule} />}

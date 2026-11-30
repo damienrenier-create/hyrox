@@ -16,7 +16,7 @@ import { loadEloBoard } from "@/lib/badminton-server";
 import type { BetData } from "./BetBox";
 import { readStrokeTap, strokeScoutOf } from "@/lib/badminton-strokes";
 import { bracketMineOf, bracketOf, formatText, liveRuleOf, mineOf, playersNow, poolsOf, ruleFor } from "@/lib/badminton-tournament";
-import { doubleStakes, marginFor, readyState, scoreFor, teamFormatText, teamMineOf, teamStakes, teamsOf } from "@/lib/badminton-teams";
+import { doubleStakes, marginFor, readyState, renfortCallFor, scoreFor, teamFormatText, teamMineOf, teamStakes, teamsOf } from "@/lib/badminton-teams";
 import { sessionTheme } from "@/lib/badminton-themes";
 import { readScoutConfig, scoutTargetOf, scoutUnlocked, studentLayer } from "@/lib/badminton-scout";
 import { dueNow, scoutQueue } from "@/lib/badminton-scout-queue";
@@ -157,6 +157,27 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
             guestWait: !!p?.guest && p.status === "wait",
             mercenary: p?.guest && opp && mine.rencontre && poolOf(opp) !== mine.rencontre.x && poolOf(opp) !== mine.rencontre.y ? { name: tref(opp).name, from: poolOf(opp) ?? "?" } : null,
             iAmMercenary: !!mine.sub && !!p?.guest,
+            renfortHow: p?.renfort ?? null,
+            // Appel aux renforts (30/11) : je suis l'un des 3 invites ; ou des nouvelles du renfort de mon equipe incomplete.
+            renfortCall: (() => { const call = renfortCallFor(st, me.id); return call ? { tourId: tour.id, round: call.round, extra: call.extra, team: call.team, coach: coachName(call.team), opponent: tref(call.extra).name, until: call.until, now: currentTime() } : null; })(),
+            // Fin d'un appel en cours : la page se recharge (personne n'encode rien a ce moment-la).
+            renfortRefresh: (() => { const us = st.rounds.flatMap((r) => r.rencontres.flatMap((x) => x.matches.flatMap((q) => (q.call ? [q.call.until] : [])))); return us.length ? { at: Math.min(...us), now: currentTime() } : null; })(),
+            renfortNews: (() => {
+              for (const r of st.rounds) for (const x of r.rencontres) {
+                if (x.x !== mine.team.letter && x.y !== mine.team.letter) continue;
+                for (const q of x.matches) {
+                  if (!q.guest || !["wait", "todo", "live", "disputed"].includes(q.status)) continue;
+                  const bigX = !!q.a && poolOf(q.a) === x.x;
+                  const small = bigX ? x.y : x.x;
+                  if (small !== mine.team.letter) continue;
+                  const rid = bigX ? q.b : q.a;
+                  if (rid === me.id) continue;
+                  if (!rid) return q.call ? { kind: "calling" as const, until: q.call.until, now: currentTime() } : null;
+                  return { kind: (q.renfort ?? "designated") as "accepted" | "designated", name: tref(rid).name, from: poolOf(rid) ?? "?" };
+                }
+              }
+              return null;
+            })(),
             money: !!p?.money && (p.status === "todo" || p.status === "live"),
             moneyTime: !!ts.moneyTime,
             // Recap (30/11) : toutes les rencontres de mon equipe, chaque duel vu de notre cote (nous, puis eux).

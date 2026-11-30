@@ -131,7 +131,7 @@ export default async function ClassementPage({ searchParams }: { searchParams: P
                   <span className="min-w-0">
                     <span className={cx("font-black mr-1.5", s.outcome === "W" ? "text-success-ink" : s.outcome === "L" ? "text-danger-ink" : "text-ink-2")}>{s.outcome === "W" ? "V" : s.outcome === "L" ? "D" : "N"}</span>
                     <span className="font-bold">{nameOf(s.opponentId)}</span> <span className="text-ink-3 text-xs">{classOf(s.opponentId)}</span>
-                    <span className="block text-xs text-ink-2 tabular-nums">{shortDate(s.at)} · {setsText(s.sets)}{s.bonus ? <span className="text-success-ink font-bold"> · 🦸 bonus renfort +{s.bonus}</span> : null}</span>
+                    <span className="block text-xs text-ink-2 tabular-nums">{shortDate(s.at)} · {setsText(s.sets)}{s.bonus ? <span className="text-success-ink font-bold"> · 🦸 bonus renfort +25 % (+{Math.round(s.bonus * 10) / 10})</span> : null}</span>
                   </span>
                   <span className={cx("font-display font-extrabold tabular-nums whitespace-nowrap", s.after >= s.before ? "text-success-ink" : "text-danger-ink")}>{fmtDelta(s.before, s.after)}</span>
                 </li>

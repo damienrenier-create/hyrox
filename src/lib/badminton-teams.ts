@@ -304,7 +304,13 @@ export function marginFor(st: TeamStakes, need: number): number | null {
 // a = joueur de l'equipe x, b = joueur de l'equipe y ; pts = [points rapportes par a, par b].
 // guest (30/11) : match de MERCENAIRE (le joueur en trop contre un joueur d'une autre equipe ; "" = pas encore choisi, statut
 // « wait »). money (30/11) : MONEY TIME, le dernier match de la rencontre, ses points comptent double (deja doubles dans pts).
-export type TeamPairing = { a: string; b: string; wave: 1 | 2; status: PairingStatus; matchId: string | null; sets: BmSet[] | null; winner: "A" | "B" | "DRAW" | null; pts: [number, number]; guest?: boolean; money?: boolean };
+// call (30/11) : l'APPEL AUX RENFORTS en cours (les 3 invites, jusqu'a quand) ; renfort : comment il a ete trouve (il a
+// repondu present, ou l'app l'a designe faute de reponse : son equipe d'accueil va le chercher).
+export type TeamPairing = { a: string; b: string; wave: 1 | 2; status: PairingStatus; matchId: string | null; sets: BmSet[] | null; winner: "A" | "B" | "DRAW" | null; pts: [number, number]; guest?: boolean; money?: boolean; call?: { ids: string[]; until: number }; renfort?: "accepted" | "designated" };
+// APPEL AUX RENFORTS (Sartay 30/11 : « envoyer l'invitation aux 3 meilleurs candidats ; le premier qui repond present prend
+// la place ; si personne n'a valide a temps, l'app designe le joueur et c'est l'equipe qui va le demarcher » ; « ok pour 30 s »).
+export const RENFORT_CALL_MS = 30_000;
+export const RENFORT_CALL_SIZE = 3;
 export type RencontreStatus = "todo" | "live" | "done" | "bye" | "wait";
 export type Rencontre = { key: string; round: number; x: string | null | undefined; y: string | null | undefined; stage: string; matches: TeamPairing[]; pts: [number, number]; wins: [number, number]; status: RencontreStatus; winner: "X" | "Y" | "DRAW" | null; begun: number | null };
 export type TeamRound = { n: number; label: string; rencontres: Rencontre[] };
@@ -343,7 +349,7 @@ export function pairUp(xs: TourPlayer[], ys: TourPlayer[], opts: { prior?: Map<s
 const STAGES: Record<number, string> = { 2: "Finale", 4: "1/2 finale", 8: "1/4 de finale", 16: "1/8 de finale", 32: "1/16 de finale" };
 const stageOf = (lo: number, size: number) => (lo === 1 ? STAGES[size] ?? `Places 1 à ${size}` : size === 2 ? `Match pour la ${lo}e place` : `Places ${lo} à ${lo + size - 1}`);
 
-export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettings): TeamsState {
+export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettings, now = Date.now()): TeamsState {
   const ts = s.team ?? readTeamSettings(null);
   const letters = [...new Set(players.map((p) => p.pool))].sort();
   const members = (l: string) => players.filter((p) => p.pool === l);
@@ -424,6 +430,9 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
 
   // guests : renforts de la ronde (joueur en trop → renfort ; null = aucun possible, regle d'avant ; absent = pas encore
   // choisi). probe : premier passage (on regarde la ronde sans rien compter).
+  // Appels en cours et facon dont chaque renfort a ete trouve (cle : `ronde:joueur en trop`).
+  const callOf = new Map<string, { ids: string[]; until: number }>();
+  const howOf = new Map<string, "accepted" | "designated">();
   const rencontre = (x: string | null | undefined, y: string | null | undefined, round: number, stage: string, needWinner: boolean, guests: Map<string, string | null> | null = null, probe = false): Rencontre => {
     const key = `${round}:${x ?? "?"}-${y ?? "?"}`;
     if (x === undefined || y === undefined) return { key, round, x, y, stage, matches: [], pts: [0, 0], wins: [0, 0], status: "wait", winner: null, begun: null };
@@ -451,8 +460,8 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
       if (ts.guestHoles && wave === 2 && guests) {
         const e = bigX ? a : b;
         const g = guests.get(e);
-        if (g === undefined) return { a: bigX ? e : "", b: bigX ? "" : e, wave, status: "wait" as PairingStatus, matchId: null, sets: null, winner: null, pts: [0, 0] as [number, number], guest: true };
-        if (g !== null) return pairing(bigX ? e : g, bigX ? g : e, wave, guestPool, true);
+        if (g === undefined) { const call = callOf.get(`${round}:${e}`); return { a: bigX ? e : "", b: bigX ? "" : e, wave, status: "wait" as PairingStatus, matchId: null, sets: null, winner: null, pts: [0, 0] as [number, number], guest: true, ...(call ? { call } : {}) }; }
+        if (g !== null) { const how = howOf.get(`${round}:${e}`) ?? (ts.renfortCalls[`${round}:${e}`]?.accepted === g ? "accepted" : "designated"); return { ...pairing(bigX ? e : g, bigX ? g : e, wave, guestPool, true), renfort: how }; }
       }
       return pairing(a, b, wave, regular, false);
     });
@@ -489,14 +498,23 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
       const busy = new Set(probe.flatMap((r) => r.matches.filter((p) => !settled(p)).flatMap((p) => [p.a, p.b]).filter(Boolean)));
       const used = new Set([...fixed.values()].filter((v): v is string => !!v));
       const eloOf = (id: string) => players.find((p) => p.studentId === id)?.elo ?? 1000;
+      // Fin de la ronde = la fin du dernier duel ordinaire ; l'appel dure RENFORT_CALL_MS a partir de la.
+      const ends = probe.flatMap((r) => r.matches.filter((p) => !p.guest).map((p) => finishedAt(p.matchId)));
+      const until = (ends.length ? Math.max(...ends) : now) + RENFORT_CALL_MS;
+      const invited = new Set<string>(); // un joueur n'est appele que pour un seul trou a la fois
       for (const h of [...holes].sort((p, q) => eloOf(q.e) - eloOf(p.e) || p.e.localeCompare(q.e))) {
+        const key = `${n}:${h.e}`;
         const here = new Set([h.r.x, h.r.y]);
         const cost = (p: TourPlayer) => Math.abs(p.elo - eloOf(h.e)) + 30 * (guestUses.get(p.studentId) ?? 0);
-        const best = players
-          .filter((p) => !here.has(p.pool) && p.studentId !== h.e && !p.gone && !isAwayNow(p.studentId) && !busy.has(p.studentId) && !used.has(p.studentId))
-          .sort((p, q) => cost(p) - cost(q) || p.studentId.localeCompare(q.studentId))[0];
-        fixed.set(h.e, best?.studentId ?? null);
-        if (best) used.add(best.studentId);
+        const free = (id: string) => { const p = players.find((q) => q.studentId === id); return !!p && !here.has(p.pool) && id !== h.e && !p.gone && !isAwayNow(id) && !busy.has(id) && !used.has(id); };
+        // Il a repondu present (le premier) : il prend la place, s'il est toujours libre.
+        const acc = ts.renfortCalls[key]?.accepted;
+        if (acc && free(acc)) { fixed.set(h.e, acc); used.add(acc); howOf.set(key, "accepted"); continue; }
+        const top = players.filter((p) => free(p.studentId) && !invited.has(p.studentId)).sort((p, q) => cost(p) - cost(q) || p.studentId.localeCompare(q.studentId)).slice(0, RENFORT_CALL_SIZE).map((p) => p.studentId);
+        if (!top.length) { fixed.set(h.e, null); continue; } // personne de libre : regle d'avant
+        if (now >= until) { fixed.set(h.e, top[0]); used.add(top[0]); howOf.set(key, "designated"); continue; } // personne n'a repondu : le meilleur est designe
+        for (const id of top) invited.add(id);
+        callOf.set(key, { ids: top, until });
       }
     }
     return pairs.map((p) => rencontre(p.x, p.y, n, p.stage, p.need, fixed));
@@ -619,6 +637,19 @@ export function pendingTeamGuest(st: TeamsState, a: string, b: string): { round:
 }
 // Points d'un match a doubler pour l'affichage des enjeux (money time).
 export const doubleStakes = (st: TeamStakes): TeamStakes => ({ ...st, win: [st.win[0] * 2, st.win[1] * 2], lose: [st.lose[0] * 2, st.lose[1] * 2], draw: st.draw ? [st.draw[0] * 2, st.draw[1] * 2] : null, base: st.base * 2, coef: st.coef * 2, coefOpp: st.coefOpp * 2 });
+// L'appel aux renforts ou je suis invite (le plus urgent d'abord) : la ronde, le joueur en trop, l'equipe qui manque d'un
+// joueur et son adversaire, jusqu'a quand.
+export type RenfortCall = { round: number; extra: string; team: string; until: number; ids: string[] };
+export function renfortCallFor(st: TeamsState, id: string, now = Date.now()): RenfortCall | null {
+  const teamOf = new Map(st.teams.flatMap((t) => t.members.map((m) => [m.id, t.letter] as const)));
+  for (const r of st.rounds) for (const x of r.rencontres) for (const p of x.matches) {
+    if (!p.guest || p.status !== "wait" || !p.call || !p.call.ids.includes(id) || now > p.call.until) continue;
+    const extra = p.a || p.b;
+    const team = teamOf.get(extra) === x.x ? x.y : x.x;
+    if (team) return { round: r.n, extra, team, until: p.call.until, ids: p.call.ids };
+  }
+  return null;
+}
 export function pendingTeamPairing(st: TeamsState, a: string, b: string): boolean {
   return st.rounds.some((r) => r.rencontres.some((x) => x.matches.some((p) => ((p.a === a && p.b === b) || (p.a === b && p.b === a)) && (p.status === "todo" || p.status === "disputed"))));
 }
