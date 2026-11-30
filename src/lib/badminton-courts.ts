@@ -108,6 +108,7 @@ export function courtGroups(t: { kind: TourKind; players: TourPlayer[]; settings
 // Le terrain de chaque rencontre du tournoi (cle pairKey) : son nom, ou null = en attente.
 export function tourCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSettings & { courts?: number; perCourt?: 1 | 2 } }, matches: BmMatch[]): Map<string, string | null> {
   const cs = readCourtSettings(t.settings);
+  if ((t.settings as { noCourts?: boolean }).noCourts === true) return new Map(); // terrains decoches par le prof (30/11)
   const fair = (t.settings as { fairCourts?: boolean }).fairCourts === true;
   const slots = assignCourts(courtGroups(t, matches, fair), cs, fair);
   return new Map([...slots].map(([k, s]) => [k, s === null ? null : slotLabel(s, cs.perCourt)]));

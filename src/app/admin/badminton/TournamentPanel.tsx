@@ -489,6 +489,11 @@ function TournamentBoard({ t, closed = false, candidates = [] }: { t: TourView; 
         <div className={`${ui.cardPad} space-y-1`}>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="font-bold">🏟️ Terrains :</span>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" className={ui.check} checked={!t.settings.noCourts} disabled={pending} onChange={(e) => setRule({ noCourts: !e.target.checked })} />
+              <span>Attribuer un terrain à chaque match</span>
+            </label>
+            {!t.settings.noCourts && <>
             <select value={t.settings.courts} disabled={pending} onChange={(e) => setRule({ courts: Number(e.target.value) })} className={`${ui.input} w-auto`} aria-label="Nombre de terrains">
               {[...new Set([...COURT_COUNTS, t.settings.courts])].sort((x, y) => x - y).map((n) => <option key={n} value={n}>{n} terrains</option>)}
             </select>
@@ -496,8 +501,9 @@ function TournamentBoard({ t, closed = false, candidates = [] }: { t: TourView; 
               <option value={1}>1 match par terrain</option>
               <option value={2}>2 matchs par terrain (demi-terrains A et B)</option>
             </select>
+            </>}
           </div>
-          <p className={ui.hint}>L&apos;app donne un terrain à chaque match : les joueurs d&apos;une même poule (ou d&apos;une même rencontre) côte à côte. Un match garde son terrain ; s&apos;il n&apos;y en a pas assez, les matchs attendent et prennent le premier qui se libère dans leur bloc.</p>
+          {t.settings.noCourts ? <p className={ui.hint}>Pas de numéro de terrain : les élèves ne voient aucun terrain, ni vous dans les rencontres. Recochez pour que l&apos;app les attribue de nouveau.</p> : <p className={ui.hint}>L&apos;app donne un terrain à chaque match : les joueurs d&apos;une même poule (ou d&apos;une même rencontre) côte à côte. Un match garde son terrain ; s&apos;il n&apos;y en a pas assez, les matchs attendent et prennent le premier qui se libère dans leur bloc.</p>}
         </div>
       )}
       {!closed && !timed && (

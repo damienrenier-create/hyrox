@@ -758,7 +758,7 @@ export async function addLatePlayerAction(tournamentId: string, studentId: strin
 // handicap : imposer l'avance d'une rencontre (to = celui qui a l'avance, pts 0 = aucune ; to null = revenir au bareme).
 // Les deux valent pour les matchs pas encore commences : un match en direct garde le score de depart de son ouverture.
 // poolLegs (13/11) : matchs retour dans UNE poule (legs 2) ; revenir a 1 seul match n'est possible que si aucun retour n'a ete joue.
-export async function setTournamentRuleAction(tournamentId: string, patch: { points?: number; deuce?: boolean; cap?: number; pool?: { name: string; points: number | null }; match?: { a: string; b: string; points: number | null }; eloPerPoint?: number; handicap?: { a: string; b: string; to: string | null; pts: number }; poolLegs?: { name: string; legs: number }; pairRule?: { a: string; b: string; key: "handicap" | "bet" | "theme"; value: boolean | null }; courts?: number; perCourt?: number }): Promise<BmResult> {
+export async function setTournamentRuleAction(tournamentId: string, patch: { points?: number; deuce?: boolean; cap?: number; pool?: { name: string; points: number | null }; match?: { a: string; b: string; points: number | null }; eloPerPoint?: number; handicap?: { a: string; b: string; to: string | null; pts: number }; poolLegs?: { name: string; legs: number }; pairRule?: { a: string; b: string; key: "handicap" | "bet" | "theme"; value: boolean | null }; courts?: number; perCourt?: number; noCourts?: boolean }): Promise<BmResult> {
   const row = await db.orm.public.BadmintonTournament.where({ id: tournamentId }).first();
   if (!row || !row.sessionId || row.cancelledAt) return { error: "Ce tournoi est introuvable ou clos." };
   const c = await context(row.sessionId);
@@ -829,7 +829,7 @@ export async function setTournamentRuleAction(tournamentId: string, patch: { poi
     if (Object.keys(r).length) pairRules[k] = r; else delete pairRules[k];
   }
   const norm = readTourSettings({ ...cur, points: patch.points ?? s.points, deuce: patch.deuce ?? s.deuce, cap: patch.cap ?? s.cap, poolPoints, matchPoints, eloPerPoint, calibration, matchHandicap, poolLegs }, t.kind);
-  await db.orm.public.BadmintonTournament.where({ id: t.id }).update({ settings: JSON.parse(JSON.stringify({ ...cur, points: norm.points, deuce: norm.deuce, cap: norm.cap, poolPoints: norm.poolPoints, matchPoints: norm.matchPoints, eloPerPoint: norm.eloPerPoint, calibration: norm.calibration, matchHandicap: norm.matchHandicap, poolLegs: norm.poolLegs, pairRules, courts: patch.courts !== undefined && Number.isInteger(patch.courts) && patch.courts >= 1 && patch.courts <= 20 ? patch.courts : s.courts, perCourt: patch.perCourt === 2 ? 2 : patch.perCourt === 1 ? 1 : s.perCourt })) });
+  await db.orm.public.BadmintonTournament.where({ id: t.id }).update({ settings: JSON.parse(JSON.stringify({ ...cur, points: norm.points, deuce: norm.deuce, cap: norm.cap, poolPoints: norm.poolPoints, matchPoints: norm.matchPoints, eloPerPoint: norm.eloPerPoint, calibration: norm.calibration, matchHandicap: norm.matchHandicap, poolLegs: norm.poolLegs, pairRules, courts: patch.courts !== undefined && Number.isInteger(patch.courts) && patch.courts >= 1 && patch.courts <= 20 ? patch.courts : s.courts, perCourt: patch.perCourt === 2 ? 2 : patch.perCourt === 1 ? 1 : s.perCourt, noCourts: typeof patch.noCourts === "boolean" ? patch.noCourts : s.noCourts })) });
   done(row.sessionId);
   return { ok: true };
 }
