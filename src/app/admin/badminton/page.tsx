@@ -7,7 +7,7 @@ import { TIMING_LABEL, selfEvalTiming } from "@/lib/self-eval-timing";
 import { readSessionConstraints } from "@/lib/badminton-constraints";
 import { tourCourts } from "@/lib/badminton-courts";
 import { strokeScoutOf } from "@/lib/badminton-strokes";
-import { latestVotes, readCoachVotes, tallyVotes, votesReceived } from "@/lib/badminton-vote";
+import { VOTE_NONE, latestVotes, readCoachVotes, tallyVotes, votesReceived } from "@/lib/badminton-vote";
 import { noteIcon } from "@/lib/student-notes";
 import { TOUR_POINTS, bracketOf, calibrateHandicap, formatText, liveRuleOf, playersNow, poolsOf } from "@/lib/badminton-tournament";
 import { teamFormatText, teamsOf } from "@/lib/badminton-teams";
@@ -206,7 +206,7 @@ export default async function AdminBadmintonPage({ searchParams }: { searchParam
   const silentIds = lastTour ? lastTour.players.map((p) => p.studentId).filter((id) => !voterIds.includes(id)) : [];
   const vp = voterIds.length || silentIds.length ? await peopleOf([], [...new Set([...allVotes.flatMap((v) => [v.by, v.for]), ...silentIds])]) : new Map();
   const vn = (id: string | undefined) => (id ? vp.get(id)?.name ?? "?" : null);
-  const voteDetail = voterIds.map((id) => ({ id, name: vn(id) ?? "?", className: vp.get(id)?.className ?? null, coach: vn(lastBy.coach.get(id)), hard: vn(lastBy.hard.get(id)), nice: vn(lastBy.nice.get(id)) })).sort((a, b) => a.name.localeCompare(b.name, "fr"));
+  const voteDetail = voterIds.map((id) => ({ id, name: vn(id) ?? "?", className: vp.get(id)?.className ?? null, coach: lastBy.coach.get(id) === VOTE_NONE ? "🚫 personne" : lastBy.coach.get(id) === id ? "🙋 lui-même" : vn(lastBy.coach.get(id)), hard: vn(lastBy.hard.get(id)), nice: vn(lastBy.nice.get(id)) })).sort((a, b) => a.name.localeCompare(b.name, "fr"));
   const noVote = silentIds.filter((id) => !vp.get(id)?.staff).map((id) => ({ id, name: vn(id) ?? "?" })).sort((a, b) => a.name.localeCompare(b.name, "fr"));
   const previous = tours.find((t) => t.closedAt) ?? null;
   // Eleves seulement : un prof est dans toutes les listes de joueurs, il ne doit pas faire remonter ses tournois partout.

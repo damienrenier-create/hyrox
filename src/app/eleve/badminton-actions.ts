@@ -12,7 +12,7 @@ import { readTheme, sessionTheme, type BmTheme } from "@/lib/badminton-themes";
 import { readStrokeTap, strokeScoutOf } from "@/lib/badminton-strokes";
 import { MAX_LAYER, readCourt, readRally, readScoutConfig, readStrokeSheet, scoutUnlocked, undoneRallies } from "@/lib/badminton-scout";
 import { ELO_START } from "@/lib/badminton-elo";
-import { latestVotes, opponentsToday, readCoachVotes, voteChangeable, voteGroup, voteOpen, type VoteKind } from "@/lib/badminton-vote";
+import { VOTE_NONE, latestVotes, opponentsToday, readCoachVotes, voteChangeable, voteGroup, voteOpen, type VoteKind } from "@/lib/badminton-vote";
 import { betPair, betsAtCreation, headStartOf, readBet, readPendingBets, readSessionConstraints, type BmBets } from "@/lib/badminton-constraints";
 import { isTestClass } from "@/lib/session-roles";
 import { toMs } from "@/lib/scheduling";
@@ -680,7 +680,8 @@ export async function voteCoachAction(sessionId: string, candidateId: string, ki
     const tours = (await loadTournaments(c.session.id)).sort((x, y) => y.createdAt - x.createdAt);
     const group = tours[0] ? voteGroup(tours[0], c.userId) : null;
     if (!group) return { error: "Tu n'as pas joué le tournoi de ce cours." };
-    if (!group.includes(pick)) return { error: pick === c.userId ? "On ne vote pas pour soi !" : "Vote pour un élève de ta poule." };
+    // 30/11 : pour soi, ou « personne », c'est permis.
+    if (pick !== VOTE_NONE && pick !== c.userId && !group.includes(pick)) return { error: "Vote pour un élève de ta poule." };
   } else if (!opponentsToday(await loadMatches(c.session.id), c.userId).includes(pick)) return { error: "Vote pour un de tes adversaires du jour." };
   const at = Date.now();
   for (let attempt = 0; attempt < 6; attempt++) {

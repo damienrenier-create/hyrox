@@ -25,6 +25,14 @@ export const VOTE_BEFORE_MS = 10 * 60_000;
 export const VOTE_AFTER_MS = 3 * 24 * 3600_000;
 export const VOTE_CHANGE_MS = 24 * 3600_000;
 export type CoachVote = { by: string; for: string; at: number; kind: VoteKind };
+// 30/11 (Sartay : « meilleur coach : ils doivent pouvoir voter pour eux-memes, mais il faudra que les autres votent pareil ;
+// ou alors ils peuvent voter pour personne ») : VOTE_NONE = « personne » (il a vote, sans voix pour quelqu'un) ; une voix
+// pour SOI ne compte que si au moins un autre eleve a vote pour lui aussi.
+export const VOTE_NONE = "NONE";
+function counted(last: Map<string, string>): [string, string][] {
+  const others = new Set([...last].filter(([by, to]) => by !== to).map(([, to]) => to));
+  return [...last].filter(([by, to]) => to !== VOTE_NONE && (by !== to || others.has(to)));
+}
 export function readCoachVotes(settings: unknown): CoachVote[] {
   const raw = settings && typeof settings === "object" ? (settings as Record<string, unknown>).coachVotes : null;
   if (!Array.isArray(raw)) return [];
@@ -67,7 +75,7 @@ export const votesLeft = (kinds: VoteKind[], list: CoachVote[], me: string) => k
 // Les voix recues par chacun pour un vote (la derniere voix de chaque votant).
 export function votesReceived(list: CoachVote[], kind: VoteKind): Map<string, number> {
   const out = new Map<string, number>();
-  for (const [by, to] of latestVotes(list, kind)) if (by !== to) out.set(to, (out.get(to) ?? 0) + 1);
+  for (const [, to] of counted(latestVotes(list, kind))) out.set(to, (out.get(to) ?? 0) + 1);
   return out;
 }
 // Le vote est-il ouvert ? endMs = fin du cours.
@@ -83,7 +91,8 @@ export function tallyVotes(t: { kind: TourKind; players: TourPlayer[] }, list: C
     const set = new Set(ids);
     const count = new Map<string, number>();
     let voters = 0;
-    for (const [by, to] of last) if (set.has(by) && set.has(to) && by !== to) { voters++; count.set(to, (count.get(to) ?? 0) + 1); }
+    for (const [by] of last) if (set.has(by)) voters++;
+    for (const [by, to] of counted(last)) if (set.has(by) && set.has(to)) count.set(to, (count.get(to) ?? 0) + 1);
     return { group: key, votes: [...count].map(([id, n]) => ({ id, n })).sort((a, b) => b.n - a.n), voters, size: ids.length };
   });
 }
