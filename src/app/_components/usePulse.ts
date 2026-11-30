@@ -36,9 +36,14 @@ export function usePulse(fetchPulse: () => Promise<string>, intervalMs: number, 
       }
     };
     const t = setInterval(tick, intervalMs);
+    // 30/11 (Sartay, appel aux renforts : « juste un pop-up si l'ecran est allume ») : l'ecran se rallume, ou l'eleve revient
+    // sur REPS : on sonde TOUT DE SUITE, sans attendre le prochain tick (jusqu'a 8 s).
+    const wake = () => { if (document.visibilityState === "visible") void tick(); };
+    document.addEventListener("visibilitychange", wake);
     return () => {
       stop = true;
       clearInterval(t);
+      document.removeEventListener("visibilitychange", wake);
     };
   }, [fetchPulse, intervalMs, enabled, router]);
 }

@@ -12,6 +12,28 @@ import { btn, cx, ui } from "@/lib/ui";
 // du serveur) ; « 🦸 Je viens ! » : le premier des 3 qui repond prend la place.
 export type RenfortCallData = { tourId: string; round: number; extra: string; team: string; coach: string; opponent: string; until: number; now: number };
 
+// Trois bips courts (30/11) : le navigateur ne les joue que si l'eleve a deja touche la page (presque toujours).
+function beep() {
+  try {
+    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return;
+    const ctx = new AC();
+    void ctx.resume?.();
+    [0, 0.25, 0.5].forEach((t) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sine";
+      o.frequency.value = 880;
+      g.gain.setValueAtTime(0.0001, ctx.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(0.3, ctx.currentTime + t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t + 0.18);
+      o.connect(g).connect(ctx.destination);
+      o.start(ctx.currentTime + t);
+      o.stop(ctx.currentTime + t + 0.2);
+    });
+    setTimeout(() => void ctx.close?.(), 1500);
+  } catch { /* pas de son : la vibration et la fenetre suffisent */ }
+}
+
 export function RenfortCallBox({ call }: { call: RenfortCallData }) {
   const router = useRouter();
   const [offset] = useState(() => call.now - Date.now());
@@ -21,6 +43,7 @@ export function RenfortCallBox({ call }: { call: RenfortCallData }) {
   const [pending, start] = useTransition();
   useEffect(() => {
     try { navigator.vibrate?.([250, 120, 250, 120, 250]); } catch { /* vibreur absent */ }
+    beep();
     const h = setInterval(() => setNow(Date.now() + offset), 500);
     return () => clearInterval(h);
   }, [offset, call.until]);
