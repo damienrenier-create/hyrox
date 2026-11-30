@@ -589,10 +589,11 @@ Ton observation est enregistrée telle quelle (score noté : ${score}). C'est no
         <div className="shrink-0 bg-card border-b border-line px-2 pt-[max(0.375rem,env(safe-area-inset-top))] pb-1.5 space-y-1">
           <div className="flex items-stretch gap-1.5">
             {scoreChip(top)}
-            <button type="button" onClick={() => setFlip((f) => !f)} className="shrink-0 rounded-xl border-2 border-line bg-paper px-2 text-base font-black" title="Les joueurs changent de côté" aria-label="Les joueurs changent de côté">⇅</button>
             {scoreChip(bottom)}
             <button type="button" onClick={() => { router.refresh(); onClose(); }} className={cx(ui.close, "shrink-0 self-center")} aria-label="Fermer (reprendre plus tard)">✕</button>
           </div>
+          {/* 30/11 (Sartay : « le bouton changer le joueur de place est trop discret : plus en valeur, et ecris dessus ») */}
+          <button type="button" onClick={() => setFlip((f) => !f)} className="w-full rounded-xl border-2 border-accent bg-accent-soft text-accent-ink py-1.5 text-sm font-extrabold active:scale-[0.99] transition">⇅ Les joueurs changent de côté : inverser le terrain</button>
           {bets && <p className="text-center text-xs">🎯 Mises : {aName.split(" ")[0]} <b>{bets[0] ?? "—"}</b> · {bName.split(" ")[0]} <b>{bets[1] ?? "—"}</b> <span className="text-ink-3">(à annoncer avant le 1er point)</span></p>}
           {(error || rule?.endsAt || hasHead) && (
             <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-xs">
