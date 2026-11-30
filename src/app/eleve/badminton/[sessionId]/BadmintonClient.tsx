@@ -13,6 +13,7 @@ import { btn, cx, ui } from "@/lib/ui";
 import { BET_LEVELS, BET_TEXT, multText, type BmBets } from "@/lib/badminton-constraints";
 import { BetBox, type BetData } from "./BetBox";
 import { VoteBox, type VoteData } from "./VoteBox";
+import { RefereeInvite, type RefInviteData } from "./RefereeInvite";
 import { StrokeScoutBoard, type StrokeResume } from "../../../_components/StrokeScoutBoard";
 
 // Ecran eleve du badminton (telephone) : « à signer » en haut, puis « Encoder un match » (j'ai joue / j'ai arbitre),
@@ -38,7 +39,7 @@ export type TeamCardData = {
 };
 // scout (24/11) : le terrain et les couches de cet eleve quand il arbitre en direct ; scoutable (null = scouting verrouille pour lui, 26/11) : les matchs de la seance
 // qu'il peut observer pour remplir la fiche technique d'un joueur.
-export function BadmintonClient({ sessionId, meId, writable, roster, toSign, mine, refereed, free = false, toAttest = [], witnessed = [], tour = null, liveRules = {}, theme = null, scout = null, scoutable = null, scoutPicks = null, scoutPlayFirst = false, scoutResume = [], vote = null, strokesOn = false, bet = null, betTour = false, betLesson = false, handicapOn = false, strokeResume = [], strokeTaken = [] }: { vote?: VoteData[] | null; strokesOn?: boolean; bet?: BetData | null; betTour?: boolean; betLesson?: boolean; handicapOn?: boolean; strokeResume?: StrokeResume[]; strokeTaken?: string[]; theme?: BmTheme | null; scout?: LiveScout | null; scoutable?: BmView[] | null; scoutPicks?: ScoutPickView[] | null; scoutPlayFirst?: boolean; scoutResume?: { id: string; aName: string; bName: string; sets: BmSet[] }[]; sessionId: string; meId: string; writable: boolean; roster: BmPersonRef[]; toSign: BmView[]; mine: BmView[]; refereed: BmView[]; free?: boolean; toAttest?: BmView[]; witnessed?: BmView[]; tour?: TourCardData | null; liveRules?: Record<string, LiveRule & { target: number }> }) {
+export function BadmintonClient({ sessionId, meId, writable, roster, toSign, mine, refereed, free = false, toAttest = [], witnessed = [], tour = null, liveRules = {}, theme = null, scout = null, scoutable = null, scoutPicks = null, scoutPlayFirst = false, scoutResume = [], vote = null, strokesOn = false, bet = null, betTour = false, betLesson = false, handicapOn = false, strokeResume = [], strokeTaken = [], refInvite = null }: { refInvite?: RefInviteData | null; vote?: VoteData[] | null; strokesOn?: boolean; bet?: BetData | null; betTour?: boolean; betLesson?: boolean; handicapOn?: boolean; strokeResume?: StrokeResume[]; strokeTaken?: string[]; theme?: BmTheme | null; scout?: LiveScout | null; scoutable?: BmView[] | null; scoutPicks?: ScoutPickView[] | null; scoutPlayFirst?: boolean; scoutResume?: { id: string; aName: string; bName: string; sets: BmSet[] }[]; sessionId: string; meId: string; writable: boolean; roster: BmPersonRef[]; toSign: BmView[]; mine: BmView[]; refereed: BmView[]; free?: boolean; toAttest?: BmView[]; witnessed?: BmView[]; tour?: TourCardData | null; liveRules?: Record<string, LiveRule & { target: number }> }) {
   const router = useRouter();
   const pulse = useCallback(() => badmintonPulseAction(sessionId), [sessionId]);
   // Arbitrage en direct en cours sur ce telephone (tableau de score plein ecran).
@@ -52,7 +53,10 @@ export function BadmintonClient({ sessionId, meId, writable, roster, toSign, min
   const [openAs, setOpenAs] = useState<"player" | "referee">("player"); // scouting (26/11) : ouvrir directement « J'ai arbitre · en direct »
   // Reprendre un direct de tournoi : avec l'objectif et la regle de ce match.
   const resume = (v: BmView) => setLive({ id: v.id, aName: v.a.name, bName: v.b.name, sets: v.sets, target: liveRules[v.id]?.target, rule: liveRules[v.id], theme: v.theme, head: v.handicap, bets: v.bets });
-  const playFrom = (id: string) => { setPreset(id); setOpenAs("player"); setOpen(true); setTimeout(() => document.getElementById("encoder")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80); };
+  const [presetA, setPresetA] = useState<string | null>(null); // arbitre : joueur 1 pre-rempli (proposition d'arbitrage, 30/11)
+  const toForm = () => setTimeout(() => document.getElementById("encoder")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+  const refereeFrom = (a: string, b: string) => { setPresetA(a); setPreset(b); setOpenAs("referee"); setOpen(true); toForm(); };
+  const playFrom = (id: string) => { setPresetA(null); setPreset(id); setOpenAs("player"); setOpen(true); setTimeout(() => document.getElementById("encoder")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80); };
   return (
     <main className="max-w-xl mx-auto p-4 space-y-5">
       {live && <LiveBoard key={live.id} matchId={live.id} aName={live.aName} bName={live.bName} initialSets={live.sets} initialTarget={live.target} rule={live.rule} theme={live.theme} headStart={live.head ?? null} bets={live.bets ?? null} scout={live.scouting ? scout : null} scouting={!!live.scouting} focus={live.focus ?? null} onClose={() => setLive(null)} />}
@@ -70,6 +74,7 @@ export function BadmintonClient({ sessionId, meId, writable, roster, toSign, min
         </section>
       )}
       {tour && (tour.team ? <TeamCard t={tour} team={tour.team} canPlay={writable} onPlay={playFrom} /> : <TourCard t={tour} canPlay={writable} onPlay={playFrom} />)}
+      {refInvite && writable && <RefereeInvite sessionId={sessionId} invite={refInvite} hidden={!!live || !!strokes || (open && openAs === "referee" && presetA === refInvite.a.id && preset === refInvite.b.id)} onAccept={() => refereeFrom(refInvite.a.id, refInvite.b.id)} />}
       {/* Mise de certitude (26/11 soir) : sur mon prochain match de tournoi, sinon contre l'adversaire que je choisis. */}
       {bet && writable && (tour && tour.opponent && tour.status === "todo" ? (betTour && <BetBox key={tour.opponent.id} sessionId={sessionId} data={bet} opponent={tour.opponent} />) : (betLesson && <BetBox sessionId={sessionId} data={bet} roster={roster} />))}
       {free && <p className={ui.alertInfo}>Un match libre compte au classement quand il est <b>officiel</b> : 2 autres élèves l&apos;attestent (l&apos;arbitre en est un), ou ton prof le valide.</p>}
@@ -84,8 +89,8 @@ export function BadmintonClient({ sessionId, meId, writable, roster, toSign, min
 
       {writable && (
         <section id="encoder" className="scroll-mt-4">
-          {open ? <NewMatch key={`${preset ?? "nouveau"}|${openAs}`} initialB={preset} initialMode={openAs} sessionId={sessionId} meId={meId} roster={roster} free={free} onDone={() => { setOpen(false); router.refresh(); }} onClose={() => setOpen(false)} onLive={(x) => { setOpen(false); setLive(x); }} /> : (
-            <button type="button" onClick={() => { setOpenAs("player"); setOpen(true); }} className={cx(btn.lgPrimary, "w-full")}>＋ Encoder un match{free ? " libre" : ""}</button>
+          {open ? <NewMatch key={`${presetA ?? ""}|${preset ?? "nouveau"}|${openAs}`} initialA={presetA} initialB={preset} initialMode={openAs} sessionId={sessionId} meId={meId} roster={roster} free={free} onDone={() => { setOpen(false); router.refresh(); }} onClose={() => setOpen(false)} onLive={(x) => { setOpen(false); setLive(x); }} /> : (
+            <button type="button" onClick={() => { setPresetA(null); setOpenAs("player"); setOpen(true); }} className={cx(btn.lgPrimary, "w-full")}>＋ Encoder un match{free ? " libre" : ""}</button>
           )}
         </section>
       )}
@@ -114,11 +119,11 @@ export function BadmintonClient({ sessionId, meId, writable, roster, toSign, min
   );
 }
 
-function NewMatch({ sessionId, meId, roster, free, initialB = null, initialMode = "player", onDone, onClose, onLive }: { sessionId: string; meId: string; roster: BmPersonRef[]; free: boolean; initialB?: string | null; initialMode?: "player" | "referee"; onDone: () => void; onClose: () => void; onLive: (x: { id: string; aName: string; bName: string; sets: BmSet[] | null; target?: number; rule?: LiveRule; theme?: BmTheme | null; head?: BmSet | null; bets?: BmBets | null }) => void }) {
+function NewMatch({ sessionId, meId, roster, free, initialA = null, initialB = null, initialMode = "player", onDone, onClose, onLive }: { sessionId: string; meId: string; roster: BmPersonRef[]; free: boolean; initialA?: string | null; initialB?: string | null; initialMode?: "player" | "referee"; onDone: () => void; onClose: () => void; onLive: (x: { id: string; aName: string; bName: string; sets: BmSet[] | null; target?: number; rule?: LiveRule; theme?: BmTheme | null; head?: BmSet | null; bets?: BmBets | null }) => void }) {
   const [mode, setMode] = useState<"player" | "referee">(initialMode);
   // Arbitre : en direct (+1 / −1 au fil du match, par defaut) ou score final tape a la fin.
   const [how, setHow] = useState<"live" | "final">("live");
-  const [a, setA] = useState<string | null>(null); // arbitre : joueur 1
+  const [a, setA] = useState<string | null>(initialA); // arbitre : joueur 1
   const [b, setB] = useState<string | null>(initialB); // adversaire, ou joueur 2
   const [sets, setSets] = useState<BmSet[]>(emptySets);
   const [error, setError] = useState("");

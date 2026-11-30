@@ -23,7 +23,9 @@ import { dueNow, scoutQueue } from "@/lib/badminton-scout-queue";
 import { ScoutView } from "../../../_components/ScoutView";
 import { swapSets } from "@/lib/badminton";
 import type { TourCardData } from "./BadmintonClient";
-import { matchState, viewOf, type BmPersonRef } from "@/lib/badminton";
+import { matchState, viewOf, type BmMatch, type BmPersonRef } from "@/lib/badminton";
+import { refereeInvites } from "@/lib/badminton-ref-invite";
+import type { RefInviteData } from "./RefereeInvite";
 import { readQuizOpen, readSessionClasses } from "@/lib/session-roles";
 import { toMs } from "@/lib/scheduling";
 import { TopBar } from "../../../_components/TopBar";
@@ -297,6 +299,19 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
   const scoutNames = scoutNext?.length ? await peopleOf([], scoutNext.flatMap((p) => [p.a, p.b])) : new Map();
   const scoutPicks = scoutNext ? scoutNext.map((p) => ({ a: { id: p.a, name: scoutNames.get(p.a)?.name ?? "?" }, b: { id: p.b, name: scoutNames.get(p.b)?.name ?? "?" }, label: p.label })) : null;
   const scoutable = scoutOpen ? views.filter((v) => v.meSide === null && v.status !== "CANCELLED").sort((x, y) => Number(y.status === "LIVE") - Number(x.status === "LIVE") || y.createdAt - x.createdAt).slice(0, 15) : null;
+  // Proposer d'arbitrer (30/11, Sartay : « les eleves au repos : un petit pop up pour leur proposer d'aller arbitrer un match
+  // de leur poule ») : un match « a jouer » de ma poule (equipes : d'une autre rencontre), un arbitre par match. Present = une
+  // trace dans ce cours ; occupe = arbitre ou scoute deja en direct ; les profs ne sont jamais sollicites. Voir badminton-ref-invite.ts.
+  let refInvite: RefInviteData | null = null;
+  if (tourNow && writable && session.isActive && nowMs < endMs && meTour && !meTour.gone) {
+    const isLive = (m: BmMatch) => matchState(m).status === "LIVE";
+    const present = new Set([me.id, ...matches.flatMap((m) => [m.playerAId, m.playerBId, m.createdById]), ...scoutingObs.map((m) => m.createdById)].filter((id) => id === me.id || !people.get(id)?.staff));
+    const busy = new Set([...matches.filter((m) => isLive(m) && m.createdById !== m.playerAId && m.createdById !== m.playerBId).map((m) => m.createdById), ...scoutingObs.filter(isLive).map((m) => m.createdById)]);
+    let courts = new Map<string, string | null>();
+    try { courts = tourCourts(tourNow, tm); } catch { /* sans terrains plutot qu une page en panne */ }
+    const inv = refereeInvites(tourNow, tm, present, busy, courts).get(me.id);
+    if (inv) refInvite = { a: ref(inv.a), b: ref(inv.b), court: courts.get(pairKey(inv.a, inv.b)) ?? null, label: inv.label };
+  }
   // Analyse de MON scouting (Sartay 24/11 : « a la fin de chaque cours, l'eleve pourra, s'il a rempli son auto-eval,
   // demander a recevoir l'analyse de son scouting ») : ce cours, et tous mes cours ; seulement apres l'auto-evaluation.
   const myScout = selfEval ? await loadPlayerScouting(me.id) : null;
@@ -350,6 +365,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
         strokeResume={strokeResume}
         strokeTaken={strokeTaken}
         handicapOn={!!cons.handicap}
+        refInvite={refInvite}
       />
       <section id="auto-eval" className="max-w-xl mx-auto px-4 pb-10">
         <details open={autoeval === "1"} className={`${ui.card} p-3`}>
