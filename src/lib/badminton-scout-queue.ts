@@ -8,6 +8,12 @@
 // - Par equipes : la ronde (et la vague) du prochain coup de sifflet.
 // - Tableau : le premier tour qui a encore des matchs a jouer.
 // - Poules (et handicap) : la ronde en cours de chaque poule, puis ses matchs en retard.
+//
+// 30/11 (Sartay : « pas au match qui suit mais celui d'apres : a cause de la latence, on propose souvent aux eleves de
+// scouter des matchs qui ont deja eu lieu » ; « pas grave si plusieurs joueurs scoutent le meme match, par contre il faut
+// etre sur que le match n'a pas eu lieu ») : on SAUTE le coup de sifflet en cours (ses matchs « a jouer » ont peut-etre deja
+// commence sans tableau en direct) et on propose le suivant : la vague d'apres (equipes), la ronde d'apres (poules, tableau).
+// Plus de rattrapages proposes (ils se jouent a tout moment). Rien a proposer : liste vide, plutot qu'un match deja joue.
 import type { BmMatch } from "@/lib/badminton";
 import { teamsOf } from "@/lib/badminton-teams";
 import { bracketOf, poolsOf, type TourKind, type TourPlayer, type TourSettings } from "@/lib/badminton-tournament";
@@ -23,15 +29,19 @@ export function scoutQueue(t: { kind: TourKind; players: TourPlayer[]; settings:
   if (t.kind === "TEAMS") {
     const st = teamsOf(t.players, matches, t.settings);
     if (!st.next) return out;
-    const r = st.rounds.find((x) => x.n === st.next!.round);
-    for (const x of r?.rencontres ?? []) {
-      for (const p of x.matches) if (p.wave === st.next.wave && p.status === "todo" && ok(p.a, p.b)) push(p.a, p.b, `${x.stage ? `${x.stage} · ` : ""}équipes ${x.x} – ${x.y}`);
+    const after = (r: number, w: number) => r > st.next!.round || (r === st.next!.round && w > st.next!.wave);
+    for (const r of st.rounds) for (const w of [1, 2] as const) {
+      if (!after(r.n, w)) continue;
+      for (const x of r.rencontres) for (const p of x.matches) if (p.wave === w && p.status === "todo" && ok(p.a, p.b)) push(p.a, p.b, `${r.label || `Ronde ${r.n}`}${w === 2 ? " (2e vague)" : ""} · ${x.stage ? `${x.stage} · ` : ""}équipes ${x.x} – ${x.y}`);
+      if (out.length) return out;
     }
     return out;
   }
   if (t.kind === "BRACKET") {
     const br = bracketOf(t.players, matches);
-    for (const r of br.rounds) {
+    const cur = br.rounds.findIndex((r) => r.groups.some((g) => g.pairings.some((p) => p.status === "todo" || p.status === "live")));
+    if (cur < 0) return out;
+    for (const r of br.rounds.slice(cur + 1)) {
       for (const g of r.groups) for (const p of g.pairings) if (p.status === "todo" && ok(p.a, p.b)) push(p.a as string, p.b as string, `Tour ${r.n}`);
       if (out.length) return out;
     }
@@ -39,8 +49,9 @@ export function scoutQueue(t: { kind: TourKind; players: TourPlayer[]; settings:
   }
   const pools = poolsOf(t.players, matches, t.kind === "HANDICAP" ? t.settings : null, t.settings.poolLegs);
   for (const pool of pools) {
-    const r = pool.rounds.find((x) => x.n === pool.current);
-    for (const p of [...(r?.pairings ?? []), ...pool.catchUp]) if (p.status === "todo" && ok(p.a, p.b)) push(p.a, p.b as string, `Poule ${pool.name}`);
+    if (pool.current === null) continue;
+    const r = pool.rounds.find((x) => x.n === pool.current! + 1);
+    for (const p of r?.pairings ?? []) if (p.status === "todo" && ok(p.a, p.b)) push(p.a, p.b as string, `Poule ${pool.name} · ronde ${r!.n}`);
   }
   return out;
 }

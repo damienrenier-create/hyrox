@@ -10,7 +10,7 @@ import { type PairRule, HANDICAP_ELO_PER_POINT, TOUR_KINDS, calibrateHandicap, c
 import { checkTeams, coachOf, makeTeams, pendingTeamPairing, readyState, runningTimer, subCandidates, teamPlayers, teamsOf } from "@/lib/badminton-teams";
 import { readTheme, sessionTheme, type BmTheme } from "@/lib/badminton-themes";
 import { readStrokeTap, strokeScoutOf } from "@/lib/badminton-strokes";
-import { scoutTargetOf, MAX_LAYER, readCourt, readRally, readScoutConfig, readStrokeSheet, scoutUnlocked, undoneRallies } from "@/lib/badminton-scout";
+import { MAX_LAYER, readCourt, readRally, readScoutConfig, readStrokeSheet, scoutUnlocked, undoneRallies } from "@/lib/badminton-scout";
 import { ELO_START } from "@/lib/badminton-elo";
 import { latestVotes, opponentsToday, readCoachVotes, voteChangeable, voteGroup, voteOpen, type VoteKind } from "@/lib/badminton-vote";
 import { betPair, betsAtCreation, headStartOf, readBet, readPendingBets, readSessionConstraints, type BmBets } from "@/lib/badminton-constraints";
@@ -926,11 +926,7 @@ export async function startScoutingAction(sessionId: string, input: { playerAId:
   if (!c.staff && target === null) return { error: "Choisis le joueur que tu scoutes (un seul)." };
   const roster = await rosterIds(c);
   if (!roster.has(a) || !roster.has(b)) return { error: notFound(c) };
-  if (target) {
-    const pair = [a, b].sort().join("|");
-    const busy = (await loadScoutingMatches(c.session.id)).find((m) => matchState(m).status === "LIVE" && m.createdById !== c.userId && [m.playerAId, m.playerBId].sort().join("|") === pair && (scoutTargetOf(m) === target || scoutTargetOf(m) === null));
-    if (busy) return { error: "Un autre scout suit déjà ce joueur : prends l'autre joueur, ou un autre match." };
-  }
+  // 30/11 (Sartay : « pas grave si plusieurs joueurs scoutent le meme match ») : plus de limite d'un scout par joueur.
   const role: BmRole = c.staff ? "STAFF" : "REFEREE";
   const match = await db.transaction(async (tx) => {
     const m = await tx.orm.public.BadmintonMatch.create({ sessionId: c.session!.id, playerAId: a, playerBId: b, createdById: c.userId, tournamentId: null });

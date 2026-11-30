@@ -274,8 +274,12 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
   // ses deux joueurs le sont (ancienne observation sans joueur : les deux).
   const liveObs = scoutingObs.filter((m) => matchState(m).status === "LIVE" && m.createdById !== me.id);
   const strokeTaken = liveObs.flatMap((m) => { const pr = [m.playerAId, m.playerBId].sort().join("|"); const tg = scoutTargetOf(m); return tg ? [`${pr}|${tg}`] : [`${pr}|${m.playerAId}`, `${pr}|${m.playerBId}`]; });
-  const watched = new Set(liveObs.map((m) => [m.playerAId, m.playerBId].sort().join("|")).filter((pr) => pr.split("|").every((id) => strokeTaken.includes(`${pr}|${id}`))));
-  const scoutNext = scoutOpen && tourNow ? scoutQueue(tourNow, tm, me.id, watched).slice(0, 4) : null;
+  // 30/11 (Sartay : « proposer le scouting aux joueurs qui ont fini leurs matchs : certains eleves scoutent au lieu de jouer » ;
+  // « pas grave si plusieurs joueurs scoutent le meme match ») : pendant le tournoi, un joueur qui a encore un match a jouer
+  // ne recoit pas de match a scouter (sauf deverrouille par le prof pour lui seul) ; plus d'exclusion des matchs deja suivis.
+  const meTour = tourNow?.players.find((p) => p.studentId === me.id) ?? null;
+  const playFirst = scoutOpen && !scoutCfg.unlocked.includes(me.id) && !!meTour && !meTour.gone && !!tourCard && tourCard.status !== "done" && tourCard.status !== "played" && tourCard.status !== "gone";
+  const scoutNext = scoutOpen && tourNow && !playFirst ? scoutQueue(tourNow, tm, me.id).slice(0, 4) : null;
   // Mes observations en cours (a reprendre).
   const myAll = scoutOpen ? scoutingObs.filter((m) => m.createdById === me.id && matchState(m).status === "LIVE") : [];
   const myObs = myAll.filter((m) => !strokeScoutOf(m));
@@ -335,6 +339,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
         scout={scoutMine}
         scoutable={scoutable}
         scoutPicks={scoutPicks}
+        scoutPlayFirst={playFirst}
         scoutResume={scoutResume}
         bet={bet}
         vote={vote}

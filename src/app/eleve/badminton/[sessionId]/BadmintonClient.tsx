@@ -38,7 +38,7 @@ export type TeamCardData = {
 };
 // scout (24/11) : le terrain et les couches de cet eleve quand il arbitre en direct ; scoutable (null = scouting verrouille pour lui, 26/11) : les matchs de la seance
 // qu'il peut observer pour remplir la fiche technique d'un joueur.
-export function BadmintonClient({ sessionId, meId, writable, roster, toSign, mine, refereed, free = false, toAttest = [], witnessed = [], tour = null, liveRules = {}, theme = null, scout = null, scoutable = null, scoutPicks = null, scoutResume = [], vote = null, strokesOn = false, bet = null, betTour = false, betLesson = false, handicapOn = false, strokeResume = [], strokeTaken = [] }: { vote?: VoteData[] | null; strokesOn?: boolean; bet?: BetData | null; betTour?: boolean; betLesson?: boolean; handicapOn?: boolean; strokeResume?: StrokeResume[]; strokeTaken?: string[]; theme?: BmTheme | null; scout?: LiveScout | null; scoutable?: BmView[] | null; scoutPicks?: ScoutPickView[] | null; scoutResume?: { id: string; aName: string; bName: string; sets: BmSet[] }[]; sessionId: string; meId: string; writable: boolean; roster: BmPersonRef[]; toSign: BmView[]; mine: BmView[]; refereed: BmView[]; free?: boolean; toAttest?: BmView[]; witnessed?: BmView[]; tour?: TourCardData | null; liveRules?: Record<string, LiveRule & { target: number }> }) {
+export function BadmintonClient({ sessionId, meId, writable, roster, toSign, mine, refereed, free = false, toAttest = [], witnessed = [], tour = null, liveRules = {}, theme = null, scout = null, scoutable = null, scoutPicks = null, scoutPlayFirst = false, scoutResume = [], vote = null, strokesOn = false, bet = null, betTour = false, betLesson = false, handicapOn = false, strokeResume = [], strokeTaken = [] }: { vote?: VoteData[] | null; strokesOn?: boolean; bet?: BetData | null; betTour?: boolean; betLesson?: boolean; handicapOn?: boolean; strokeResume?: StrokeResume[]; strokeTaken?: string[]; theme?: BmTheme | null; scout?: LiveScout | null; scoutable?: BmView[] | null; scoutPicks?: ScoutPickView[] | null; scoutPlayFirst?: boolean; scoutResume?: { id: string; aName: string; bName: string; sets: BmSet[] }[]; sessionId: string; meId: string; writable: boolean; roster: BmPersonRef[]; toSign: BmView[]; mine: BmView[]; refereed: BmView[]; free?: boolean; toAttest?: BmView[]; witnessed?: BmView[]; tour?: TourCardData | null; liveRules?: Record<string, LiveRule & { target: number }> }) {
   const router = useRouter();
   const pulse = useCallback(() => badmintonPulseAction(sessionId), [sessionId]);
   // Arbitrage en direct en cours sur ce telephone (tableau de score plein ecran).
@@ -89,7 +89,7 @@ export function BadmintonClient({ sessionId, meId, writable, roster, toSign, min
         </section>
       )}
 
-      {writable && !free && scoutable && <ScoutSection strokesOn={strokesOn} matches={scoutable} picks={scoutPicks} resume={scoutResume} strokeResume={strokeResume} strokeTaken={strokeTaken} onStrokes={setStrokes} roster={roster} sessionId={sessionId} onLive={(x) => { setLive({ ...x, scouting: true }); window.scrollTo({ top: 0 }); }} court={!!scout} onDone={() => router.refresh()} />}
+      {writable && !free && scoutable && <ScoutSection playFirst={scoutPlayFirst} strokesOn={strokesOn} matches={scoutable} picks={scoutPicks} resume={scoutResume} strokeResume={strokeResume} strokeTaken={strokeTaken} onStrokes={setStrokes} roster={roster} sessionId={sessionId} onLive={(x) => { setLive({ ...x, scouting: true }); window.scrollTo({ top: 0 }); }} court={!!scout} onDone={() => router.refresh()} />}
 
       <section className="space-y-2">
         <h2 className={ui.eyebrow}>Mes matchs · {mine.length}</h2>
@@ -421,7 +421,7 @@ function TeamCard({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCar
 // (6 coups, 4 criteres chacun) s'ouvre ici. Un eleve ne remplit jamais sa propre fiche.
 // Pendant un tournoi, les prochains matchs a scouter (pas encore commences), donnes par le serveur (badminton-scout-queue.ts).
 export type ScoutPickView = { a: { id: string; name: string }; b: { id: string; name: string }; label: string };
-function ScoutSection({ strokesOn = false, matches, picks, resume, strokeResume = [], strokeTaken = [], onStrokes, roster, sessionId, onLive, court, onDone }: { strokesOn?: boolean; strokeResume?: StrokeResume[]; strokeTaken?: string[]; onStrokes: (x: StrokeResume) => void; matches: BmView[]; picks: ScoutPickView[] | null; resume: { id: string; aName: string; bName: string; sets: BmSet[]; focus?: 0 | 1 | null }[]; roster: BmPersonRef[]; sessionId: string; onLive: (x: { id: string; aName: string; bName: string; sets: BmSet[] | null; focus?: 0 | 1 | null }) => void; court: boolean; onDone: () => void }) {
+function ScoutSection({ playFirst = false, strokesOn = false, matches, picks, resume, strokeResume = [], strokeTaken = [], onStrokes, roster, sessionId, onLive, court, onDone }: { playFirst?: boolean; strokesOn?: boolean; strokeResume?: StrokeResume[]; strokeTaken?: string[]; onStrokes: (x: StrokeResume) => void; matches: BmView[]; picks: ScoutPickView[] | null; resume: { id: string; aName: string; bName: string; sets: BmSet[]; focus?: 0 | 1 | null }[]; roster: BmPersonRef[]; sessionId: string; onLive: (x: { id: string; aName: string; bName: string; sets: BmSet[] | null; focus?: 0 | 1 | null }) => void; court: boolean; onDone: () => void }) {
   const [pa, setPa] = useState<string | null>(null);
   const [pb, setPb] = useState<string | null>(null);
   const who = (id: string | null) => roster.find((p) => p.id === id)?.name ?? "";
@@ -438,11 +438,9 @@ function ScoutSection({ strokesOn = false, matches, picks, resume, strokeResume 
       if ("matchId" in res && res.matchId) onLive({ id: res.matchId, aName: p.a.name, bName: p.b.name, sets: res.sets ?? [[0, 0]], focus: player.id === p.a.id ? 0 : 1 });
     });
   };
-  const free = (p: ScoutPickView) => [p.a, p.b].filter((x) => !strokeTaken.includes(`${[p.a.id, p.b.id].sort().join("|")}|${x.id}`));
   const impactButtons = (p: ScoutPickView, big = true) => (
     <div className="flex flex-wrap gap-1.5">
-      {free(p).map((x) => <button key={x.id} type="button" disabled={starting} onClick={() => go(p, x)} className={cx(big ? btn.lgPrimary : btn.primary, "flex-1")}>📍 Scouter {x.name.split(" ")[0]}</button>)}
-      {!free(p).length && <p className={ui.muted}>Les deux joueurs sont déjà suivis par d&apos;autres scouts.</p>}
+      {[p.a, p.b].map((x) => <button key={x.id} type="button" disabled={starting} onClick={() => go(p, x)} className={cx(big ? btn.lgPrimary : btn.primary, "flex-1")}>📍 Scouter {x.name.split(" ")[0]}</button>)}
     </div>
   );
   // Scouting des COUPS (etape 2, 26/11 soir) : un scout par joueur ; un joueur deja suivi par un autre scout n'est pas propose.
@@ -471,22 +469,23 @@ function ScoutSection({ strokesOn = false, matches, picks, resume, strokeResume 
       <div className="mt-2 space-y-2">
         {sent && <p className={ui.alertOk}>✅ {sent}</p>}
         {/* Sartay 26/11 : « le scouting le plus important, c'est d'abord ou tombent les volants » : le terrain est sur le tableau de l'arbitre en direct. */}
-        {court && picks && (
+        {court && playFirst && <p className={cx(ui.muted, "rounded-xl bg-accent-soft/40 p-2")}>🏸 Joue d&apos;abord tous tes matchs du tournoi : le scouting s&apos;ouvre pour toi ensuite.</p>}
+        {court && !playFirst && picks && (
           <div className="rounded-xl bg-accent-soft/40 p-2 space-y-1.5">
-            {picks.length === 0 ? <p className={ui.muted}>📍 Aucun match du tournoi n&apos;attend de commencer pour l&apos;instant : reviens dans un moment.</p> : (
+            {picks.length === 0 ? <p className={ui.muted}>📍 Pas encore de match sûr à scouter (on ne propose que ceux qui commencent après les matchs en cours) : reviens dans un moment.</p> : (
               <>
-                <p className="font-bold">📍 Prochain match : {picks[0].a.name.split(" ")[0]} – {picks[0].b.name.split(" ")[0]} <span className="font-normal text-ink-2">· choisis UN joueur</span></p>
+                <p className="font-bold">📍 Match à scouter : {picks[0].a.name.split(" ")[0]} – {picks[0].b.name.split(" ")[0]} <span className="font-normal text-ink-2">· choisis UN joueur</span></p>
                 {impactButtons(picks[0])}
-                <p className={ui.hint}>{picks[0].label} · pas encore commencé. Tu suis ce joueur : où tombe chaque volant, et comment il gagne ou perd le point. Ce n&apos;est pas un arbitrage : le score est indicatif, il ne compte ni à l&apos;ELO ni au tournoi.</p>
+                <p className={ui.hint}>{picks[0].label} · il commence après les matchs en cours : place-toi près du terrain avant le début. Tu suis ce joueur : où tombe chaque volant, et comment il gagne ou perd le point. Ce n&apos;est pas un arbitrage : le score est indicatif, il ne compte ni à l&apos;ELO ni au tournoi.</p>
                 {strokeButtons(picks[0])}
                 {strokesOn && <p className={ui.hint}>🏸 Ou suis UN joueur et note chacun de ses coups (un scout par joueur).</p>}
-                {picks.length > 1 && <p className={ui.hint}>Ou : {picks.slice(1).map((p) => <span key={`${p.a.id}|${p.b.id}`} className="mr-2 whitespace-nowrap">{free(p).map((x) => <button key={x.id} type="button" disabled={starting} onClick={() => go(p, x)} className="underline mr-1">📍 {x.name.split(" ")[0]}</button>)}<span className="text-ink-3">(contre {(free(p).length === 1 ? (free(p)[0].id === p.a.id ? p.b : p.a) : p.b).name.split(" ")[0]})</span></span>)}</p>}
+                {picks.length > 1 && <p className={ui.hint}>Ou : {picks.slice(1).map((p) => <span key={`${p.a.id}|${p.b.id}`} className="mr-2 whitespace-nowrap">{[p.a, p.b].map((x) => <button key={x.id} type="button" disabled={starting} onClick={() => go(p, x)} className="underline mr-1">📍 {x.name.split(" ")[0]}</button>)}</span>)}</p>}
               </>
             )}
             {scoutErr && <p className={ui.alertErr}>{scoutErr}</p>}
           </div>
         )}
-        {court && !picks && (
+        {court && !playFirst && !picks && (
           <div className="rounded-xl bg-accent-soft/40 p-2 space-y-2">
             <p className="font-bold">📍 Noter où tombent les volants</p>
             <PersonPicker people={roster} value={pa} onChange={setPa} exclude={pb ? [pb] : []} label="Joueur 1" placeholder="Tape un nom" />
