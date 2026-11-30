@@ -11,7 +11,7 @@ import { checkTeams, coachOf, makeTeams, pendingTeamPairing, readyState, running
 import { readTheme, sessionTheme, type BmTheme } from "@/lib/badminton-themes";
 import { readStrokeTap, strokeScoutOf } from "@/lib/badminton-strokes";
 import { MAX_LAYER, readCourt, readRally, readScoutConfig, readStrokeSheet, scoutUnlocked, undoneRallies } from "@/lib/badminton-scout";
-import { ELO_START } from "@/lib/badminton-elo";
+import { ELO_START, eloUnsure, formElo } from "@/lib/badminton-elo";
 import { VOTE_NONE, latestVotes, opponentsToday, readCoachVotes, voteChangeable, voteGroup, voteOpen, type VoteKind } from "@/lib/badminton-vote";
 import { betPair, betsAtCreation, headStartOf, readBet, readPendingBets, readSessionConstraints, type BmBets } from "@/lib/badminton-constraints";
 import { isTestClass } from "@/lib/session-roles";
@@ -336,7 +336,7 @@ export async function attestMatchAction(matchId: string, saw: boolean): Promise<
 // poules calculees par l'ELO. Poules et championnat seulement (pas le grand tableau).
 // Tournoi par equipes (24/11) : `teams` = les joueurs de chaque equipe (dans l'ordre A, B…) tels que le prof les a vus ou
 // modifies, `coaches` = le coach de chaque equipe (null : sa tete de serie), `team` = format, jeu au score ou au temps, etc.
-export async function createTournamentAction(sessionId: string, input: { kind: string; playerIds: string[]; poolSize: number; poolCount?: number; sets: number; points: number; eloPerPoint?: number; deuce?: boolean; cap?: number; pools?: string[][]; teams?: string[][]; coaches?: (string | null)[]; team?: { count?: number; format?: string; groups?: number; mode?: string; minutes?: number; draw?: string } }): Promise<BmResult> {
+export async function createTournamentAction(sessionId: string, input: { kind: string; playerIds: string[]; poolSize: number; poolCount?: number; sets: number; points: number; eloPerPoint?: number; deuce?: boolean; cap?: number; pools?: string[][]; teams?: string[][]; coaches?: (string | null)[]; compose?: string; team?: { count?: number; format?: string; groups?: number; mode?: string; minutes?: number; draw?: string } }): Promise<BmResult> {
   const c = await context(sessionId);
   if ("error" in c) return c;
   if (!c.staff) return { error: "Réservé aux profs." };
@@ -348,7 +348,7 @@ export async function createTournamentAction(sessionId: string, input: { kind: s
   const ids = [...new Set((input.playerIds ?? []).map(String))].filter((id) => roster.has(id));
   if (ids.length < 2) return { error: "Choisis au moins 2 participants." };
   const board = await loadEloBoard();
-  if (kind === "TEAMS") return createTeamTournament(c, sessionId, ids, input, (id) => board.entries.get(id)?.rating ?? ELO_START, (id) => board.entries.get(id)?.games ?? 0);
+  if (kind === "TEAMS") return createTeamTournament(c, sessionId, ids, input, (id) => board.entries.get(id)?.rating ?? ELO_START, (id) => board.entries.get(id)?.games ?? 0, (id) => formElo(board.entries.get(id), ELO_START));
   // Championnat a handicap, bareme « automatique » (eloPerPoint absent ou 0) : calcule MAINTENANT sur les matchs joues.
   const auto = kind === "HANDICAP" && !(Number(input.eloPerPoint) > 0);
   const points = readTourSettings({ points: input.points }, kind).points;
@@ -373,12 +373,14 @@ export async function createTournamentAction(sessionId: string, input: { kind: s
   return { ok: true, matchId: t.id };
 }
 
-async function createTeamTournament(c: Ctx, sessionId: string, ids: string[], input: Parameters<typeof createTournamentAction>[1], eloOf: (id: string) => number, gamesOf: (id: string) => number): Promise<BmResult> {
+async function createTeamTournament(c: Ctx, sessionId: string, ids: string[], input: Parameters<typeof createTournamentAction>[1], eloOf: (id: string) => number, gamesOf: (id: string) => number, formOf: (id: string) => number): Promise<BmResult> {
   const raw = input.team ?? {};
   const count = Math.round(Number(raw.count) || 4);
   if (count < 2) return { error: "Il faut au moins 2 équipes." };
   if (ids.length < count) return { error: `Pas assez de participants pour ${count} équipes.` };
-  const groups = Array.isArray(input.teams) ? input.teams.map((t) => (Array.isArray(t) ? t.map(String) : [])).filter((t) => t.length) : makeTeams(ids.map((id) => ({ id, elo: eloOf(id) })), count);
+  const groups = Array.isArray(input.teams) ? input.teams.map((t) => (Array.isArray(t) ? t.map(String) : [])).filter((t) => t.length) : makeTeams(ids.map((id) => ({ id, elo: eloOf(id), form: formOf(id), unsure: eloUnsure(gamesOf(id)) })), count, input.compose === "AVERAGE" ? "AVERAGE" : "DUELS");
+  // Comment les equipes ont ete faites (30/11) : DUELS (chaque duel serre, par defaut), AVERAGE (moyennes egales), MANUAL.
+  const compose = input.compose === "AVERAGE" || input.compose === "MANUAL" ? input.compose : "DUELS";
   const bad = checkTeams(groups, ids);
   if (bad) return { error: bad };
   const players = teamPlayers(groups, eloOf);
@@ -395,7 +397,7 @@ async function createTeamTournament(c: Ctx, sessionId: string, ids: string[], in
   const day = new Date().toLocaleDateString("fr-BE", { day: "2-digit", month: "2-digit", timeZone: "Europe/Brussels" });
   const t = await db.transaction(async (tx) => {
     const launchGames = Object.fromEntries(ids.map((id) => [id, gamesOf(id)]));
-    const t = await tx.orm.public.BadmintonTournament.create({ sessionId, kind: "TEAMS", label: `Tournoi par équipes du ${day}`, settings: JSON.parse(JSON.stringify({ ...settings, fairCourts: true, seedCourts: true, launchGames })), createdById: c.userId });
+    const t = await tx.orm.public.BadmintonTournament.create({ sessionId, kind: "TEAMS", label: `Tournoi par équipes du ${day}`, settings: JSON.parse(JSON.stringify({ ...settings, fairCourts: true, seedCourts: true, teamCompose: compose, launchGames })), createdById: c.userId });
     for (const p of players) await tx.orm.public.BadmintonTournamentPlayer.create({ tournamentId: t.id, studentId: p.studentId, pool: p.pool, seed: p.seed, elo: p.elo });
     return t;
   });

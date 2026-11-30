@@ -4,7 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { COURT_COUNTS } from "@/lib/badminton-courts";
 import { HANDICAP_ELO_PER_POINT, POOL_NAMES, autoHandicap, TEAM_COUNTS, TEAM_GROUPS, TEAM_MINUTES, TOUR_CAPS, TOUR_ELO_PER_POINT, TOUR_KINDS, TOUR_POINTS, TOUR_POOL_COUNTS, TOUR_POOL_SIZES, bracketSize, calibrationText, groupsOfPlayers, handicapOf, makePlayers, pairKey, readTourSettings, reconcileGroups, seedOrder, type Bracket, type BracketPairing, type HandicapCalibration, type TeamDraw, type TeamFormat, type TeamMode, type TourKind, type TourPairing, type TourPlayer, type TourPool, type TourSettings } from "@/lib/badminton-tournament";
-import { makeTeams, readyState, reconcileTeams, subCandidates, type Rencontre, type TeamPairing, type TeamsState } from "@/lib/badminton-teams";
+import { makeTeams, readyState, reconcileTeams, subCandidates, type Rencontre, type TeamCompose, type TeamPairing, type TeamsState } from "@/lib/badminton-teams";
 import { addLatePlayerAction, closeTournamentAction, createTournamentAction, moveTournamentAction, setPlayerGoneAction, setPlayersGoneAction, setTeamSubAction, setTournamentRuleAction, teamTimerAction } from "@/app/eleve/badminton-actions";
 import { btn, cx, ui } from "@/lib/ui";
 import { StudentName } from "../../_components/StudentName";
@@ -16,7 +16,7 @@ import { fold } from "@/lib/staff-names";
 // le tournoi avant de lancer ; puis le suivre et le clore. Regles : src/lib/badminton-tournament.ts.
 
 // staff : un prof de la seance (16/11), propose en tete de liste mais pas coche d'office.
-export type TourEntrantRow = { id: string; name: string; className: string | null; elo: number; present: boolean; staff?: boolean };
+export type TourEntrantRow = { id: string; name: string; className: string | null; elo: number; form?: number; unsure?: boolean; present: boolean; staff?: boolean };
 // teams : tournoi par equipes (24/11) ; now : heure du serveur a l'affichage (chrono).
 export type TourView = { id: string; kind: TourKind; label: string; format: string; pools: TourPool[] | null; bracket: Bracket | null; teams: TeamsState | null; now: number; names: Record<string, { name: string; className: string | null }>; gone: string[]; settings: TourSettings; players: TourPlayer[]; lesson?: { handicap: boolean; bet: boolean; theme: boolean }; courts?: Record<string, string | null> };
 export type TourElsewhere = { id: string; label: string; players: number; when: string };
@@ -71,6 +71,8 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
   // au score ou au temps (duree des matchs), regle de l'egalite ; equipes modifiees a la main (null = automatiques) et
   // coachs choisis a la main (sinon la tete de serie de chaque equipe).
   const [teamCount, setTeamCount] = useState(4);
+  // Composition (30/11) : « chaque duel serre » (tranches en serpent + ELO de forme + inconnus repartis) par defaut.
+  const [teamCompose, setTeamCompose] = useState<TeamCompose>("DUELS");
   const [teamFormat, setTeamFormat] = useState<TeamFormat>("LEAGUE");
   const [teamGroups, setTeamGroups] = useState(1);
   const [teamMode, setTeamMode] = useState<TeamMode>("POINTS");
@@ -98,12 +100,12 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
   const settings = readTourSettings({ sets, points, poolSize, poolCount, eloPerPoint: eloPerPoint || cal?.eloPerPoint || HANDICAP_ELO_PER_POINT, deuce, cap, team: { mode: teamMode } }, kind);
   const hc = (gap: number) => handicapOf(1000 + gap, 1000, settings)[1];
   const byId = useMemo(() => new Map(entrants.map((e) => [e.id, e])), [entrants]);
-  const chosen = useMemo(() => entrants.filter((e) => selected.has(e.id)).map((e) => ({ id: e.id, elo: e.elo })), [entrants, selected]);
+  const chosen = useMemo(() => entrants.filter((e) => selected.has(e.id)).map((e) => ({ id: e.id, elo: e.elo, form: e.form, unsure: e.unsure })), [entrants, selected]);
   const preview = makePlayers(kind, chosen, settings);
   const groups = kind === "BRACKET" || isTeams ? [] : layout ? reconcileGroups(layout, chosen) : groupsOfPlayers(preview);
   const tooSmall = kind !== "BRACKET" && !isTeams && groups.some((p) => p.length === 1);
   // Equipes : automatiques (les meilleurs ELO = les coachs, totaux equilibres), ou arrangees a la main.
-  const autoTeams = useMemo(() => (isTeams ? makeTeams(chosen, teamCount) : []), [isTeams, chosen, teamCount]);
+  const autoTeams = useMemo(() => (isTeams ? makeTeams(chosen, teamCount, teamCompose) : []), [isTeams, chosen, teamCount, teamCompose]);
   const teamGroupsList = isTeams ? (teamLayout ? reconcileTeams(teamLayout, chosen) : autoTeams) : [];
   const nTeams = teamGroupsList.filter((g) => g.length).length;
   const eloOfId = (id: string) => byId.get(id)?.elo ?? 1000;
@@ -127,7 +129,7 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
     start(async () => {
       const pools = kind !== "BRACKET" && !isTeams && layout ? groups.filter((p) => p.length) : undefined;
       const teams = isTeams ? teamGroupsList.filter((g) => g.length) : undefined;
-      const res = await createTournamentAction(sessionId, { kind, playerIds: [...selected], poolSize, poolCount, sets: settings.sets, points, eloPerPoint, deuce, cap: settings.cap, pools, ...(teams ? { teams, coaches: teams.map(coachOfGroup), team: { count: teams.length, format: teamFormat, groups: teamGroups, mode: teamMode, minutes, draw } } : {}) });
+      const res = await createTournamentAction(sessionId, { kind, playerIds: [...selected], poolSize, poolCount, sets: settings.sets, points, eloPerPoint, deuce, cap: settings.cap, pools, ...(teams ? { teams, coaches: teams.map(coachOfGroup), compose: teamLayout ? "MANUAL" : teamCompose, team: { count: teams.length, format: teamFormat, groups: teamGroups, mode: teamMode, minutes, draw } } : {}) });
       if ("error" in res) { setError(res.error); return; }
       router.refresh();
     });
@@ -143,7 +145,7 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
         {kind === "POOLS" && "Poules par niveau (A = les meilleurs ELO) : chacun contre chacun dans sa poule, ronde par ronde."}
         {kind === "BRACKET" && "Tableau à têtes de série (selon l'ELO) : à chaque tour, les gagnants jouent les places du haut, les perdants celles du bas. Chacun joue tous les tours : classement final de 1 à N."}
         {kind === "HANDICAP" && "Chacun contre chacun ; le moins bien classé commence chaque set avec des points d'avance pour rendre les matchs serrés. À l'ELO, ces matchs comptent comme entre deux joueurs de même niveau. L'avance se recalcule après chaque match joué, avec l'ELO du moment."}
-        {isTeams && "Les meilleurs ELO sont les coachs (un par équipe) ; les équipes ont le même nombre de joueurs (à un près) et des totaux d'ELO les plus proches possible. À chaque rencontre, les têtes de série s'affrontent (1er contre 1er, 2e contre 2e…) ; un joueur en trop affronte le plus proche de son ELO. Chaque victoire rapporte à l'équipe les points ELO gagnés ; une défaite ne rapporte rien."}
+        {isTeams && (teamCompose === "DUELS" ? "Les meilleurs sont les coachs (un par équipe), puis les équipes sont faites par tranches, en serpent : chaque duel oppose deux joueurs de même niveau (l'équipe du coach le plus fort reçoit le n°2 le plus faible). Les joueurs sont rangés par ELO de forme (l'ELO + la moitié de ses 5 derniers matchs) et ceux qui ont moins de 10 matchs au classement sont répartis entre les équipes." : "Les meilleurs ELO sont les coachs (un par équipe) ; les équipes ont le même nombre de joueurs (à un près) et des totaux d'ELO les plus proches possible.")}{isTeams && " À chaque rencontre, les têtes de série s'affrontent (1er contre 1er, 2e contre 2e…) ; un joueur en trop affronte le plus proche de son ELO. Chaque victoire rapporte à l'équipe les points ELO gagnés ; une défaite ne rapporte rien."}
       </p>
       {/* Reglages : ils passent a la ligne au lieu de se chevaucher (12/11 : « l onglet pour regler le nombre de sets se chevauche »). */}
       <div className="flex flex-wrap gap-x-6 gap-y-3">
@@ -151,6 +153,15 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
           <div>
             <span className={ui.label}>Nombre d&apos;équipes (= de coachs)</span>
             <div className={ui.segmented}>{TEAM_COUNTS.map((n) => <button key={n} type="button" onClick={() => { setTeamCount(n); setTeamLayout(null); setCoachPicks([]); }} className={seg(teamCount === n)}>{n}</button>)}</div>
+          </div>
+        )}
+        {isTeams && (
+          <div>
+            <span className={ui.label}>Composition des équipes</span>
+            <div className={ui.segmented}>
+              <button type="button" onClick={() => { setTeamCompose("DUELS"); setTeamLayout(null); setCoachPicks([]); }} className={seg(teamCompose === "DUELS")}>⚔️ Chaque duel serré</button>
+              <button type="button" onClick={() => { setTeamCompose("AVERAGE"); setTeamLayout(null); setCoachPicks([]); }} className={seg(teamCompose === "AVERAGE")}>⚖️ Moyennes égales (avant)</button>
+            </div>
           </div>
         )}
         {isTeams && (
@@ -340,6 +351,14 @@ function PoolEditor({ groups, manual, onChange, onReset, nm, eloOf, handicap, te
   const unit = team ? "équipe" : "poule";
   const totals = groups.filter((g) => g.length).map((g) => g.reduce((s, id) => s + eloOf(id), 0));
   const avgs = groups.filter((g) => g.length).map((g) => g.reduce((s, id) => s + eloOf(id), 0) / g.length);
+  // Duels (30/11) : 1er contre 1er, 2e contre 2e… entre toutes les paires d'equipes : l'ecart moyen d'ELO, et la part des
+  // duels a 100 points d'ecart ou plus (presque joues d'avance), pour comparer « chaque duel serre » et « moyennes egales ».
+  const duelGaps = (() => {
+    const gs = groups.filter((g) => g.length).map((g) => [...g].map(eloOf).sort((a, b) => b - a));
+    const out: number[] = [];
+    for (let i = 0; i < gs.length; i++) for (let j = i + 1; j < gs.length; j++) for (let s = 0; s < Math.min(gs[i].length, gs[j].length); s++) out.push(Math.abs(gs[i][s] - gs[j][s]));
+    return out;
+  })();
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -352,7 +371,7 @@ function PoolEditor({ groups, manual, onChange, onReset, nm, eloOf, handicap, te
           {manual && <button type="button" onClick={() => { setPicked(null); onReset(); }} className={btn.smGhost}>↺ {team ? "Équipes automatiques" : "Poules automatiques (ELO)"}</button>}
         </div>
       </div>
-      {team && totals.length > 1 && <p className={ui.hint}>Totaux d&apos;ELO de {Math.min(...totals)} à {Math.max(...totals)} (écart {Math.max(...totals) - Math.min(...totals)}) · moyennes de {Math.round(Math.min(...avgs))} à {Math.round(Math.max(...avgs))}{new Set(sizes).size > 1 ? " · les équipes n'ont pas toutes le même nombre de joueurs : comparez les moyennes" : ""}.</p>}
+      {team && totals.length > 1 && <p className={ui.hint}>Totaux d&apos;ELO de {Math.min(...totals)} à {Math.max(...totals)} (écart {Math.max(...totals) - Math.min(...totals)}) · moyennes de {Math.round(Math.min(...avgs))} à {Math.round(Math.max(...avgs))}{new Set(sizes).size > 1 ? " · les équipes n'ont pas toutes le même nombre de joueurs : comparez les moyennes" : ""}{duelGaps.length ? <> · duels (1er contre 1er…) : écart moyen <b>{Math.round(duelGaps.reduce((s, x) => s + x, 0) / duelGaps.length)}</b> pts, <b>{Math.round((100 * duelGaps.filter((x) => x >= 100).length) / duelGaps.length)} %</b> à 100 pts ou plus</> : null}.</p>}
       <p className={ui.hint}>Pour modifier : glissez un nom vers une autre {unit} pour le <b>déplacer</b>, ou sur un autre nom pour les <b>échanger</b>. Au doigt : touchez un nom, puis un autre nom (échange) ou « ↓ Ici » sur une {unit} (déplacement).{team ? " Pour changer de coach : touchez un nom, puis « 👑 Coach »." : ""}</p>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {groups.map((g, i) => {

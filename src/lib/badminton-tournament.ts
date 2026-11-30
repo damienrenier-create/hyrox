@@ -218,7 +218,8 @@ export const ruleText = (r: TourRule) => (r.deuce ? `${r.points} points, 2 point
 // « 1 set de 15 points », « 2 sets de 11 points, 2 points d'écart (max 15) », « 2 sets gagnants (au meilleur des 3) de 21 points ».
 export const formatText = (s: TourSettings, points = s.points) => `${s.sets === 1 ? "1 set" : s.sets === 2 ? "2 sets" : "2 sets gagnants (au meilleur des 3)"} de ${points} points${s.deuce ? `, 2 points d'écart${s.cap > points ? ` (max ${s.cap})` : ""}` : ""}`;
 
-export type TourEntrant = { id: string; elo: number };
+// form / unsure (30/11) : ELO de forme et ELO incertain, pour composer les equipes « chaque duel serre » (badminton-teams.ts).
+export type TourEntrant = { id: string; elo: number; form?: number; unsure?: boolean };
 export type TourPlayer = { studentId: string; pool: string; seed: number; elo: number; late?: boolean; gone?: boolean };
 export const POOL_NAMES = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const byElo = (a: TourEntrant, b: TourEntrant) => b.elo - a.elo || a.id.localeCompare(b.id);

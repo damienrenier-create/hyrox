@@ -35,6 +35,16 @@ export type EloEntry = { id: string; rating: number; games: number; won: number;
 // Score attendu de A contre B (formule ELO classique) et K d'un joueur selon son nombre de matchs deja comptes.
 export const expectedScore = (ra: number, rb: number) => 1 / (1 + 10 ** ((rb - ra) / 400));
 export const kFactor = (games: number) => (games < K_NEW_GAMES ? K_NEW : K_SETTLED);
+// « ELO de forme » (Sartay 30/11, pour COMPOSER les equipes seulement) : l'ELO + la moitie de ce que l'eleve a gagne ou perdu
+// sur ses 5 derniers matchs (un eleve qui progresse vite est sous-cote par son ELO). L'ELO officiel ne change pas.
+export const FORM_GAMES = 5;
+export function formElo(e: { rating: number; steps: { before: number }[] } | undefined, fallback: number): number {
+  if (!e) return fallback;
+  const s = e.steps.slice(-FORM_GAMES);
+  return s.length ? e.rating + 0.5 * (e.rating - s[0].before) : e.rating;
+}
+// ELO encore incertain : moins de 10 matchs au classement (la ou le K vaut encore 40).
+export const eloUnsure = (games: number) => games < K_NEW_GAMES;
 
 export function marginFactor(r: BmResult): number {
   if (r.winner === "DRAW") return 1;

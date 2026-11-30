@@ -47,7 +47,64 @@ function spread(teams: TourEntrant[][]): number {
   const m = mean(avgs);
   return avgs.reduce((s, a) => s + (a - m) ** 2, 0);
 }
-export function makeTeams(entrants: TourEntrant[], count: number): string[][] {
+// COMPOSITION « CHAQUE DUEL SERRE » (Sartay 30/11 : « vas-y, code les trois, et mets les 3 regles en meme temps pour le
+// prochain tournoi par equipes »), par defaut pour les nouveaux tournois ; « AVERAGE » = la regle d'avant (moyennes egales).
+// 1. PAR TRANCHES, EN SERPENT : les k meilleurs sont les coachs (tranche 1), les k suivants les n°2… ; la tranche 1 va de
+//    l'equipe A a la derniere, la tranche 2 dans l'autre sens, etc. : l'equipe du coach le plus fort recoit le n°2 le plus
+//    faible. Chaque duel (1er contre 1er, 2e contre 2e…) oppose donc deux joueurs de la meme tranche.
+// 2. ELO DE FORME (`form`, badminton-elo.ts) pour ranger les joueurs : l'ELO + la moitie de ses 5 derniers matchs.
+// 3. LES « INCONNUS » (`unsure` : moins de 10 matchs au classement) repartis : au plus un de plus par equipe que les
+//    autres (echange avec un joueur de la meme tranche, le plus proche).
+// Puis des echanges DANS une meme tranche (entre joueurs de meme statut) tant qu'ils rapprochent les moyennes.
+export type TeamCompose = "DUELS" | "AVERAGE";
+function makeDuelTeams(entrants: TourEntrant[], count: number): string[][] {
+  const str = (e: TourEntrant) => e.form ?? e.elo;
+  const sorted = [...entrants].sort((a, b) => str(b) - str(a) || a.id.localeCompare(b.id));
+  const n = sorted.length;
+  if (!n) return [];
+  const k = Math.max(1, Math.min(count, n));
+  const teams: TourEntrant[][] = Array.from({ length: k }, () => []);
+  const tier = new Map<string, number>();
+  sorted.forEach((e, i) => { const t = Math.floor(i / k), pos = i % k; teams[t % 2 ? k - 1 - pos : pos].push(e); tier.set(e.id, t); });
+  const tiers = Math.ceil(n / k);
+  const at = (team: number, t: number) => teams[team].findIndex((e) => tier.get(e.id) === t);
+  const swap = (i: number, a: number, j: number, b: number) => { const x = teams[i][a]; teams[i][a] = teams[j][b]; teams[j][b] = x; };
+  const strSpread = () => spread(teams.map((x) => x.map((e) => ({ ...e, elo: str(e) }))));
+  // 3. Inconnus : de l'equipe qui en a le plus vers celle qui en a le moins, par un echange dans la meme tranche.
+  const unsureIn = (i: number) => teams[i].filter((e) => e.unsure).length;
+  for (let guard = 0; guard < n; guard++) {
+    const counts = teams.map((_, i) => unsureIn(i));
+    const hi = counts.indexOf(Math.max(...counts)), lo = counts.indexOf(Math.min(...counts));
+    if (counts[hi] - counts[lo] <= 1) break;
+    let best: [number, number, number] | null = null;
+    for (let t = 0; t < tiers; t++) {
+      const a = at(hi, t), b = at(lo, t);
+      if (a < 0 || b < 0 || !teams[hi][a].unsure || teams[lo][b].unsure) continue;
+      const d = Math.abs(str(teams[hi][a]) - str(teams[lo][b]));
+      if (!best || d < best[2]) best = [a, b, d];
+    }
+    if (!best) break;
+    swap(hi, best[0], lo, best[1]);
+  }
+  // Moyennes : echanges dans une meme tranche (pas les coachs), entre joueurs de meme statut.
+  for (let pass = 0; pass < 100; pass++) {
+    let cur = strSpread();
+    let move: (() => void) | null = null;
+    for (let t = 1; t < tiers; t++) for (let i = 0; i < k; i++) for (let j = i + 1; j < k; j++) {
+      const a = at(i, t), b = at(j, t);
+      if (a < 0 || b < 0 || !!teams[i][a].unsure !== !!teams[j][b].unsure) continue;
+      swap(i, a, j, b);
+      const c = strSpread();
+      swap(i, a, j, b);
+      if (c < cur - 1e-9) { cur = c; move = () => swap(i, a, j, b); }
+    }
+    if (!move) break;
+    move();
+  }
+  return teams.map((t) => [...t].sort((a, b) => str(b) - str(a) || a.id.localeCompare(b.id)).map((e) => e.id));
+}
+export function makeTeams(entrants: TourEntrant[], count: number, compose: TeamCompose = "AVERAGE"): string[][] {
+  if (compose === "DUELS") return makeDuelTeams(entrants, count);
   const sorted = [...entrants].sort(byElo);
   const n = sorted.length;
   if (!n) return [];

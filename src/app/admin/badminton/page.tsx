@@ -14,7 +14,7 @@ import { TOUR_POINTS, bracketOf, calibrateHandicap, formatText, liveRuleOf, play
 import { teamFormatText, teamsOf } from "@/lib/badminton-teams";
 import { sessionTheme } from "@/lib/badminton-themes";
 import { readScoutConfig, scoutTargetOf, sessionScoutRows, studentOwnLayer } from "@/lib/badminton-scout";
-import { ELO_START } from "@/lib/badminton-elo";
+import { ELO_START, eloUnsure, formElo } from "@/lib/badminton-elo";
 import { rankElo } from "@/lib/badminton-elo";
 import { SELF_EVAL_GRIDS } from "@/lib/wod-engines/core/self-eval";
 import { SELF_EVAL_SHORT } from "@/lib/student-self-evals";
@@ -244,7 +244,9 @@ export default async function AdminBadmintonPage({ searchParams }: { searchParam
     .filter((p): p is BmPerson => !!p);
   // Eleves invites d'une autre classe (17/11) : proposes et coches comme ceux de la classe.
   const guests = new Set(readSessionGuests(session.settings));
-  const teacherRow = (p: BmPerson) => ({ id: p.id, name: p.name, className: "prof", elo: Math.round(board.entries.get(p.id)?.rating ?? ELO_START), present: present.has(p.id), staff: true });
+  // form / unsure (30/11) : ELO de forme et ELO incertain, pour composer les equipes « chaque duel serre ».
+  const formOf = (id: string) => ({ form: Math.round(formElo(board.entries.get(id), ELO_START)), unsure: eloUnsure(board.entries.get(id)?.games ?? 0) });
+  const teacherRow = (p: BmPerson) => ({ id: p.id, name: p.name, className: "prof", elo: Math.round(board.entries.get(p.id)?.rating ?? ELO_START), ...formOf(p.id), present: present.has(p.id), staff: true });
   // Regle de chaque match du tournoi en cours (le prof qui reprend un arbitrage en direct garde l'objectif du match).
   const activeNow = active && active.kind === "HANDICAP" ? { ...active, players: playersNow(active.players, await loadTournamentMatches(active.id), active.settings) } : active;
   const liveRules = Object.fromEntries(activeNow ? matches.filter((m) => m.tournamentId === activeNow.id).map((m) => [m.id, liveRuleOf(activeNow, m)]) : []);
@@ -256,7 +258,7 @@ export default async function AdminBadmintonPage({ searchParams }: { searchParam
       ...teachers.map(teacherRow),
       ...roster
         .filter((p) => !p.staff && ((p.className && classes.includes(p.className)) || present.has(p.id) || attached.has(p.id) || guests.has(p.id)))
-        .map((p) => ({ id: p.id, name: p.name, className: p.className, elo: Math.round(board.entries.get(p.id)?.rating ?? ELO_START), present: present.has(p.id) })),
+        .map((p) => ({ id: p.id, name: p.name, className: p.className, elo: Math.round(board.entries.get(p.id)?.rating ?? ELO_START), ...formOf(p.id), present: present.has(p.id) })),
     ],
     active: active ? await tourView(active) : null,
     previous: previous ? await tourView(previous) : null,
