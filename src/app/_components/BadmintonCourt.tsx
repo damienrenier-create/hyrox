@@ -117,7 +117,10 @@ export function CourtSvg({ kind, scale, marks = [], top, bottom, onTap, onLongPr
 // « Comment s'est fini le point ? » (ETAPE 1 du scouting, Sartay 26/11 soir) : les manieres possibles d'apres l'endroit
 // touche, la plus probable d'abord ; chaque bouton dit qui a gagne ou concede le point, et pour qui il compte.
 // Partage par le pave (apres le toucher) et le menu d'un impact (appui long, pour corriger).
-export function HowPicker({ options, names, current = null, onPick }: { options: HowOption[]; names: [string, string]; current?: { how: RallyHow; by: 0 | 1 } | null; onPick: (o: HowOption) => void }) {
+// quickServe (30/11, Sartay : « pouvoir proposer que c'est un service rate, en fonction de la duree du point ») : le toucher
+// arrive tres vite apres le point precedent (QUICK_SERVE_MS) : « service rate » passe en tete, signale ; rien n'est choisi d'office.
+export const QUICK_SERVE_MS = 7000;
+export function HowPicker({ options, names, current = null, onPick, quickServe = false }: { options: HowOption[]; names: [string, string]; current?: { how: RallyHow; by: 0 | 1 } | null; onPick: (o: HowOption) => void; quickServe?: boolean }) {
   const won = options.filter((o) => o.how === "WIN"), gave = options.filter((o) => o.how !== "WIN");
   // Prenoms (plus court), sauf si les deux joueurs ont le meme.
   const first = names.map((n) => n.split(" ")[0]);
@@ -139,7 +142,7 @@ export function HowPicker({ options, names, current = null, onPick }: { options:
           i === 0 && !current && "shadow-md",
         )}
       >
-        {i === 0 && !current && <span className="block text-[10px] font-bold uppercase tracking-wide opacity-70">★ le plus probable ici</span>}
+        {i === 0 && !current && <span className="block text-[10px] font-bold uppercase tracking-wide opacity-70">{quickServe && o.how === "SERVE" ? "⚡ point très court : service raté ?" : "★ le plus probable ici"}</span>}
         <span className="block font-extrabold">{h.emoji} {win ? `Gagné par ${nm(o.by)}` : `${h.name} · ${nm(o.by)}`}</span>
         <span className="block text-xs font-semibold opacity-80">{h.hint} → point pour {nm(o.w)}</span>
       </button>
@@ -148,13 +151,14 @@ export function HowPicker({ options, names, current = null, onPick }: { options:
   return (
     <div className="space-y-1.5">
       <p className="font-bold">Comment s&apos;est fini le point ?</p>
-      {won.length > 0 && <div className="space-y-1"><p className="text-[11px] font-bold uppercase tracking-wide text-success-ink">A · Point gagné</p>{won.map((o) => one(o, options.indexOf(o)))}</div>}
+      {!quickServe && won.length > 0 && <div className="space-y-1"><p className="text-[11px] font-bold uppercase tracking-wide text-success-ink">A · Point gagné</p>{won.map((o) => one(o, options.indexOf(o)))}</div>}
       {gave.length > 0 && (
         <div className="space-y-1">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-danger-ink">B · Point concédé</p>
+          <p className="text-[11px] font-bold uppercase tracking-wide text-danger-ink">{quickServe ? "Point concédé" : "B · Point concédé"}</p>
           <div className={cx("grid gap-1", gave.length > 2 ? "grid-cols-2" : "grid-cols-1")}>{gave.map((o) => one(o, options.indexOf(o)))}</div>
         </div>
       )}
+      {quickServe && won.length > 0 && <div className="space-y-1"><p className="text-[11px] font-bold uppercase tracking-wide text-success-ink">Point gagné</p>{won.map((o) => one(o, options.indexOf(o)))}</div>}
     </div>
   );
 }
@@ -163,11 +167,12 @@ export function HowPicker({ options, names, current = null, onPick }: { options:
 // joueur), puis, selon les COUCHES, le coup, le frappeur, faute provoquee ou directe ; « ✓ Point » ferme l'echange.
 // Couche 1 : le toucher, puis la maniere : le point est compte tout de suite.
 // server : qui servait (dans le repere du dessin, 0 = en haut), pour proposer le bon « service rate ».
-type Draft = { x: number; y: number; w: 0 | 1 | null; how?: RallyHow; by?: 0 | 1; stroke?: EndStroke; hx?: number; hy?: number; end?: EndKind; hitter: boolean };
+type Draft = { x: number; y: number; w: 0 | 1 | null; how?: RallyHow; by?: 0 | 1; stroke?: EndStroke; hx?: number; hy?: number; end?: EndKind; hitter: boolean; quick?: boolean };
 // `big` (26/11, Sartay : « le terrain doit prendre plus de place sur l'ecran, le score un petit bandeau en haut ou en bas ») :
 // le terrain REMPLIT son parent (largeur ET hauteur, a l'echelle), les choix (comment, le coup…) s'affichent en bas.
 // impacts / onImpact (26/11) : le parent tient la liste des impacts (pour les annuler et les preciser).
 export function CourtPad({ kind, level, names, disabled, onCommit, big = false, impacts, onImpact, server = null }: { kind: CourtKind; level: number; names: [string, string]; disabled?: boolean; onCommit: (r: Omit<Rally, "court" | "layer">) => void; big?: boolean; impacts?: CourtMark[]; onImpact?: (k: number) => void; server?: 0 | 1 | null }) {
+  const lastAt = useRef<number | null>(null); // heure du dernier point note (30/11 : service rate probable si tres court)
   const [draft, setDraft] = useState<Draft | null>(null);
   const [last, setLast] = useState<CourtMark[]>([]);
   const box = useRef<HTMLDivElement>(null);
@@ -190,6 +195,7 @@ export function CourtPad({ kind, level, names, disabled, onCommit, big = false, 
   }, [big, kind]);
   const commit = (d: Draft) => {
     if (d.w === null) return;
+    lastAt.current = Date.now();
     onCommit({ x: d.x, y: d.y, w: d.w, ...(d.how ? { how: d.how } : {}), ...(d.stroke ? { stroke: d.stroke } : {}), ...(d.hx !== undefined && d.hy !== undefined ? { hx: d.hx, hy: d.hy } : {}), ...(d.end ? { end: d.end } : {}) });
     setLast((l) => [...l.slice(-7), { x: d.x, y: d.y, muted: true, title: `Point pour ${names[d.w!]}` }]);
     setDraft(null);
@@ -197,7 +203,7 @@ export function CourtPad({ kind, level, names, disabled, onCommit, big = false, 
   const tap = (x: number, y: number) => {
     if (disabled) return;
     if (draft?.hitter) return setDraft({ ...draft, hx: x, hy: y, hitter: false }); // toucher suivant : le frappeur
-    setDraft({ x, y, w: null, hitter: false }); // puis : comment le point s'est fini
+    setDraft({ x, y, w: null, hitter: false, quick: lastAt.current !== null && Date.now() - lastAt.current < QUICK_SERVE_MS }); // puis : comment le point s'est fini
   };
   // La maniere donne qui marque. Un point gagne est un « point gagnant » (couche 4) ; couche 1 : c'est fini.
   const pickHow = (o: HowOption) => {
@@ -215,12 +221,13 @@ export function CourtPad({ kind, level, names, disabled, onCommit, big = false, 
     if (best && Math.hypot(best.x - x, best.y - y) < 0.9) onImpact(best.k!);
   };
   const chip = (on: boolean) => cx(ui.chip, on ? ui.chipBrand : ui.chipMuted, "py-1 text-sm");
-  const options = draft ? howOptions(kind, draft.x, draft.y, server) : [];
+  const raw = draft ? howOptions(kind, draft.x, draft.y, server) : [];
+  const options = draft?.quick ? [...raw.filter((o) => o.how === "SERVE"), ...raw.filter((o) => o.how !== "SERVE")] : raw;
   const chosen = draft?.how && draft.by !== undefined ? { how: draft.how, by: draft.by } : null;
   const controls = draft && (
     <>
       {!draft.how || level <= 1 ? (
-        <HowPicker options={options} names={names} onPick={pickHow} />
+        <HowPicker options={options} names={names} onPick={pickHow} quickServe={!!draft.quick} />
       ) : (
         <>
           <button type="button" onClick={() => setDraft({ ...draft, how: undefined, by: undefined, w: null })} className={cx("w-full rounded-xl border-2 px-3 py-1.5 text-left text-sm font-bold", draft.how === "WIN" ? "border-success bg-success-soft text-success-ink" : "border-danger/40 bg-danger-soft text-danger-ink")}>
