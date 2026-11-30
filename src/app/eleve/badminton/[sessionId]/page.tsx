@@ -19,7 +19,7 @@ import { bracketMineOf, bracketOf, formatText, liveRuleOf, mineOf, playersNow, p
 import { marginFor, readyState, scoreFor, teamFormatText, teamMineOf, teamStakes, teamsOf } from "@/lib/badminton-teams";
 import { sessionTheme } from "@/lib/badminton-themes";
 import { readScoutConfig, scoutTargetOf, scoutUnlocked, studentLayer } from "@/lib/badminton-scout";
-import { scoutQueue } from "@/lib/badminton-scout-queue";
+import { dueNow, scoutQueue } from "@/lib/badminton-scout-queue";
 import { ScoutView } from "../../../_components/ScoutView";
 import { swapSets } from "@/lib/badminton";
 import type { TourCardData } from "./BadmintonClient";
@@ -278,7 +278,8 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
   // « pas grave si plusieurs joueurs scoutent le meme match ») : pendant le tournoi, un joueur qui a encore un match a jouer
   // ne recoit pas de match a scouter (sauf deverrouille par le prof pour lui seul) ; plus d'exclusion des matchs deja suivis.
   const meTour = tourNow?.players.find((p) => p.studentId === me.id) ?? null;
-  const playFirst = scoutOpen && !scoutCfg.unlocked.includes(me.id) && !!meTour && !meTour.gone && !!tourCard && tourCard.status !== "done" && tourCard.status !== "played" && tourCard.status !== "gone";
+  // Puis (30/11) : bloque seulement s'il doit jouer MAINTENANT (vague / ronde en cours) ; son match fini, il peut scouter.
+  const playFirst = scoutOpen && !scoutCfg.unlocked.includes(me.id) && !!meTour && !meTour.gone && !!tourNow && dueNow(tourNow, tm, me.id);
   const scoutNext = scoutOpen && tourNow && !playFirst ? scoutQueue(tourNow, tm, me.id).slice(0, 4) : null;
   // Mes observations en cours (a reprendre).
   const myAll = scoutOpen ? scoutingObs.filter((m) => m.createdById === me.id && matchState(m).status === "LIVE") : [];

@@ -19,6 +19,30 @@ import { teamsOf } from "@/lib/badminton-teams";
 import { bracketOf, poolsOf, type TourKind, type TourPlayer, type TourSettings } from "@/lib/badminton-tournament";
 
 export type ScoutPick = { a: string; b: string; label: string };
+
+// Le joueur doit-il jouer MAINTENANT ? (30/11, Sartay : « quand un eleve a fini son match, il faut evidemment lui laisser
+// la possibilite de scouter ».) Oui s'il a un match pas encore joue dans le coup de sifflet en cours (equipes : la vague en
+// cours ; poules : la ronde en cours de sa poule, ou un rattrapage ; tableau : le tour en cours). Ses matchs des rondes
+// suivantes ne l'empechent pas de scouter entre-temps.
+export function dueNow(t: { kind: TourKind; players: TourPlayer[]; settings: TourSettings }, matches: BmMatch[], id: string): boolean {
+  const pending = (p: { a?: string | null; b?: string | null; status: string }) => (p.a === id || p.b === id) && (p.status === "todo" || p.status === "live");
+  if (t.kind === "TEAMS") {
+    const st = teamsOf(t.players, matches, t.settings);
+    if (!st.next) return false;
+    const r = st.rounds.find((x) => x.n === st.next!.round);
+    return !!r?.rencontres.some((x) => x.matches.some((p) => p.wave === st.next!.wave && pending(p)));
+  }
+  if (t.kind === "BRACKET") {
+    const br = bracketOf(t.players, matches);
+    const r = br.rounds.find((x) => x.groups.some((g) => g.pairings.some((p) => p.status === "todo" || p.status === "live")));
+    return !!r?.groups.some((g) => g.pairings.some(pending));
+  }
+  const pools = poolsOf(t.players, matches, t.kind === "HANDICAP" ? t.settings : null, t.settings.poolLegs);
+  const pool = pools.find((p) => p.players.includes(id));
+  if (!pool) return false;
+  const r = pool.rounds.find((x) => x.n === pool.current);
+  return [...(r?.pairings ?? []), ...pool.catchUp].some(pending);
+}
 // busy : paires deja observees par un autre scout (observation en cours) : jamais proposees deux fois.
 export function scoutQueue(t: { kind: TourKind; players: TourPlayer[]; settings: TourSettings }, matches: BmMatch[], scoutId: string, busy: Set<string> = new Set()): ScoutPick[] {
   const gone = new Set(t.players.filter((p) => p.gone).map((p) => p.studentId));
@@ -32,6 +56,8 @@ export function scoutQueue(t: { kind: TourKind; players: TourPlayer[]; settings:
     const after = (r: number, w: number) => r > st.next!.round || (r === st.next!.round && w > st.next!.wave);
     for (const r of st.rounds) for (const w of [1, 2] as const) {
       if (!after(r.n, w)) continue;
+      // 30/11 : jamais un match de la vague ou le scout joue lui-meme.
+      if (r.rencontres.some((x) => x.matches.some((p) => p.wave === w && (p.a === scoutId || p.b === scoutId) && (p.status === "todo" || p.status === "live")))) continue;
       for (const x of r.rencontres) for (const p of x.matches) if (p.wave === w && p.status === "todo" && ok(p.a, p.b)) push(p.a, p.b, `${r.label || `Ronde ${r.n}`}${w === 2 ? " (2e vague)" : ""} · ${x.stage ? `${x.stage} · ` : ""}équipes ${x.x} – ${x.y}`);
       if (out.length) return out;
     }
@@ -42,6 +68,7 @@ export function scoutQueue(t: { kind: TourKind; players: TourPlayer[]; settings:
     const cur = br.rounds.findIndex((r) => r.groups.some((g) => g.pairings.some((p) => p.status === "todo" || p.status === "live")));
     if (cur < 0) return out;
     for (const r of br.rounds.slice(cur + 1)) {
+      if (r.groups.some((g) => g.pairings.some((p) => (p.a === scoutId || p.b === scoutId) && (p.status === "todo" || p.status === "live")))) continue;
       for (const g of r.groups) for (const p of g.pairings) if (p.status === "todo" && ok(p.a, p.b)) push(p.a as string, p.b as string, `Tour ${r.n}`);
       if (out.length) return out;
     }
@@ -51,6 +78,7 @@ export function scoutQueue(t: { kind: TourKind; players: TourPlayer[]; settings:
   for (const pool of pools) {
     if (pool.current === null) continue;
     const r = pool.rounds.find((x) => x.n === pool.current! + 1);
+    if (r?.pairings.some((p) => (p.a === scoutId || p.b === scoutId) && (p.status === "todo" || p.status === "live"))) continue;
     for (const p of r?.pairings ?? []) if (p.status === "todo" && ok(p.a, p.b)) push(p.a, p.b as string, `Poule ${pool.name} · ronde ${r!.n}`);
   }
   return out;

@@ -469,7 +469,7 @@ function ScoutSection({ playFirst = false, strokesOn = false, matches, picks, re
       <div className="mt-2 space-y-2">
         {sent && <p className={ui.alertOk}>✅ {sent}</p>}
         {/* Sartay 26/11 : « le scouting le plus important, c'est d'abord ou tombent les volants » : le terrain est sur le tableau de l'arbitre en direct. */}
-        {court && playFirst && <p className={cx(ui.muted, "rounded-xl bg-accent-soft/40 p-2")}>🏸 Joue d&apos;abord tous tes matchs du tournoi : le scouting s&apos;ouvre pour toi ensuite.</p>}
+        {court && playFirst && <p className={cx(ui.muted, "rounded-xl bg-accent-soft/40 p-2")}>🏸 Joue d&apos;abord ton match : le scouting s&apos;ouvre pour toi dès qu&apos;il est fini.</p>}
         {court && !playFirst && picks && (
           <div className="rounded-xl bg-accent-soft/40 p-2 space-y-1.5">
             {picks.length === 0 ? <p className={ui.muted}>📍 Pas encore de match sûr à scouter (on ne propose que ceux qui commencent après les matchs en cours) : reviens dans un moment.</p> : (
