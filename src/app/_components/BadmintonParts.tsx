@@ -347,7 +347,11 @@ export function LiveBoard({ matchId, aName, bName, initialSets, initialTarget, r
   function finish() {
     const score = `${aName} ${sets.filter(([a, b], i) => a + b > 0 || i === 0).map(([a, b]) => `${a}-${b}`).join(" · ")} ${bName}`;
     const early = target > 0 && setWinner === null;
-    if (!confirm(early ? `Le set n'est pas fini (${target} points pas atteints).\nMettre fin au match quand même (élève blessé, cours terminé…) ?\n\nScore retenu : ${score}` : `Fin du match : ${score} ?`)) return;
+    // Scouting (30/11, Sartay : « un scout arrive parfois en cours de match : il doit pouvoir valider son scout meme si les
+    // points encodes ne refletent pas un match termine ») : une observation, le score est indicatif, pas d'alerte « set pas fini ».
+    if (!confirm(scouting ? `Fin du scouting ?
+
+Ton observation est enregistrée telle quelle (score noté : ${score}). C'est normal si ce score n'est pas celui d'un match fini : tu es peut-être arrivé en cours de match, ou le match s'est arrêté.` : early ? `Le set n'est pas fini (${target} points pas atteints).\nMettre fin au match quand même (élève blessé, cours terminé…) ?\n\nScore retenu : ${score}` : `Fin du match : ${score} ?`)) return;
     setError("");
     startFinish(async () => {
       const res = await finishLiveMatchAction(matchId, latest.current);
@@ -626,7 +630,7 @@ export function LiveBoard({ matchId, aName, bName, initialSets, initialTarget, r
           <p className="pointer-events-none absolute right-2 top-1 text-[10px] text-ink-3">{saving ? "enregistrement…" : error ? "" : "✓ enregistré"}</p>
           {impacts.length === 0 && !flash && !touched && (
             <div className="pointer-events-none absolute inset-x-0 top-[16%] flex justify-center px-6">
-              <p className="max-w-[16rem] rounded-2xl bg-ink/85 text-white text-center text-sm font-bold px-3 py-2 shadow-lg">👆 Touche où le volant est tombé, puis dis comment le point s&apos;est fini : ✅ gagné ou ❌ concédé.<span className="block text-xs font-normal mt-1 opacity-90">Appui long sur un impact : l&apos;annuler ou le corriger. Aide et sets : « ⋯ ».</span></p>
+              <p className="max-w-[16rem] rounded-2xl bg-ink/85 text-white text-center text-sm font-bold px-3 py-2 shadow-lg">👆 Touche où le volant est tombé, puis dis comment le point s&apos;est fini : ✅ gagné ou ❌ concédé.<span className="block text-xs font-normal mt-1 opacity-90">Appui long sur un impact : l&apos;annuler ou le corriger. Aide et sets : « ⋯ ».</span><span className="block text-xs font-normal mt-1 opacity-90">Arrivé en cours de match ? Note à partir de maintenant, puis « 🏁 Fin » quand le match s&apos;arrête, même si ton score n&apos;est pas fini.</span></p>
             </div>
           )}
           {flash && (
