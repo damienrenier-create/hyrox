@@ -49,9 +49,12 @@ export function latestVotes(list: CoachVote[], kind: VoteKind = "COACH"): Map<st
 }
 // Mon groupe pour le vote (sans moi) ; null : je ne joue pas ce tournoi.
 export function voteGroup(t: { kind: TourKind; players: TourPlayer[] }, me: string): string[] | null {
+  // 30/11 (Sartay : « a la fin d un tournoi par poules, les eleves ne doivent pas voter pour le meilleur coach ») : il n y a
+  // de coach que dans un tournoi PAR EQUIPES ; ailleurs, seulement 💪 et 🤝.
+  if (t.kind !== "TEAMS") return null;
   const mine = t.players.find((p) => p.studentId === me);
   if (!mine) return null;
-  const same = t.kind === "BRACKET" ? t.players : t.players.filter((p) => p.pool === mine.pool);
+  const same = t.players.filter((p) => p.pool === mine.pool);
   return same.map((p) => p.studentId).filter((id) => id !== me);
 }
 // Mes adversaires du jour : ceux contre qui j'ai un match encode dans ce cours (ni annule, ni en direct).
@@ -85,8 +88,9 @@ export const voteChangeable = (endMs: number, nowMs: number) => nowMs <= endMs +
 // Le resultat par groupe : pour chaque groupe (poule, equipe…), les voix recues, et combien ont vote.
 export type VoteTally = { group: string; votes: { id: string; n: number }[]; voters: number; size: number }[];
 export function tallyVotes(t: { kind: TourKind; players: TourPlayer[] }, list: CoachVote[]): VoteTally {
+  if (t.kind !== "TEAMS") return [];
   const last = latestVotes(list);
-  const groups = t.kind === "BRACKET" ? [{ key: "Tableau", ids: t.players.map((p) => p.studentId) }] : [...new Set(t.players.map((p) => p.pool))].sort().map((g) => ({ key: g, ids: t.players.filter((p) => p.pool === g).map((p) => p.studentId) }));
+  const groups = [...new Set(t.players.map((p) => p.pool))].sort().map((g) => ({ key: g, ids: t.players.filter((p) => p.pool === g).map((p) => p.studentId) }));
   return groups.map(({ key, ids }) => {
     const set = new Set(ids);
     const count = new Map<string, number>();
