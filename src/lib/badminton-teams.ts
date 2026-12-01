@@ -306,11 +306,18 @@ export function marginFor(st: TeamStakes, need: number): number | null {
 // « wait »). money (30/11) : MONEY TIME, le dernier match de la rencontre, ses points comptent double (deja doubles dans pts).
 // call (30/11) : l'APPEL AUX RENFORTS en cours (les 3 invites, jusqu'a quand) ; renfort : comment il a ete trouve (il a
 // repondu present, ou l'app l'a designe faute de reponse : son equipe d'accueil va le chercher).
-export type TeamPairing = { a: string; b: string; wave: 1 | 2; status: PairingStatus; matchId: string | null; sets: BmSet[] | null; winner: "A" | "B" | "DRAW" | null; pts: [number, number]; guest?: boolean; money?: boolean; call?: { ids: string[]; until: number }; renfort?: "accepted" | "designated"; readyAt?: number };
+export type TeamPairing = { a: string; b: string; wave: 1 | 2; status: PairingStatus; matchId: string | null; sets: BmSet[] | null; winner: "A" | "B" | "DRAW" | null; pts: [number, number]; guest?: boolean; money?: boolean; moneyX?: number; call?: { ids: string[]; until: number }; renfort?: "accepted" | "designated"; readyAt?: number };
 // APPEL AUX RENFORTS (Sartay 30/11 : « envoyer l'invitation aux 3 meilleurs candidats ; le premier qui repond present prend
 // la place ; si personne n'a valide a temps, l'app designe le joueur et c'est l'equipe qui va le demarcher » ; « ok pour 30 s »).
 export const RENFORT_CALL_MS = 30_000;
 export const RENFORT_CALL_SIZE = 3;
+// MONEY TIME SERRE (Sartay 01/12 : « le money time est completement abuse » puis « 1,5 si ecart serre dans le match ! ») :
+// tournois lances depuis (ts.moneyClose) : le dernier duel compte ×1,5, et seulement si la rencontre est serree avant lui
+// (MONEY_CLOSE_GAP points d'ecart ou moins). Avant : ×2 toujours (il pesait la moitie des points de la rencontre et en a
+// fait basculer 3 sur 12 le 01/12).
+export const MONEY_CLOSE_FACTOR = 1.5;
+export const MONEY_CLOSE_GAP = 15;
+export const moneyText = (f: number | undefined) => `×${String(f ?? 2).replace(".", ",")}`;
 export type RencontreStatus = "todo" | "live" | "done" | "bye" | "wait";
 export type Rencontre = { key: string; round: number; x: string | null | undefined; y: string | null | undefined; stage: string; matches: TeamPairing[]; pts: [number, number]; wins: [number, number]; status: RencontreStatus; winner: "X" | "Y" | "DRAW" | null; begun: number | null };
 export type TeamRound = { n: number; label: string; rencontres: Rencontre[] };
@@ -423,8 +430,19 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
     const open = reg.filter((p) => !settled(p));
     const money = open.length === 1 ? open[0] : open.length === 0 ? [...reg].sort((p, q) => finishedAt(q.matchId) - finishedAt(p.matchId))[0] : null;
     if (!money) return;
+    if (ts.moneyClose) {
+      // L'ecart AVANT le dernier duel : les autres duels, plus le match de renfort s'il etait fini a ce moment-la (ordre fixe :
+      // le money time annonce ne change plus).
+      const others = reg.filter((p) => p !== money);
+      const moment = Math.max(0, ...others.map((p) => finishedAt(p.matchId)));
+      const before = [...others, ...list.filter((p) => p.guest && settled(p) && finishedAt(p.matchId) > 0 && finishedAt(p.matchId) <= moment)];
+      const gap = Math.abs(before.reduce((t, p) => t + p.pts[0], 0) - before.reduce((t, p) => t + p.pts[1], 0));
+      if (gap > MONEY_CLOSE_GAP) return;
+    }
+    const f = ts.moneyClose ? MONEY_CLOSE_FACTOR : 2;
     money.money = true;
-    money.pts = [money.pts[0] * 2, money.pts[1] * 2];
+    money.moneyX = f;
+    money.pts = [Math.round(money.pts[0] * f), Math.round(money.pts[1] * f)];
   };
   const extraUses = new Map<string, number>(); // matchs en plus deja attribues (rotation, 27/11), ronde apres ronde
 
@@ -660,8 +678,8 @@ export function pendingTeamGuest(st: TeamsState, a: string, b: string): { round:
   }
   return null;
 }
-// Points d'un match a doubler pour l'affichage des enjeux (money time).
-export const doubleStakes = (st: TeamStakes): TeamStakes => ({ ...st, win: [st.win[0] * 2, st.win[1] * 2], lose: [st.lose[0] * 2, st.lose[1] * 2], draw: st.draw ? [st.draw[0] * 2, st.draw[1] * 2] : null, base: st.base * 2, coef: st.coef * 2, coefOpp: st.coefOpp * 2 });
+// Points d'un match multiplies pour l'affichage des enjeux (money time : ×2 avant le 01/12, ×1,5 depuis).
+export const scaleStakes = (st: TeamStakes, f: number): TeamStakes => ({ ...st, win: [Math.round(st.win[0] * f), Math.round(st.win[1] * f)], lose: [Math.round(st.lose[0] * f), Math.round(st.lose[1] * f)], draw: st.draw ? [Math.round(st.draw[0] * f), Math.round(st.draw[1] * f)] : null, base: st.base * f, coef: st.coef * f, coefOpp: st.coefOpp * f });
 // L'appel aux renforts ou je suis invite (le plus urgent d'abord) : la ronde, le joueur en trop, l'equipe qui manque d'un
 // joueur et son adversaire, jusqu'a quand.
 export type RenfortCall = { round: number; extra: string; team: string; until: number; ids: string[] };

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { COURT_COUNTS } from "@/lib/badminton-courts";
 import { HANDICAP_ELO_PER_POINT, POOL_NAMES, autoHandicap, TEAM_COUNTS, TEAM_GROUPS, TEAM_MINUTES, TOUR_CAPS, TOUR_ELO_PER_POINT, TOUR_KINDS, TOUR_POINTS, TOUR_POOL_COUNTS, TOUR_POOL_SIZES, bracketSize, calibrationText, groupsOfPlayers, handicapOf, makePlayers, pairKey, readTourSettings, reconcileGroups, seedOrder, type Bracket, type BracketPairing, type HandicapCalibration, type TeamDraw, type TeamFormat, type TeamMode, type TourKind, type TourPairing, type TourPlayer, type TourPool, type TourSettings } from "@/lib/badminton-tournament";
-import { makeTeams, readyState, reconcileTeams, subCandidates, type Rencontre, type TeamCompose, type TeamPairing, type TeamsState } from "@/lib/badminton-teams";
+import { MONEY_CLOSE_FACTOR, MONEY_CLOSE_GAP, makeTeams, moneyText, readyState, reconcileTeams, subCandidates, type Rencontre, type TeamCompose, type TeamPairing, type TeamsState } from "@/lib/badminton-teams";
 import { addLatePlayerAction, closeTournamentAction, createTournamentAction, moveTournamentAction, setPlayerGoneAction, setPlayersGoneAction, setTeamSubAction, setTournamentRuleAction, teamTimerAction } from "@/app/eleve/badminton-actions";
 import { btn, cx, ui } from "@/lib/ui";
 import { StudentName } from "../../_components/StudentName";
@@ -197,7 +197,7 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
         {isTeams && (
           <label className="flex items-start gap-2 max-w-md">
             <input type="checkbox" className={cx(ui.check, "mt-0.5")} checked={moneyTime} onChange={(e) => setMoneyTime(e.target.checked)} />
-            <span className="text-sm"><b>💰 Money time</b> : le dernier match de chaque rencontre (le décisif) rapporte le double de points à l&apos;équipe. De quoi relancer une rencontre perdue d&apos;avance ! Jamais sur un match de renfort.</span>
+            <span className="text-sm"><b>💰 Money time</b> : le dernier match de chaque rencontre rapporte <b>{moneyText(MONEY_CLOSE_FACTOR)}</b> points à l&apos;équipe, si la rencontre est serrée avant lui ({MONEY_CLOSE_GAP} points d&apos;écart ou moins). De quoi faire basculer une fin serrée ! Jamais sur un match de renfort.</span>
           </label>
         )}
         {isTeams && (timed || settings.sets === 2) && (
@@ -981,7 +981,7 @@ function TeamsBoard({ st, t, onRule }: { st: TeamsState; t: TourView; onRule?: O
     return (
       <p className="flex flex-wrap items-baseline gap-x-1">
         {p.wave === 2 && <span className="text-xs text-accent-ink">{p.guest ? "🦸 renfort ·" : "en plus ·"}</span>}
-        {p.money && <span className="text-xs font-black text-accent-ink" title="Money time : ses points comptent double">💰 ×2</span>}
+        {p.money && <span className="text-xs font-black text-accent-ink" title="Money time : ses points sont multipliés">💰 {moneyText(p.moneyX)}</span>}
         <span className={cx(p.winner === "A" && "font-bold")}>{p.a ? who(p.a) : <span className="text-ink-3">{p.call ? `🦸 appel en cours (${p.call.ids.map((id) => nm(id).split(" ")[0]).join(", ")})` : "renfort en fin de ronde"}</span>}</span>
         <span className="tabular-nums font-bold">{score}</span>
         <span className={cx(p.winner === "B" && "font-bold")}>{p.b ? who(p.b) : <span className="text-ink-3">{p.call ? `🦸 appel en cours (${p.call.ids.map((id) => nm(id).split(" ")[0]).join(", ")})` : "renfort en fin de ronde"}</span>}</span>

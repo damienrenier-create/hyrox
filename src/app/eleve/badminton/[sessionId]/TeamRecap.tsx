@@ -7,7 +7,7 @@ import { cx, ui } from "@/lib/ui";
 // equipes » ; « ils ne savent pas qui, dans l'horaire, fait partie de leur equipe (en noir) et de leur adversaire (en
 // rouge) »). Toutes les rencontres de mon equipe, dans l'ordre du tournoi, chaque duel nous (noir) – eux (rouge), puis ce
 // qui se joue : la rencontre en cours (score, matchs restants) et ce qu'elle change au classement ou au tableau.
-export type RecapDuel = { ours: string; theirs: string; wave: 1 | 2; status: PairingStatus; score: string | null; pts: [number, number]; me: boolean; guest?: boolean; money?: boolean };
+export type RecapDuel = { ours: string; theirs: string; wave: 1 | 2; status: PairingStatus; score: string | null; pts: [number, number]; me: boolean; guest?: boolean; money?: boolean; moneyX?: string };
 export type RecapRencontre = { key: string; round: number; label: string; stage: string; opp: { letter: string; coach: string } | null; status: string; pts: [number, number]; wins: [number, number]; result: "WIN" | "LOSS" | "DRAW" | null; matches: RecapDuel[] };
 type Row = { letter: string; coach: string; pts: number; rank: number | null; lo: number; hi: number; group: number; record: string; me: boolean };
 
@@ -74,7 +74,7 @@ export function TeamRecap({ letter, coach, recap, table, groups, bracket }: { le
               <ol className="mt-1 text-sm space-y-0.5">
                 {r.matches.map((d, i) => (
                   <li key={i} className={cx("flex justify-between gap-2 px-1 rounded", d.me && "bg-brand-soft")}>
-                    <span className="min-w-0 truncate">{d.money && <span className="text-xs font-black text-accent-ink">💰 ×2 · </span>}{d.wave === 2 && <span className="text-xs text-accent-ink">{d.guest ? "fin de ronde · " : "en plus · "}</span>}<span className={cx(OURS, d.me && "font-bold")}>{d.ours}</span> – <span className={THEIRS}>{d.theirs}</span></span>
+                    <span className="min-w-0 truncate">{d.money && <span className="text-xs font-black text-accent-ink">💰 {d.moneyX ?? "×2"} · </span>}{d.wave === 2 && <span className="text-xs text-accent-ink">{d.guest ? "fin de ronde · " : "en plus · "}</span>}<span className={cx(OURS, d.me && "font-bold")}>{d.ours}</span> – <span className={THEIRS}>{d.theirs}</span></span>
                     <span className="whitespace-nowrap text-xs tabular-nums">{duelState(d)}{d.status === "played" ? (d.pts[0] ? <span className={OURS}> · +{d.pts[0]} nous</span> : d.pts[1] ? <span className={THEIRS}> · +{d.pts[1]} eux</span> : " · 0") : null}</span>
                   </li>
                 ))}

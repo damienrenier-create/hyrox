@@ -41,10 +41,10 @@ export type TeamCardData = {
   // « Pret » avant un match au temps (26/11) : moi, et combien sur combien.
   ready: { me: boolean; count: number; total: number } | null;
   stakes: { win: [number, number]; lose: [number, number]; draw: [number, number] | null; chance: number; need: string | null; scoring: "ELO" | "POINTS"; coef: number; target: number } | null;
-  current: { pts: [number, number]; status: string; matches: { ours: string; theirs: string; wave: 1 | 2; status: PairingStatus; score: string | null; pts: [number, number]; me: boolean; guest?: boolean; money?: boolean }[] } | null;
+  current: { pts: [number, number]; status: string; matches: { ours: string; theirs: string; wave: 1 | 2; status: PairingStatus; score: string | null; pts: [number, number]; me: boolean; guest?: boolean; money?: boolean; moneyX?: string }[] } | null;
   // Renforts et money time (30/11).
   held?: { round: number | null } | null;
-  guestWait?: boolean; mercenary?: { name: string; from: string } | null; iAmMercenary?: boolean; money?: boolean; moneyTime?: boolean;
+  guestWait?: boolean; mercenary?: { name: string; from: string } | null; iAmMercenary?: boolean; money?: boolean; moneyX?: string; moneyTime?: boolean;
   renfortHow?: "accepted" | "designated" | null;
   renfortRefresh?: { at: number; now: number } | null;
   renfortCall?: RenfortCallData | null;
@@ -383,7 +383,7 @@ function TeamCard({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCar
       {team.renfortRefresh && <RefreshAt at={team.renfortRefresh.at} now={team.renfortRefresh.now} />}
       {team.renfortNews && (team.renfortNews.kind === "calling" ? <p className={ui.alertInfo}>🦸 <b>Il manque un joueur à ton équipe</b> pour le dernier match de la rencontre : l&apos;app appelle les 3 meilleurs renforts des autres équipes. Le premier qui répond présent vient jouer pour vous.</p> : team.renfortNews.kind === "accepted" ? <p className={ui.alertOk}>🦸 <b>{team.renfortNews.name}</b> (équipe {team.renfortNews.from}) a répondu présent : il vient en renfort de ton équipe ! Encouragez-le.</p> : <p className={ui.alertWarn}>🦸 Personne n&apos;a répondu à l&apos;appel : l&apos;app a désigné <b>{team.renfortNews.name}</b> (équipe {team.renfortNews.from}) comme renfort de ton équipe. <b>Allez le chercher !</b></p>)}
       {team.sub && (team.iAmMercenary && team.renfortHow === "designated" ? <p className={ui.alertWarn}>🦸 <b>Tu es désigné renfort</b> de l&apos;équipe <b>{team.letter}</b> : personne n&apos;a répondu à temps, et tu es le joueur le plus proche du niveau de ton adversaire. Ses joueurs vont venir te chercher. Les points de ce match iront à l&apos;équipe {team.letter}, et <b>si tu gagnes, tu reçois {RENFORT_BONUS_TEXT} de points ELO en bonus</b>.</p> : team.iAmMercenary ? <p className={ui.alertInfo}>🦸 <b>Tu viens en renfort !</b> Il manque un joueur à l&apos;équipe <b>{team.letter}</b> : tu as joué ton match, elle compte sur toi contre un joueur de ton niveau. Les points de ce match iront à l&apos;équipe {team.letter}, et <b>si tu gagnes, tu reçois {RENFORT_BONUS_TEXT} de points ELO en bonus</b>.</p> : <p className={ui.alertInfo}>🔁 Tu remplaces un joueur parti de l&apos;équipe <b>{team.letter}</b> : les points de ce match iront à l&apos;équipe {team.letter}.</p>)}
-      {team.money && <p className="rounded-xl border-2 border-amber-400 bg-amber-50 text-amber-950 px-3 py-2 text-sm font-bold text-center">💰 MONEY TIME ! C&apos;est le dernier match de la rencontre : ses points comptent DOUBLE pour ton équipe.</p>}
+      {team.money && <p className="rounded-xl border-2 border-amber-400 bg-amber-50 text-amber-950 px-3 py-2 text-sm font-bold text-center">💰 MONEY TIME ! C&apos;est le dernier match d&apos;une rencontre serrée : ses points comptent {team.moneyX === "×2" ? "DOUBLE" : team.moneyX} pour ton équipe.</p>}
       <div className="flex items-center justify-between gap-2">
         <p className="font-display font-extrabold text-ink">🏆 Tournoi par équipes · Équipe {team.letter}</p>
         <span className={ui.hint}>{t.format}</span>
@@ -437,7 +437,7 @@ function TeamCard({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCar
           <ol className="mt-1 text-sm space-y-0.5">
             {team.current.matches.map((m, i) => (
               <li key={i} className={cx("flex justify-between gap-2 px-1 rounded", m.me && "bg-brand-soft font-bold", m.status === "played" && "text-ink-2")}>
-                <span className="min-w-0 truncate">{m.money && <span className="text-xs font-black text-accent-ink">💰 ×2 · </span>}{m.wave === 2 && <span className="text-xs text-accent-ink">{m.guest ? "fin de ronde · " : "en plus · "}</span>}<span className={OURS}>{m.ours}</span> – <span className={THEIRS}>{m.theirs}</span></span>
+                <span className="min-w-0 truncate">{m.money && <span className="text-xs font-black text-accent-ink">💰 {m.moneyX ?? "×2"} · </span>}{m.wave === 2 && <span className="text-xs text-accent-ink">{m.guest ? "fin de ronde · " : "en plus · "}</span>}<span className={OURS}>{m.ours}</span> – <span className={THEIRS}>{m.theirs}</span></span>
                 <span className="whitespace-nowrap text-xs tabular-nums">{m.status === "played" ? `${m.score ?? ""} · ${m.pts[0] ? `+${m.pts[0]} nous` : m.pts[1] ? `+${m.pts[1]} eux` : "0"}` : m.status === "live" ? "🔴 en cours" : m.status === "disputed" ? "⚠️" : m.status === "gone" ? "🚪 parti" : "⏳"}</span>
               </li>
             ))}

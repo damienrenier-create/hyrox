@@ -16,7 +16,7 @@ import { loadEloBoard } from "@/lib/badminton-server";
 import type { BetData } from "./BetBox";
 import { readStrokeTap, strokeScoutOf } from "@/lib/badminton-strokes";
 import { bracketMineOf, bracketOf, formatText, liveRuleOf, mineOf, playersNow, poolsOf, ruleFor } from "@/lib/badminton-tournament";
-import { doubleStakes, marginFor, readyState, renfortCallFor, scoreFor, teamFormatText, teamMineOf, teamStakes, teamsOf } from "@/lib/badminton-teams";
+import { moneyText, scaleStakes, marginFor, readyState, renfortCallFor, scoreFor, teamFormatText, teamMineOf, teamStakes, teamsOf } from "@/lib/badminton-teams";
 import { sessionTheme } from "@/lib/badminton-themes";
 import { readScoutConfig, scoutTargetOf, scoutUnlocked, studentLayer } from "@/lib/badminton-scout";
 import { dueNow, scoutQueue } from "@/lib/badminton-scout-queue";
@@ -106,7 +106,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
         const rc = mine.rencontre && mine.rencontre.status !== "bye" && mine.rencontre.status !== "wait" ? mine.rencontre : null;
         // Ce qui se joue dans mon prochain match (26/11) : ce qu'il rapporte selon le score, et ce qu'il faut pour passer devant.
         const stk0 = p && opp && (p.status === "todo" || p.status === "live") ? teamStakes(tour.players, tm, tour.settings, me.id, opp, !!sessionTheme(session.settings) && pairRule(opp)?.theme !== false, handicapWith(opp)) : null;
-        const stk = stk0 && p?.money ? doubleStakes(stk0) : stk0; // money time (30/11) : ce match compte double
+        const stk = stk0 && p?.money ? scaleStakes(stk0, p.moneyX ?? 2) : stk0; // money time : ce match compte ×1,5 (×2 avant le 01/12)
         // Renforts (30/11) : un nom vide = renfort pas encore choisi (fin de ronde) ; 🔁 devant le nom d'un renfort.
         const poolOf = (id: string) => tour.players.find((q) => q.studentId === id)?.pool ?? null;
         const nameIn = (x: { x?: string | null; y?: string | null }, id: string) => (!id ? "🦸 renfort (en fin de ronde)" : poolOf(id) !== x.x && poolOf(id) !== x.y ? `🦸 ${tref(id).name}` : tref(id).name);
@@ -181,6 +181,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
               return null;
             })(),
             money: !!p?.money && (p.status === "todo" || p.status === "live"),
+            moneyX: moneyText(p?.moneyX),
             moneyTime: !!ts.moneyTime,
             // Recap (30/11) : toutes les rencontres de mon equipe, chaque duel vu de notre cote (nous, puis eux).
             recap: st.rounds.flatMap((r) => r.rencontres.filter((x) => x.x === mine.team.letter || x.y === mine.team.letter).map((x) => {
@@ -195,7 +196,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
                 matches: x.matches.map((p) => {
                   const ours = us0 ? p.a : p.b, theirs = us0 ? p.b : p.a;
                   const sets = p.sets ? (us0 ? p.sets : swapSets(p.sets)) : null;
-                  return { ours: nameIn(x, ours), theirs: nameIn(x, theirs), wave: p.wave, status: p.status, score: sets ? sets.map(([s1, s2]) => `${s1}-${s2}`).join(" ") : null, pts: flip(p.pts), me: ours === me.id, guest: !!p.guest, money: !!p.money };
+                  return { ours: nameIn(x, ours), theirs: nameIn(x, theirs), wave: p.wave, status: p.status, score: sets ? sets.map(([s1, s2]) => `${s1}-${s2}`).join(" ") : null, pts: flip(p.pts), me: ours === me.id, guest: !!p.guest, money: !!p.money, moneyX: moneyText(p.moneyX) };
                 }),
               };
             })),
@@ -209,7 +210,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
               matches: rc.matches.map((x) => {
                 const ours = mine.side === 0 ? x.a : x.b, theirs = mine.side === 0 ? x.b : x.a;
                 const sets = x.sets ? (mine.side === 0 ? x.sets : swapSets(x.sets)) : null;
-                return { ours: nameIn(rc, ours), theirs: nameIn(rc, theirs), wave: x.wave, status: x.status, score: sets ? sets.map(([s1, s2]) => `${s1}-${s2}`).join(" ") : null, pts: (mine.side === 0 ? x.pts : [x.pts[1], x.pts[0]]) as [number, number], me: ours === me.id, guest: !!x.guest, money: !!x.money };
+                return { ours: nameIn(rc, ours), theirs: nameIn(rc, theirs), wave: x.wave, status: x.status, score: sets ? sets.map(([s1, s2]) => `${s1}-${s2}`).join(" ") : null, pts: (mine.side === 0 ? x.pts : [x.pts[1], x.pts[0]]) as [number, number], me: ours === me.id, guest: !!x.guest, money: !!x.money, moneyX: moneyText(x.moneyX) };
               }),
             } : null,
             table: [...st.teams].sort((x, y) => x.group - y.group || (x.rank ?? 99) - (y.rank ?? 99) || x.lo - y.lo).map((t) => ({ letter: t.letter, coach: coachName(t.letter), pts: t.pts, rank: t.rank, lo: t.lo, hi: t.hi, group: t.group, record: `${t.won}-${t.drawn}-${t.lost}`, me: t.letter === mine.team.letter })),

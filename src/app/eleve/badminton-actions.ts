@@ -397,7 +397,7 @@ async function createTeamTournament(c: Ctx, sessionId: string, ids: string[], in
   }));
   // Points d'equipe (26/11) : les nouveaux tournois comptent les points marques (voir TeamScoring).
   // Renforts (30/11) : toujours pour les nouveaux tournois ; money time (30/11) : si le prof l'a coche.
-  const team = readTeamSettings({ ...raw, count: groups.length, coaches, scoring: "POINTS", guestHoles: true, moneyTime: raw.moneyTime === true });
+  const team = readTeamSettings({ ...raw, count: groups.length, coaches, scoring: "POINTS", guestHoles: true, moneyTime: raw.moneyTime === true, moneyClose: raw.moneyTime === true });
   const settings = readTourSettings({ sets: input.sets, points: input.points, deuce: input.deuce, cap: input.cap, team }, "TEAMS");
   const day = new Date().toLocaleDateString("fr-BE", { day: "2-digit", month: "2-digit", timeZone: "Europe/Brussels" });
   const t = await db.transaction(async (tx) => {
