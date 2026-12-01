@@ -342,8 +342,20 @@ const sortByElo = (xs: TourPlayer[]) => [...xs].sort((a, b) => b.elo - a.elo || 
 // ROTATION (27/11, Sartay : « pourquoi c'est toujours Mateo Van Der Kaa qui fait 2 matchs ? ») : ce « match en plus » va au
 // joueur de la petite equipe qui en a le MOINS fait jusqu'ici dans le tournoi (prior) ; a egalite, le plus proche en ELO.
 // Un match en plus deja joue ou commence (played : paires qui ont deja un match entre ces deux equipes) reste tel quel.
-export function pairUp(xs: TourPlayer[], ys: TourPlayer[], opts: { prior?: Map<string, number>; played?: Set<string> } = {}): { a: string; b: string; wave: 1 | 2 }[] {
-  const sx = sortByElo(xs), sy = sortByElo(ys);
+// JOUEUR EN TROP QUI TOURNE (Sartay 01/12, urgent : « pourquoi le dernier joueur, celui qui est en trop, joue toujours en
+// dernier ? c'est toujours les memes qui comptent double et toujours les memes qu'on attend ») : extraCount = combien de fois
+// chacun a deja ete « en trop » dans le tournoi ; le joueur en trop est celui de la grande equipe qui l'a ete le MOINS
+// (a egalite le plus petit ELO, comme avant) ; les autres se rencontrent par rang d'ELO. Sans extraCount : le plus petit ELO.
+export function pairUp(xs: TourPlayer[], ys: TourPlayer[], opts: { prior?: Map<string, number>; played?: Set<string>; extraCount?: (id: string) => number } = {}): { a: string; b: string; wave: 1 | 2 }[] {
+  let sx = sortByElo(xs), sy = sortByElo(ys);
+  const ex = opts.extraCount;
+  if (ex && sx.length !== sy.length && sx.length && sy.length) {
+    const bigOne = sx.length > sy.length ? sx : sy;
+    const k = Math.abs(sx.length - sy.length);
+    const extras = new Set([...bigOne].sort((p, q) => ex(p.studentId) - ex(q.studentId) || p.elo - q.elo || p.studentId.localeCompare(q.studentId)).slice(0, k).map((p) => p.studentId));
+    const re = [...bigOne.filter((p) => !extras.has(p.studentId)), ...bigOne.filter((p) => extras.has(p.studentId))];
+    if (sx.length > sy.length) sx = re; else sy = re;
+  }
   const n = Math.min(sx.length, sy.length);
   const out: { a: string; b: string; wave: 1 | 2 }[] = [];
   for (let i = 0; i < n; i++) out.push({ a: sx[i].studentId, b: sy[i].studentId, wave: 1 });
@@ -457,6 +469,7 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
     money.pts = [Math.round(money.pts[0] * f), Math.round(money.pts[1] * f)];
   };
   const extraUses = new Map<string, number>(); // matchs en plus deja attribues (rotation, 27/11), ronde apres ronde
+  const extraRoles = new Map<string, number>(); // fois « en trop » (match de renfort), ronde apres ronde (01/12, ts.rotateFrom)
 
   // guests : renforts de la ronde (joueur en trop → renfort ; null = aucun possible, regle d'avant ; absent = pas encore
   // choisi). probe : premier passage (on regarde la ronde sans rien compter).
@@ -477,7 +490,8 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
     const begun = times.length ? Math.min(...times) : null;
     const xs = withSubs(x, membersAt(x, begun), sx), ys = withSubs(y, membersAt(y, begun), sy);
     const playedPairs = new Set(live.filter((m) => (xi.has(m.playerAId) && yi.has(m.playerBId)) || (yi.has(m.playerAId) && xi.has(m.playerBId))).map((m) => pairKey(m.playerAId, m.playerBId)));
-    const planned = pairUp(xs, ys, { prior: extraUses, played: playedPairs });
+    const rotate = ts.guestHoles && ts.rotateFrom > 0 && round >= ts.rotateFrom;
+    const planned = pairUp(xs, ys, { prior: extraUses, played: playedPairs, ...(rotate ? { extraCount: (id: string) => extraRoles.get(id) ?? 0 } : {}) });
     const bigX = xs.length > ys.length;
     const pairing = (a: string, b: string, wave: 1 | 2, pool: BmMatch[], guest: boolean): TeamPairing => {
       const raw = pairingOf(a, b, pool);
@@ -497,6 +511,7 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
       return pairing(a, b, wave, regular, false);
     });
     if (!probe) for (const p of list) if (p.wave === 2 && !p.guest) { const sm = bigX ? p.b : p.a; extraUses.set(sm, (extraUses.get(sm) ?? 0) + 1); }
+    if (!probe) for (const p of list) if (p.wave === 2 && p.guest) { const e = bigX ? p.a : p.b; if (e) extraRoles.set(e, (extraRoles.get(e) ?? 0) + 1); }
     if (ts.moneyTime) markMoney(list);
     const pts: [number, number] = [list.reduce((t, p) => t + p.pts[0], 0), list.reduce((t, p) => t + p.pts[1], 0)];
     const wins: [number, number] = [list.filter((p) => p.winner === "A").length, list.filter((p) => p.winner === "B").length];

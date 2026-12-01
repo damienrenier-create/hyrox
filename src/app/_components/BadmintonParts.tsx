@@ -323,7 +323,8 @@ export function LiveBoard({ matchId, aName, bName, initialSets, initialTarget, r
   const dropSet = () => { if (sets.length <= 1 || !confirm(`Retirer le set ${sets.length} (${cur[0]}-${cur[1]}) et revenir au set précédent ?`)) return; setServer(null); change(sets.slice(0, -1)); };
   const restart = () => { if (!confirm(`Recommencer le match à ${head[0]}-${head[1]} ? (L'historique garde ce qui a été compté.)`)) return; setServer(null); change([[head[0], head[1]]]); };
   function cancelMatch() {
-    if (!confirm("Annuler ce match ? Il restera dans l'historique, barré, et ne comptera pas.")) return;
+    // Scouting (01/12, Sartay : « ajoute un bouton : annuler mon scouting ») : mauvais match, match qui ne commence pas…
+    if (!confirm(scouting ? "Annuler ton scouting ?\n\nIl ne comptera pas (ni les impacts, ni le score). À faire si tu t'es trompé de match ou si le match ne commence pas : tu pourras en choisir un autre." : "Annuler ce match ? Il restera dans l'historique, barré, et ne comptera pas.")) return;
     setError("");
     startFinish(async () => {
       const res = await cancelMatchAction(matchId);
@@ -485,7 +486,7 @@ Ton observation est enregistrée telle quelle (score noté : ${score}). C'est no
       <div className="flex flex-wrap gap-1.5">
         {sets.length > 1 && <button type="button" onClick={dropSet} disabled={finishing} className={btn.smGhost}>← Retirer ce set</button>}
         <button type="button" onClick={restart} disabled={finishing || (sets.length === 1 && fresh)} className={btn.smGhost}>↺ Recommencer à {head[0]}-{head[1]}</button>
-        <button type="button" onClick={cancelMatch} disabled={finishing} className={btn.smGhost}>✖ Annuler ce match</button>
+        <button type="button" onClick={cancelMatch} disabled={finishing} className={btn.smGhost}>{scouting ? "✖ Annuler mon scouting" : "✖ Annuler ce match"}</button>
       </div>
       <p className={ui.hint}>{scouting ? "Chaque impact est enregistré tout de suite : tu peux fermer et reprendre plus tard (« Mes scoutings en cours »)." : "Chaque point est enregistré tout de suite : tu peux fermer et reprendre plus tard (« Matchs que j'ai arbitrés »). À la fin du match, le score compte tout de suite ; les joueurs peuvent encore le corriger."}</p>
     </>
@@ -611,6 +612,7 @@ Ton observation est enregistrée telle quelle (score noté : ${score}). C'est no
           </div>
           {/* 30/11 (Sartay : « le bouton changer le joueur de place est trop discret : plus en valeur, et ecris dessus ») */}
           <button type="button" onClick={() => setFlip((f) => !f)} className="w-full rounded-xl border-2 border-accent bg-accent-soft text-accent-ink py-1.5 text-sm font-extrabold active:scale-[0.99] transition">⇅ Les joueurs changent de côté : inverser le terrain</button>
+          {scouting && <button type="button" onClick={cancelMatch} disabled={finishing} className="w-full text-xs font-bold text-danger-ink underline">✖ Annuler mon scouting (mauvais match, match qui ne commence pas…)</button>}
           {bets && <p className="text-center text-xs">🎯 Mises : {aName.split(" ")[0]} <b>{bets[0] ?? "—"}</b> · {bName.split(" ")[0]} <b>{bets[1] ?? "—"}</b> <span className="text-ink-3">(à annoncer avant le 1er point)</span></p>}
           {(error || rule?.endsAt || hasHead) && (
             <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-xs">

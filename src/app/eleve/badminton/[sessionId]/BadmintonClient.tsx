@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import type { BmPersonRef, BmSet, BmView } from "@/lib/badminton";
 import { THEME_KINDS, themeText, type BmTheme } from "@/lib/badminton-themes";
 import type { PairingStatus, TourKind } from "@/lib/badminton-tournament";
-import { badmintonPulseAction, recordMatchAction, startLiveMatchAction, startScoutingAction, startStrokeScoutAction, teamReadyAction } from "../../badminton-actions";
+import { badmintonPulseAction, cancelMatchAction, recordMatchAction, startLiveMatchAction, startScoutingAction, startStrokeScoutAction, teamReadyAction } from "../../badminton-actions";
 import { BM_ADVANCE, Countdown, LiveBoard, MatchCard, type LiveRule, type LiveScout, PersonPicker, SetsEditor, emptySets, resultText, setsReady } from "../../../_components/BadmintonParts";
 import { StrokeSheetForm } from "../../../_components/StrokeSheetForm";
 import { usePulse } from "../../../_components/usePulse";
@@ -492,6 +492,13 @@ function ScoutSection({ playFirst = false, strokesOn = false, matches, picks, re
   const who = (id: string | null) => roster.find((p) => p.id === id)?.name ?? "";
   const [starting, startScout] = useTransition();
   const [scoutErr, setScoutErr] = useState("");
+  // 01/12 (Sartay : « ajoute un bouton : annuler mon scouting ») : l'observation est annulee (gardee, barree, ne compte pas).
+  const [cancelErr, setCancelErr] = useState("");
+  const cancelObs = (id: string) => {
+    if (!confirm("Annuler ce scouting ?\n\nIl ne comptera pas. À faire si tu t'es trompé de match ou si le match ne commence pas : tu pourras en choisir un autre.")) return;
+    setCancelErr("");
+    startScout(async () => { const r = await cancelMatchAction(id); if ("error" in r) { setCancelErr(r.error); return; } onDone(); });
+  };
   // Ouvre en direct le match choisi (le scout tient le score en touchant les impacts).
   // UN joueur par scout (27/11, Sartay : « que le scout ne scoute pour le moment qu'un seul joueur de sa fiche »).
   const go = (p: ScoutPickView, player: { id: string; name: string }) => {
@@ -537,11 +544,11 @@ function ScoutSection({ playFirst = false, strokesOn = false, matches, picks, re
         {court && playFirst && <p className={cx(ui.muted, "rounded-xl bg-accent-soft/40 p-2")}>🏸 Joue d&apos;abord ton match : le scouting s&apos;ouvre pour toi dès qu&apos;il est fini.</p>}
         {court && !playFirst && picks && (
           <div className="rounded-xl bg-accent-soft/40 p-2 space-y-1.5">
-            {picks.length === 0 ? <p className={ui.muted}>📍 Pas encore de match sûr à scouter (on ne propose que ceux qui commencent après les matchs en cours) : reviens dans un moment.</p> : (
+            {picks.length === 0 ? <p className={ui.muted}>📍 Pas encore de match sûr à scouter : on ne propose qu&apos;un match dont les deux joueurs sont libres (ils ont fini leur match en cours). Reviens dans un moment.</p> : (
               <>
                 <p className="font-bold">📍 Match à scouter : {picks[0].a.name.split(" ")[0]} – {picks[0].b.name.split(" ")[0]} <span className="font-normal text-ink-2">· choisis UN joueur</span></p>
                 {impactButtons(picks[0])}
-                <p className={ui.hint}>{picks[0].label} · il commence après les matchs en cours : place-toi près du terrain avant le début. Tu suis ce joueur : où tombe chaque volant, et comment il gagne ou perd le point. Ce n&apos;est pas un arbitrage : le score est indicatif, il ne compte ni à l&apos;ELO ni au tournoi.</p>
+                <p className={ui.hint}>{picks[0].label}. Place-toi près du terrain avant le début. Tu suis ce joueur : où tombe chaque volant, et comment il gagne ou perd le point. Ce n&apos;est pas un arbitrage : le score est indicatif, il ne compte ni à l&apos;ELO ni au tournoi.</p>
                 {strokeButtons(picks[0])}
                 {strokesOn && <p className={ui.hint}>🏸 Ou suis UN joueur et note chacun de ses coups (un scout par joueur).</p>}
                 {picks.length > 1 && <p className={ui.hint}>Ou : {picks.slice(1).map((p) => <span key={`${p.a.id}|${p.b.id}`} className="mr-2 whitespace-nowrap">{[p.a, p.b].map((x) => <button key={x.id} type="button" disabled={starting} onClick={() => go(p, x)} className="underline mr-1">📍 {x.name.split(" ")[0]}</button>)}</span>)}</p>}
@@ -564,13 +571,15 @@ function ScoutSection({ playFirst = false, strokesOn = false, matches, picks, re
         {strokeResume.length > 0 && (
           <div className="space-y-1">
             <p className="font-bold text-sm">Mes scoutings de coups en cours</p>
-            {strokeResume.map((r) => <button key={r.id} type="button" onClick={() => onStrokes(r)} className={cx(btn.smGhost, "mr-1")}>↩ 🏸 coups de {r.playerName.split(" ")[0]} · reprendre</button>)}
+            {strokeResume.map((r) => <span key={r.id} className="inline-flex items-center gap-1 mr-2"><button type="button" onClick={() => onStrokes(r)} className={btn.smGhost}>↩ 🏸 coups de {r.playerName.split(" ")[0]} · reprendre</button><button type="button" disabled={starting} onClick={() => cancelObs(r.id)} className="text-xs font-bold text-danger-ink underline">✖ annuler</button></span>)}
+            {cancelErr && resume.length === 0 && <p className={ui.alertErr}>{cancelErr}</p>}
           </div>
         )}
         {resume.length > 0 && (
           <div className="space-y-1">
             <p className="font-bold text-sm">Mes scoutings en cours</p>
-            {resume.map((r) => <button key={r.id} type="button" onClick={() => onLive({ id: r.id, aName: r.aName, bName: r.bName, sets: r.sets, focus: r.focus ?? null })} className={cx(btn.smGhost, "mr-1")}>↩ {r.focus === 0 || r.focus === 1 ? <>📍 {(r.focus === 0 ? r.aName : r.bName).split(" ")[0]} (contre {(r.focus === 0 ? r.bName : r.aName).split(" ")[0]})</> : <>{r.aName.split(" ")[0]} – {r.bName.split(" ")[0]}</>} · reprendre</button>)}
+            {resume.map((r) => <span key={r.id} className="inline-flex items-center gap-1 mr-2"><button type="button" onClick={() => onLive({ id: r.id, aName: r.aName, bName: r.bName, sets: r.sets, focus: r.focus ?? null })} className={btn.smGhost}>↩ {r.focus === 0 || r.focus === 1 ? <>📍 {(r.focus === 0 ? r.aName : r.bName).split(" ")[0]} (contre {(r.focus === 0 ? r.bName : r.aName).split(" ")[0]})</> : <>{r.aName.split(" ")[0]} – {r.bName.split(" ")[0]}</>} · reprendre</button><button type="button" disabled={starting} onClick={() => cancelObs(r.id)} className="text-xs font-bold text-danger-ink underline">✖ annuler mon scouting</button></span>)}
+            {cancelErr && <p className={ui.alertErr}>{cancelErr}</p>}
           </div>
         )}
         {strokesOn && <>

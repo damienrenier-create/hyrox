@@ -397,12 +397,12 @@ async function createTeamTournament(c: Ctx, sessionId: string, ids: string[], in
   }));
   // Points d'equipe (26/11) : les nouveaux tournois comptent les points marques (voir TeamScoring).
   // Renforts (30/11) : toujours pour les nouveaux tournois ; money time (30/11) : si le prof l'a coche.
-  const team = readTeamSettings({ ...raw, count: groups.length, coaches, scoring: "POINTS", guestHoles: true, moneyTime: raw.moneyTime === true, moneyClose: raw.moneyTime === true, perDuel: true });
+  const team = readTeamSettings({ ...raw, count: groups.length, coaches, scoring: "POINTS", guestHoles: true, moneyTime: raw.moneyTime === true, moneyClose: raw.moneyTime === true, perDuel: true, rotateFrom: 1 });
   const settings = readTourSettings({ sets: input.sets, points: input.points, deuce: input.deuce, cap: input.cap, team }, "TEAMS");
   const day = new Date().toLocaleDateString("fr-BE", { day: "2-digit", month: "2-digit", timeZone: "Europe/Brussels" });
   const t = await db.transaction(async (tx) => {
     const launchGames = Object.fromEntries(ids.map((id) => [id, gamesOf(id)]));
-    const t = await tx.orm.public.BadmintonTournament.create({ sessionId, kind: "TEAMS", label: `Tournoi par équipes du ${day}`, settings: JSON.parse(JSON.stringify({ ...settings, fairCourts: true, seedCourts: true, renfortFirst: true, teamCompose: compose, launchGames })), createdById: c.userId });
+    const t = await tx.orm.public.BadmintonTournament.create({ sessionId, kind: "TEAMS", label: `Tournoi par équipes du ${day}`, settings: JSON.parse(JSON.stringify({ ...settings, fairCourts: true, seedCourts: true, renfortFirst: true, candidatesFirst: true, teamCompose: compose, launchGames })), createdById: c.userId });
     for (const p of players) await tx.orm.public.BadmintonTournamentPlayer.create({ tournamentId: t.id, studentId: p.studentId, pool: p.pool, seed: p.seed, elo: p.elo });
     return t;
   });

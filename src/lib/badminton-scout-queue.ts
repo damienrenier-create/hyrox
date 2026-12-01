@@ -5,18 +5,24 @@
 // Pendant un tournoi : les rencontres « a jouer » (ni en direct, ni encodees), dans l'ordre du tournoi, sans le scout
 // lui-meme ni un joueur parti. Un match deja pris par un autre scout (il l'a ouvert en direct) n'est plus « a jouer » :
 // deux scouts ne recoivent jamais le meme match.
-// - Par equipes : la ronde (et la vague) du prochain coup de sifflet.
-// - Tableau : le premier tour qui a encore des matchs a jouer.
-// - Poules (et handicap) : la ronde en cours de chaque poule, puis ses matchs en retard.
+// - Par equipes : la ronde en cours, puis la suivante.
+// - Tableau : le premier tour qui a encore des matchs a jouer, puis le suivant.
+// - Poules (et handicap) : la ronde en cours de chaque poule (et ses rattrapages), puis sa ronde suivante.
 //
 // 30/11 (Sartay : « pas au match qui suit mais celui d'apres : a cause de la latence, on propose souvent aux eleves de
 // scouter des matchs qui ont deja eu lieu » ; « pas grave si plusieurs joueurs scoutent le meme match, par contre il faut
-// etre sur que le match n'a pas eu lieu ») : on SAUTE le coup de sifflet en cours (ses matchs « a jouer » ont peut-etre deja
-// commence sans tableau en direct) et on propose le suivant : la vague d'apres (equipes), la ronde d'apres (poules, tableau).
-// Plus de rattrapages proposes (ils se jouent a tout moment). Rien a proposer : liste vide, plutot qu'un match deja joue.
+// etre sur que le match n'a pas eu lieu ») : jamais un match qui a peut-etre deja commence sans tableau en direct.
+//
+// 01/12 (Sartay, urgent : deux scouts envoyes a 15:19 sur Mathys – Gordon, un match de la ronde 2, alors que Mathys jouait
+// encore contre Hugo en ronde 1 : « programmer un match qui doit arriver et pas un match au hasard ») : un match propose a
+// ses DEUX joueurs LIBRES (ni en train de jouer, ni appeles sur un terrain), et c'est leur prochain match :
+// 1. un match de la ronde en cours qui ATTEND un terrain (terrains de l'app : il prendra le prochain terrain libere) ;
+// 2. sinon, un match de la ronde suivante dont les deux joueurs ont fini leur match de la ronde en cours.
+// Jamais un match dont un joueur joue encore ; rien de sur : liste vide (« reviens dans un moment »).
 import type { BmMatch } from "@/lib/badminton";
 import { teamsOf } from "@/lib/badminton-teams";
-import { bracketOf, poolsOf, type TourKind, type TourPlayer, type TourSettings } from "@/lib/badminton-tournament";
+import { tourCourts } from "@/lib/badminton-courts";
+import { bracketOf, pairKey, poolsOf, type TourKind, type TourPlayer, type TourSettings } from "@/lib/badminton-tournament";
 
 export type ScoutPick = { a: string; b: string; label: string };
 
@@ -43,43 +49,61 @@ export function dueNow(t: { kind: TourKind; players: TourPlayer[]; settings: Tou
   const r = pool.rounds.find((x) => x.n === pool.current);
   return [...(r?.pairings ?? []), ...pool.catchUp].some(pending);
 }
+
+type Duel = { a: string | null | undefined; b: string | null | undefined; status: string; label: string };
+
 // busy : paires deja observees par un autre scout (observation en cours) : jamais proposees deux fois.
 export function scoutQueue(t: { kind: TourKind; players: TourPlayer[]; settings: TourSettings }, matches: BmMatch[], scoutId: string, busy: Set<string> = new Set()): ScoutPick[] {
   const gone = new Set(t.players.filter((p) => p.gone).map((p) => p.studentId));
-  const ok = (a: string | null | undefined, b: string | null | undefined): boolean => !!a && !!b && a !== scoutId && b !== scoutId && !gone.has(a) && !gone.has(b);
+  const ok = (p: Duel): p is Duel & { a: string; b: string } => !!p.a && !!p.b && p.a !== scoutId && p.b !== scoutId && !gone.has(p.a) && !gone.has(p.b);
   const out: ScoutPick[] = [];
   const seen = new Set<string>();
-  const push = (a: string, b: string, label: string) => { const k = [a, b].sort().join("|"); if (!seen.has(k) && !busy.has(k)) { seen.add(k); out.push({ a, b, label }); } };
+  const add = (p: Duel & { a: string; b: string }, why: string) => {
+    const k = pairKey(p.a, p.b);
+    if (seen.has(k) || busy.has(k)) return false;
+    seen.add(k);
+    out.push({ a: p.a, b: p.b, label: `${p.label} · ${why}` });
+    return true;
+  };
+  let courts = new Map<string, string | null>();
+  try { courts = tourCourts(t, matches); } catch { /* sans terrains : seulement l'etape 2 */ }
+  const open = (p: Duel) => p.status === "todo" || p.status === "live";
+  const has = (p: Duel, id: string) => p.a === id || p.b === id;
+  // Attend un terrain : l'app ne lui en a pas encore donne (il n'a donc pas commence).
+  const waiting = (p: Duel) => p.status === "todo" && !!p.a && !!p.b && courts.has(pairKey(p.a, p.b)) && courts.get(pairKey(p.a, p.b)) === null;
+  // cur : la ronde en cours ; next : la suivante.
+  const offer = (cur: Duel[], next: Duel[]) => {
+    // En train de jouer, ou appele sur un terrain (terrain inconnu : on suppose qu'il joue) : pas libre.
+    const playing = (id: string) => cur.some((p) => has(p, id) && open(p) && !waiting(p));
+    const pendingNow = (id: string) => cur.some((p) => has(p, id) && open(p));
+    let found = false;
+    if (!cur.some((p) => has(p, scoutId) && open(p))) {
+      for (const p of cur) if (waiting(p) && ok(p) && !playing(p.a) && !playing(p.b)) found = add(p, "attend un terrain : il prend le prochain terrain libre") || found;
+    }
+    if (found || next.some((p) => has(p, scoutId) && open(p))) return;
+    for (const p of next) if (p.status === "todo" && ok(p) && !pendingNow(p.a) && !pendingNow(p.b)) add(p, "les deux joueurs ont fini leur match : il commence dès la fin de la ronde en cours");
+  };
   if (t.kind === "TEAMS") {
     const st = teamsOf(t.players, matches, t.settings);
     if (!st.next) return out;
-    const after = (r: number, w: number) => r > st.next!.round || (r === st.next!.round && w > st.next!.wave);
-    for (const r of st.rounds) for (const w of [1, 2] as const) {
-      if (!after(r.n, w)) continue;
-      // 30/11 : jamais un match de la vague ou le scout joue lui-meme.
-      if (r.rencontres.some((x) => x.matches.some((p) => p.wave === w && (p.a === scoutId || p.b === scoutId) && (p.status === "todo" || p.status === "live")))) continue;
-      for (const x of r.rencontres) for (const p of x.matches) if (p.wave === w && p.status === "todo" && ok(p.a, p.b)) push(p.a, p.b, `${r.label || `Ronde ${r.n}`}${w === 2 ? " (2e vague)" : ""} · ${x.stage ? `${x.stage} · ` : ""}équipes ${x.x} – ${x.y}`);
-      if (out.length) return out;
-    }
+    const duels = (n: number): Duel[] => (st.rounds.find((r) => r.n === n)?.rencontres ?? []).flatMap((x) => x.matches.map((p) => ({ a: p.a, b: p.b, status: p.status, label: `Ronde ${n} · ${x.stage ? `${x.stage} · ` : ""}équipes ${x.x} – ${x.y}` })));
+    offer(duels(st.next.round), duels(st.next.round + 1));
     return out;
   }
   if (t.kind === "BRACKET") {
     const br = bracketOf(t.players, matches);
     const cur = br.rounds.findIndex((r) => r.groups.some((g) => g.pairings.some((p) => p.status === "todo" || p.status === "live")));
     if (cur < 0) return out;
-    for (const r of br.rounds.slice(cur + 1)) {
-      if (r.groups.some((g) => g.pairings.some((p) => (p.a === scoutId || p.b === scoutId) && (p.status === "todo" || p.status === "live")))) continue;
-      for (const g of r.groups) for (const p of g.pairings) if (p.status === "todo" && ok(p.a, p.b)) push(p.a as string, p.b as string, `Tour ${r.n}`);
-      if (out.length) return out;
-    }
+    const duels = (k: number): Duel[] => (br.rounds[k]?.groups ?? []).flatMap((g) => g.pairings.map((p) => ({ a: p.a, b: p.b, status: p.status, label: `Tour ${br.rounds[k].n}` })));
+    offer(duels(cur), duels(cur + 1));
     return out;
   }
   const pools = poolsOf(t.players, matches, t.kind === "HANDICAP" ? t.settings : null, t.settings.poolLegs);
   for (const pool of pools) {
     if (pool.current === null) continue;
-    const r = pool.rounds.find((x) => x.n === pool.current! + 1);
-    if (r?.pairings.some((p) => (p.a === scoutId || p.b === scoutId) && (p.status === "todo" || p.status === "live"))) continue;
-    for (const p of r?.pairings ?? []) if (p.status === "todo" && ok(p.a, p.b)) push(p.a, p.b as string, `Poule ${pool.name} · ronde ${r!.n}`);
+    const at = (n: number): Duel[] => (pool.rounds.find((x) => x.n === n)?.pairings ?? []).map((p) => ({ a: p.a, b: p.b, status: p.status, label: `Poule ${pool.name} · ronde ${n}` }));
+    const late: Duel[] = pool.catchUp.map((p) => ({ a: p.a, b: p.b, status: p.status, label: `Poule ${pool.name} · rattrapage` }));
+    offer([...at(pool.current), ...late], at(pool.current + 1));
   }
   return out;
 }

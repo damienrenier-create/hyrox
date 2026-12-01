@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { END_STROKES } from "@/lib/badminton-scout";
 import { STROKE_OUTS, TOP_STROKES, strokeCounts, topStrokes, type StrokeOut, type StrokeTap } from "@/lib/badminton-strokes";
-import { endStrokeScoutAction, strokeBatchAction } from "@/app/eleve/badminton-actions";
+import { cancelMatchAction, endStrokeScoutAction, strokeBatchAction } from "@/app/eleve/badminton-actions";
 import { StrokeSheetForm } from "./StrokeSheetForm";
 import { btn, cx, ui } from "@/lib/ui";
 
@@ -80,6 +80,8 @@ export function StrokeScoutBoard({ obs, onClose }: { obs: StrokeResume; onClose:
     void flush();
   };
   const close = () => startEnd(async () => { await flush(); router.refresh(); onClose(); });
+  // 01/12 (Sartay : « ajoute un bouton : annuler mon scouting ») : mauvais match, match qui ne commence pas.
+  const cancel = () => { if (!confirm("Annuler ton scouting ?\n\nIl ne comptera pas (ni les coups notés, ni la fiche). À faire si tu t'es trompé de match ou si le match ne commence pas : tu pourras en choisir un autre.")) return; startEnd(async () => { const r = await cancelMatchAction(obs.id); if ("error" in r) { setError(r.error); return; } router.refresh(); onClose(); }); };
   const end = () => startEnd(async () => { if (!(await flush())) return; const r = await endStrokeScoutAction(obs.id); if ("error" in r) { setError(r.error); return; } router.refresh(); onClose(); });
   const top = topStrokes(counts);
   const shell = (content: React.ReactNode) => (typeof document === "undefined" ? null : createPortal(<div className="fixed inset-0 z-[70] bg-paper flex flex-col overflow-hidden">{content}</div>, document.body));
@@ -125,6 +127,7 @@ export function StrokeScoutBoard({ obs, onClose }: { obs: StrokeResume; onClose:
             </div>
           ))}
         </div>
+        <button type="button" disabled={ending} onClick={cancel} className="mt-2 w-full text-xs font-bold text-danger-ink underline">✖ Annuler mon scouting (mauvais match, match qui ne commence pas…)</button>
         <p className={`${ui.hint} mt-2`}>Un toucher par coup de {first} : le coup, et sur quoi il débouche. La plupart des coups « continuent » (colonne du milieu) ; le dernier de l&apos;échange le gagne ✅ ou le perd ❌.</p>
         {flash && <div className="pointer-events-none fixed inset-x-0 top-1/3 flex justify-center" role="status"><p className="rounded-full bg-ink/85 text-white font-display text-lg font-extrabold px-4 py-1.5 shadow-lg">{flash}</p></div>}
       </div>

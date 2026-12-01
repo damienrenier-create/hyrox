@@ -76,7 +76,7 @@ export type TeamReady = { round: number; wave: number; ids: string[] };
 // ELO = l'ancien calcul (ce que le vainqueur gagne a l'ELO, defaite 0), garde par les tournois lances avant le 26/11.
 export type TeamScoring = "ELO" | "POINTS";
 export const TEAM_WIN_BONUS = 10;
-export type TeamSettings = { count: number; format: TeamFormat; groups: number; mode: TeamMode; minutes: number; draw: TeamDraw; coaches: Record<string, string>; timer: TeamTimer | null; roundStarts: Record<string, number>; lateAt: Record<string, number>; away: Record<string, [number, number | null][]>; subs: TeamSub[]; ready: TeamReady | null; scoring: TeamScoring; guestHoles: boolean; moneyTime: boolean; moneyClose: boolean; perDuel: boolean; renfortCalls: Record<string, { accepted: string; at: number }> };
+export type TeamSettings = { count: number; format: TeamFormat; groups: number; mode: TeamMode; minutes: number; draw: TeamDraw; coaches: Record<string, string>; timer: TeamTimer | null; roundStarts: Record<string, number>; lateAt: Record<string, number>; away: Record<string, [number, number | null][]>; subs: TeamSub[]; ready: TeamReady | null; scoring: TeamScoring; guestHoles: boolean; moneyTime: boolean; moneyClose: boolean; perDuel: boolean; rotateFrom: number; renfortCalls: Record<string, { accepted: string; at: number }> };
 export const TEAM_COUNTS = [2, 3, 4, 5, 6, 8] as const;
 export const TEAM_GROUPS = [1, 2, 3, 4] as const;
 export const TEAM_MINUTES = [3, 4, 5, 6, 7, 8, 10, 12, 15] as const;
@@ -98,7 +98,7 @@ export function readTeamSettings(raw: unknown): TeamSettings {
   });
   const rd = o.ready && typeof o.ready === "object" ? (o.ready as Record<string, unknown>) : null;
   const ready = rd && Number(rd.round) >= 1 ? { round: Number(rd.round), wave: Number(rd.wave) === 2 ? 2 : 1, ids: Array.isArray(rd.ids) ? [...new Set(rd.ids.filter((x): x is string => typeof x === "string"))] : [] } : null;
-  return { count, format: o.format === "BRACKET" ? "BRACKET" : "LEAGUE", groups, mode: o.mode === "TIME" ? "TIME" : "POINTS", minutes, draw: o.draw === "ELO" ? "ELO" : "HALF", coaches, timer, roundStarts: numMap(o.roundStarts), lateAt: numMap(o.lateAt), away, subs, ready, scoring: o.scoring === "POINTS" ? "POINTS" : "ELO", guestHoles: o.guestHoles === true, moneyTime: o.moneyTime === true, moneyClose: o.moneyClose === true, perDuel: o.perDuel === true, renfortCalls: Object.fromEntries(Object.entries(o.renfortCalls && typeof o.renfortCalls === "object" ? (o.renfortCalls as Record<string, unknown>) : {}).flatMap(([k, v]) => { const r = v && typeof v === "object" ? (v as Record<string, unknown>) : null; return r && typeof r.accepted === "string" ? [[k, { accepted: r.accepted, at: Number(r.at) || 0 }]] : []; })) };
+  return { count, format: o.format === "BRACKET" ? "BRACKET" : "LEAGUE", groups, mode: o.mode === "TIME" ? "TIME" : "POINTS", minutes, draw: o.draw === "ELO" ? "ELO" : "HALF", coaches, timer, roundStarts: numMap(o.roundStarts), lateAt: numMap(o.lateAt), away, subs, ready, scoring: o.scoring === "POINTS" ? "POINTS" : "ELO", guestHoles: o.guestHoles === true, moneyTime: o.moneyTime === true, moneyClose: o.moneyClose === true, perDuel: o.perDuel === true, rotateFrom: Number.isInteger(Number(o.rotateFrom)) && Number(o.rotateFrom) >= 1 ? Number(o.rotateFrom) : 0, renfortCalls: Object.fromEntries(Object.entries(o.renfortCalls && typeof o.renfortCalls === "object" ? (o.renfortCalls as Record<string, unknown>) : {}).flatMap(([k, v]) => { const r = v && typeof v === "object" ? (v as Record<string, unknown>) : null; return r && typeof r.accepted === "string" ? [[k, { accepted: r.accepted, at: Number(r.at) || 0 }]] : []; })) };
 }
 // Retardataires d'un tournoi de poules (settings.late : leurs identifiants).
 // Joueurs partis avant la fin du tournoi (settings.gone, 12/11 : « il part seulement avant la fin du tournoi ») : leurs
@@ -114,7 +114,7 @@ export const readTourKind = (v: unknown): TourKind => (v === "BRACKET" || v === 
 // changer le score final, et meme pour certains matchs ; par defaut pas de 2 points d'ecart, le premier au score gagne ;
 // option 2 points d'ecart, eventuellement plafonnee ») : points = objectif par defaut ; poolPoints[poule] et
 // matchPoints[paire] le remplacent ; deuce = 2 points d'ecart ; cap = plafond (0 = sans).
-export type TourSettings = { sets: 1 | 2 | 3; points: number; poolSize: number; poolCount: number; eloPerPoint: number; deuce: boolean; cap: number; poolPoints: Record<string, number>; matchPoints: Record<string, number>; calibration: HandicapCalibration | null; matchHandicap: Record<string, MatchHandicap>; launchGames: Record<string, number>; poolLegs: Record<string, number>; team: TeamSettings | null; pairRules: Record<string, PairRule>; courts: number; perCourt: 1 | 2; fairCourts: boolean; noCourts: boolean; seedCourts: boolean };
+export type TourSettings = { sets: 1 | 2 | 3; points: number; poolSize: number; poolCount: number; eloPerPoint: number; deuce: boolean; cap: number; poolPoints: Record<string, number>; matchPoints: Record<string, number>; calibration: HandicapCalibration | null; matchHandicap: Record<string, MatchHandicap>; launchGames: Record<string, number>; poolLegs: Record<string, number>; team: TeamSettings | null; pairRules: Record<string, PairRule>; courts: number; perCourt: 1 | 2; fairCourts: boolean; noCourts: boolean; seedCourts: boolean; candidatesFirst: boolean };
 // Contraintes d'UN match (Sartay 26/11 soir : « un prof peut choisir pour la lecon OU pour des matchs en particulier ») :
 // true / false = impose pour ce match, absent = comme la lecon. Cle = pairKey.
 export type PairRule = { handicap?: boolean; bet?: boolean; theme?: boolean };
@@ -122,9 +122,12 @@ export type PairRule = { handicap?: boolean; bet?: boolean; theme?: boolean };
 // fairCourts (30/11) : repartition equitable des terrains (badminton-courts.ts), pour les tournois lances depuis le 30/11.
 // noCourts (30/11, Sartay : « pouvoir decocher la possibilite d'attribuer un terrain ») : aucun numero de terrain.
 // seedCourts (30/11) : les tetes de serie sur les terrains preferes de Sartay (COURT_PREFS), tournois lances depuis le 30/11 15:40.
-function readCourts(o: Record<string, unknown>): { courts: number; perCourt: 1 | 2; fairCourts: boolean; noCourts: boolean; seedCourts: boolean } {
+// candidatesFirst (01/12 16h) : les duels des candidats renforts d'abord (badminton-courts.ts `renfortFirst`). L'ancienne cle
+// `renfortFirst` (posee depuis le 01/12 12h25) n'etait jamais lue ici : elle reste ignoree, pour ne pas deplacer les terrains
+// d'un tournoi en cours.
+function readCourts(o: Record<string, unknown>): { courts: number; perCourt: 1 | 2; fairCourts: boolean; noCourts: boolean; seedCourts: boolean; candidatesFirst: boolean } {
   const n = Number(o.courts);
-  return { courts: Number.isInteger(n) && n >= 1 && n <= 20 ? n : 8, perCourt: Number(o.perCourt) === 2 ? 2 : 1, fairCourts: o.fairCourts === true, noCourts: o.noCourts === true, seedCourts: o.seedCourts === true };
+  return { courts: Number.isInteger(n) && n >= 1 && n <= 20 ? n : 8, perCourt: Number(o.perCourt) === 2 ? 2 : 1, fairCourts: o.fairCourts === true, noCourts: o.noCourts === true, seedCourts: o.seedCourts === true, candidatesFirst: o.candidatesFirst === true };
 }
 export function readPairRules(v: unknown): Record<string, PairRule> {
   const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};

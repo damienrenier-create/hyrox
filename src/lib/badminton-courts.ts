@@ -98,7 +98,7 @@ export function assignCourts(groups: CourtGroup[], cs: CourtSettings, fair = fal
 // de son equipe : ses renforts possibles sont les plus faibles des autres equipes, libres plus tot). Ordre fixe pour tout le
 // tournoi : un match ne change jamais de terrain en cours de ronde.
 export function renfortFirst(t: { players: TourPlayer[]; settings: TourSettings }): boolean {
-  if ((t.settings as { renfortFirst?: boolean }).renfortFirst !== true) return false;
+  if (t.settings.candidatesFirst !== true) return false;
   const sizes = new Map<string, number>();
   for (const p of t.players) sizes.set(p.pool, (sizes.get(p.pool) ?? 0) + 1);
   return new Set(sizes.values()).size > 1;
@@ -143,6 +143,12 @@ function teamCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSe
   const scoreAt = (id: string | null) => { const m = id ? byId.get(id) : undefined; const sc = m ? m.events.filter((e) => e.kind === "SCORE").map((e) => e.at) : []; return sc.length ? Math.min(...sc) : 0; };
   const timed = (t.settings as { team?: { mode?: string } }).team?.mode === "TIME";
   const reverse = renfortFirst(t);
+  // Candidats d'abord (01/12 16h, joueur en trop qui tourne) : les duels des joueurs les plus proches en ELO des joueurs en trop
+  // de la ronde passent en premier (ils seront libres les premiers pour le match de renfort). Ordre fixe pour la ronde.
+  const eloOf = (id: string) => t.players.find((p) => p.studentId === id)?.elo ?? 1000;
+  const extrasElo = r.rencontres.flatMap((x) => x.matches.filter((p) => p.guest).map((p) => eloOf(p.a || p.b)));
+  const near = (p: { a: string; b: string }) => Math.min(...[p.a, p.b].flatMap((id) => extrasElo.map((e) => Math.abs(eloOf(id) - e))));
+  const byCandidates = <P extends { a: string; b: string }>(w: P[]) => (extrasElo.length ? [...w].sort((p, q) => near(p) - near(q)) : [...w].reverse());
   type D = { key: string; ri: number; order: number; avail: number | null; done: number };
   const duels: D[] = [];
   const total1 = r.rencontres.flatMap((x) => x.matches.filter((p) => p.wave === 1 && !p.guest && p.status !== "gone"));
@@ -150,7 +156,7 @@ function teamCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSe
   r.rencontres.forEach((x, ri) => {
     if (x.status === "bye" || x.status === "wait") return;
     const w1 = x.matches.filter((p) => p.wave === 1 && !p.guest && p.status !== "gone" && p.a && p.b);
-    (reverse ? [...w1].reverse() : w1).forEach((p, i) => duels.push({ key: pairKey(p.a, p.b), ri, order: i, avail: 0, done: scoreAt(p.matchId) }));
+    (reverse ? byCandidates(w1) : w1).forEach((p, i) => duels.push({ key: pairKey(p.a, p.b), ri, order: i, avail: 0, done: scoreAt(p.matchId) }));
     x.matches.filter((p) => p.wave === 2 && p.status !== "gone" && p.a && p.b).forEach((p, i) => {
       let avail: number | null;
       if (timed) avail = wave1End;
