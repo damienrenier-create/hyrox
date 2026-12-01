@@ -83,7 +83,7 @@ function done(sessionId: string | null) {
 // Tournoi par equipes (24/11) : le match doit etre un match d'une rencontre encore a jouer ; au temps, pas d'objectif
 // (le score au coup de sifflet) et la fin du chrono en cours.
 // guest (30/11) : le match est celui d'un MERCENAIRE (ronde, joueur en trop) : une ligne GUEST est ajoutee au match.
-async function tournamentFor(c: Ctx, a: string, b: string): Promise<{ id: string; start: BmSet | null; points: number; deuce: boolean; cap: number; sets: 1 | 2 | 3; endsAt?: number; pair?: PairRule | null; eloPerPoint?: number; guest?: { round: number; extra: string } | null } | null> {
+async function tournamentFor(c: Ctx, a: string, b: string): Promise<{ id: string; start: BmSet | null; points: number; deuce: boolean; cap: number; sets: 1 | 2 | 3; endsAt?: number; pair?: PairRule | null; eloPerPoint?: number; guest?: { round: number; extra: string; readyAt?: number } | null } | null> {
   if (!c.session) return null;
   const t = activeTournament(await loadTournaments(c.session.id));
   const tm = t ? await loadTournamentMatches(t.id) : [];

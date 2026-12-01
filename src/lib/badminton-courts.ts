@@ -104,30 +104,10 @@ export function renfortFirst(t: { players: TourPlayer[]; settings: TourSettings 
   return new Set(sizes.values()).size > 1;
 }
 // Les groupes d'un tournoi : poules (ronde en cours + rattrapages), rencontres d'equipes (prochaine vague), blocs du tableau.
-export function courtGroups(t: { kind: TourKind; players: TourPlayer[]; settings: TourSettings }, matches: BmMatch[], fair = false): CourtGroup[] {
+export function courtGroups(t: { kind: TourKind; players: TourPlayer[]; settings: TourSettings }, matches: BmMatch[]): CourtGroup[] {
   // Rencontres reelles (deux joueurs connus, ni repos ni attente du tour precedent).
   const real = (list: { a: string | null | undefined; b: string | null | undefined; status: PairingStatus }[]): Pair[] => list.flatMap((p) => (typeof p.a === "string" && typeof p.b === "string" && p.status !== "bye" && p.status !== "wait" ? [{ a: p.a, b: p.b, status: p.status }] : []));
-  if (t.kind === "TEAMS") {
-    const st = teamsOf(t.players, matches, t.settings);
-    if (!st.next) return [];
-    const r = st.rounds.find((x) => x.n === st.next!.round);
-    if (!r) return [];
-    const open = (p: Pair) => p.status === "todo" || p.status === "live" || p.status === "disputed";
-    const first = renfortFirst(t);
-    const groups = r.rencontres.map((x) => {
-      const wave = x.matches.filter((p) => p.wave === st.next!.wave);
-      // Renforts d'abord (01/12) : du plus petit ELO au plus grand (ordre fixe pour tout le tournoi).
-      const ps = real(first && st.next!.wave === 1 ? [...wave].reverse() : wave);
-      // Match de renfort dont le renfort est trouve PENDANT la ronde (01/12) : il prend le premier terrain libere de sa
-      // rencontre, sans attendre la fin de la ronde (en fin de liste : les autres matchs ne changent pas de terrain).
-      const guests = st.next!.wave === 1 ? real(x.matches.filter((p) => p.guest && p.wave === 2)) : [];
-      // fair (30/11, Sartay : « laisser le temps aux joueurs d'une meme equipe de jouer, d'arbitrer, de coacher et de
-      // scouter ; si toute l'equipe joue en meme temps ils n'en ont pas l'occasion ») : la moitie de la rencontre a la fois.
-      return { key: x.key, capacity: fair ? Math.max(1, Math.ceil(ps.length / 2)) : Math.max(1, ps.length), pairings: [...ps, ...guests], onlyGuest: !ps.some(open) && guests.some(open) };
-    });
-    // Une rencontre qui n'a plus que son match de renfort a jouer passe apres les autres (leurs terrains ne bougent pas).
-    return [...groups.filter((g) => !g.onlyGuest), ...groups.filter((g) => g.onlyGuest)].map(({ key, capacity, pairings }) => ({ key, capacity, pairings }));
-  }
+  if (t.kind === "TEAMS") return []; // tournoi par equipes : teamCourts (01/12)
   if (t.kind === "BRACKET") {
     const br = bracketOf(t.players, matches);
     return br.rounds.flatMap((r) => r.groups.map((g) => {
@@ -144,12 +124,92 @@ export function courtGroups(t: { kind: TourKind; players: TourPlayer[]; settings
   });
 }
 
+// TERRAINS DU TOURNOI PAR EQUIPES (Sartay 01/12 : « fais jouer les matchs de ronde en ronde ; que toutes les equipes soient
+// au meme niveau (tout en remplissant les terrains en priorite) »). Seule la ronde en cours joue (la suivante attend que
+// toutes les rencontres soient finies, voir teamMineOf). Pendant la ronde, l'app REJOUE ce qui s'est passe dans l'ordre du
+// temps : au debut, les terrains sont distribues un a un a la rencontre la moins avancee (part de ses duels deja lances), et
+// chaque terrain libere (score encode) va aussitot a la rencontre la moins avancee qui a encore un duel a lancer. Aucun
+// terrain vide tant qu'un duel de la ronde attend ; aucune rencontre ne prend d'avance sur les autres ; un match lance garde
+// son terrain (le passe ne change pas). Dans une rencontre, les duels partent dans l'ordre de l'horaire (renforts d'abord :
+// du plus petit ELO au plus grand). Matchs en plus / de renfort : des que leurs joueurs sont libres (au temps : apres la
+// 1re vague de toute la ronde, au 2e coup de sifflet).
+function teamCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSettings }, matches: BmMatch[], total: number): Map<string, number | null> {
+  const out = new Map<string, number | null>();
+  const st = teamsOf(t.players, matches, t.settings);
+  if (!st.next) return out;
+  const r = st.rounds.find((x) => x.n === st.next!.round);
+  if (!r) return out;
+  const byId = new Map(matches.map((m) => [m.id, m]));
+  const scoreAt = (id: string | null) => { const m = id ? byId.get(id) : undefined; const sc = m ? m.events.filter((e) => e.kind === "SCORE").map((e) => e.at) : []; return sc.length ? Math.min(...sc) : 0; };
+  const timed = (t.settings as { team?: { mode?: string } }).team?.mode === "TIME";
+  const reverse = renfortFirst(t);
+  type D = { key: string; ri: number; order: number; avail: number | null; done: number };
+  const duels: D[] = [];
+  const total1 = r.rencontres.flatMap((x) => x.matches.filter((p) => p.wave === 1 && !p.guest && p.status !== "gone"));
+  const wave1End = total1.every((p) => scoreAt(p.matchId) > 0) ? Math.max(0, ...total1.map((p) => scoreAt(p.matchId))) : null;
+  r.rencontres.forEach((x, ri) => {
+    if (x.status === "bye" || x.status === "wait") return;
+    const w1 = x.matches.filter((p) => p.wave === 1 && !p.guest && p.status !== "gone" && p.a && p.b);
+    (reverse ? [...w1].reverse() : w1).forEach((p, i) => duels.push({ key: pairKey(p.a, p.b), ri, order: i, avail: 0, done: scoreAt(p.matchId) }));
+    x.matches.filter((p) => p.wave === 2 && p.status !== "gone" && p.a && p.b).forEach((p, i) => {
+      let avail: number | null;
+      if (timed) avail = wave1End;
+      else if (p.guest) {
+        // Renfort trouve a tel moment (ligne GUEST du match, sinon l'etat de l'appel ; anciens matchs : leur creation).
+        const m = p.matchId ? byId.get(p.matchId) : undefined;
+        const kept = Number((m?.events.find((e) => e.kind === "GUEST")?.data as { readyAt?: unknown } | undefined)?.readyAt) || 0;
+        avail = kept || p.readyAt || m?.createdAt || null;
+      }
+      else {
+        // Le joueur qui joue deux fois (regle d'avant) : libre quand son 1er duel de la rencontre est encode.
+        const before = w1.filter((q) => q.a === p.a || q.b === p.a || q.a === p.b || q.b === p.b).map((q) => scoreAt(q.matchId));
+        avail = before.every((v) => v > 0) ? Math.max(0, ...before) : null;
+      }
+      duels.push({ key: pairKey(p.a, p.b), ri, order: 100 + i, avail, done: scoreAt(p.matchId) });
+    });
+  });
+  // Taille de chaque rencontre : TOUS ses duels prevus (renfort pas encore trouve, joueur parti compris) : elle ne change pas
+  // en cours de ronde, sinon la repartition passee serait recalculee et des matchs lances changeraient de terrain.
+  const totalIn = new Map<number, number>();
+  r.rencontres.forEach((x, ri) => totalIn.set(ri, x.matches.length));
+  const startedIn = new Map<number, number>();
+  const free = Array.from({ length: Math.max(1, total) }, (_, i) => i + 1);
+  const slot = new Map<string, number>();
+  const started = new Set<string>();
+  let waiting: D[] = duels.filter((d) => d.avail === 0);
+  const start = (d: D) => { started.add(d.key); startedIn.set(d.ri, (startedIn.get(d.ri) ?? 0) + 1); waiting = waiting.filter((w) => w !== d); };
+  const fill = () => {
+    while (free.length && waiting.length) {
+      const share = (d: D) => (startedIn.get(d.ri) ?? 0) / (totalIn.get(d.ri) ?? 1);
+      const d = [...waiting].sort((p, q) => share(p) - share(q) || (startedIn.get(p.ri) ?? 0) - (startedIn.get(q.ri) ?? 0) || p.ri - q.ri || p.order - q.order)[0];
+      slot.set(d.key, free.shift()!);
+      start(d);
+    }
+  };
+  fill();
+  // Evenements dans l'ordre du temps : fin d'un duel (score encode : son terrain se libere), puis duel qui devient jouable.
+  const events = [
+    ...duels.filter((d) => d.done > 0).map((d) => ({ at: d.done, kind: 0, d })),
+    ...duels.filter((d) => d.avail !== null && d.avail > 0).map((d) => ({ at: d.avail as number, kind: 1, d })),
+  ].sort((p, q) => p.at - q.at || p.kind - q.kind);
+  for (const e of events) {
+    if (e.kind === 0) {
+      const s = slot.get(e.d.key);
+      if (s !== undefined) { free.push(s); free.sort((p, q) => p - q); }
+      else if (!started.has(e.d.key)) start(e.d); // joue sans terrain attribue
+    } else if (!started.has(e.d.key) && !waiting.includes(e.d)) waiting.push(e.d);
+    fill();
+  }
+  for (const d of duels) if (!d.done && (d.avail !== null)) out.set(d.key, slot.get(d.key) ?? null);
+  return out;
+}
+
 // Le terrain de chaque rencontre du tournoi (cle pairKey) : son nom, ou null = en attente.
 export function tourCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSettings & { courts?: number; perCourt?: 1 | 2 } }, matches: BmMatch[]): Map<string, string | null> {
   const cs = readCourtSettings(t.settings);
   if ((t.settings as { noCourts?: boolean }).noCourts === true) return new Map(); // terrains decoches par le prof (30/11)
   const fair = (t.settings as { fairCourts?: boolean }).fairCourts === true;
   const seed = (t.settings as { seedCourts?: boolean }).seedCourts === true;
-  const slots = assignCourts(courtGroups(t, matches, fair), cs, fair);
+  const slots = t.kind === "TEAMS" ? teamCourts(t, matches, cs.courts * cs.perCourt) : assignCourts(courtGroups(t, matches), cs, fair);
   return new Map([...slots].map(([k, s]) => [k, s === null ? null : slotLabel(seed ? preferredSlot(s, cs) : s, cs.perCourt)]));
 }

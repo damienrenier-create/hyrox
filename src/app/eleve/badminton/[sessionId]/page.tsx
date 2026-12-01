@@ -132,7 +132,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
           where: mine.sub ? `remplaçant · équipe ${mine.team.letter}` : `équipe ${mine.team.letter}`,
           round: mine.round?.n ?? null,
           rounds: st.rounds.length,
-          status: p ? p.status : mine.finished ? "done" : mine.waiting ? "wait" : mine.resting ? "bye" : "done",
+          status: p ? p.status : mine.held ? "wait" : mine.finished ? "done" : mine.waiting ? "wait" : mine.resting ? "bye" : "done",
           opponent: opp ? tref(opp) : null,
           sets: p?.sets ? (meA ? p.sets : swapSets(p.sets)) : null,
           rank: mine.team.rank, of: st.teams.length, table: null, headStart: null, late: false, extra: [], poolDone: st.done, order: null,
@@ -155,6 +155,8 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
             tourId: tour.id,
             // Renfort (30/11) : mon adversaire en est un (et de quelle equipe), ou je le suis moi-meme ; pas encore choisi.
             guestWait: !!p?.guest && p.status === "wait",
+            // Ronde par ronde (01/12) : sa prochaine rencontre attend la fin de la ronde en cours pour toutes les equipes.
+            held: mine.held ? { round: st.next?.round ?? null } : null,
             mercenary: p?.guest && opp && mine.rencontre && poolOf(opp) !== mine.rencontre.x && poolOf(opp) !== mine.rencontre.y ? { name: tref(opp).name, from: poolOf(opp) ?? "?" } : null,
             iAmMercenary: !!mine.sub && !!p?.guest,
             renfortHow: p?.renfort ?? null,

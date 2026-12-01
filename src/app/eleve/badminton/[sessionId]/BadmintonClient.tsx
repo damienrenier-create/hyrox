@@ -43,6 +43,7 @@ export type TeamCardData = {
   stakes: { win: [number, number]; lose: [number, number]; draw: [number, number] | null; chance: number; need: string | null; scoring: "ELO" | "POINTS"; coef: number; target: number } | null;
   current: { pts: [number, number]; status: string; matches: { ours: string; theirs: string; wave: 1 | 2; status: PairingStatus; score: string | null; pts: [number, number]; me: boolean; guest?: boolean; money?: boolean }[] } | null;
   // Renforts et money time (30/11).
+  held?: { round: number | null } | null;
   guestWait?: boolean; mercenary?: { name: string; from: string } | null; iAmMercenary?: boolean; money?: boolean; moneyTime?: boolean;
   renfortHow?: "accepted" | "designated" | null;
   renfortRefresh?: { at: number; now: number } | null;
@@ -412,8 +413,10 @@ function TeamCard({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCar
       )}
       {t.status === "done" ? (
         <p className="text-sm"><b>{team.table.length && t.poolDone ? "Tournoi terminé !" : "Tu as joué tous tes matchs !"}</b>{t.poolDone && t.rank ? <> Ton équipe finit <b>{nth(t.rank)}</b> sur {t.of}.</> : " Encourage tes coéquipiers, ou arbitre un match."}</p>
+      ) : team.held ? (
+        <p className="text-sm">{team.roundLabel}{team.oppTeam ? <> · contre l&apos;équipe {team.oppTeam.letter} (👑 {team.oppTeam.coach})</> : null} : <b>ta rencontre commence dès que toutes les équipes ont fini la ronde {team.held.round ?? ""}</b> (les équipes avancent ensemble, ronde par ronde). En attendant : encourage, arbitre ou scoute !</p>
       ) : team.guestWait ? (
-        <p className="text-sm">{team.roundLabel} : <b>ton match se joue en fin de ronde.</b> Il manque un joueur à l&apos;équipe adverse : ton adversaire sera un <b>🦸 renfort</b>, un joueur d&apos;une autre équipe, de ton niveau, qui a déjà joué son match. Son nom s&apos;affichera ici dès que tous les matchs de la ronde seront finis.</p>
+        <p className="text-sm">{team.roundLabel} : <b>ton match se joue dès qu&apos;un renfort est libre.</b> Il manque un joueur à l&apos;équipe adverse : ton adversaire sera un <b>🦸 renfort</b>, un joueur d&apos;une autre équipe, de ton niveau, qui a déjà joué son match. Son nom s&apos;affichera ici dès qu&apos;un des joueurs les plus proches de ton niveau aura fini son match.</p>
       ) : t.status === "wait" ? (
         <p className="text-sm">{team.roundLabel} : <b>en attente</b> de la prochaine équipe adverse (une rencontre du tour précédent n&apos;est pas finie).</p>
       ) : t.status === "bye" ? (
