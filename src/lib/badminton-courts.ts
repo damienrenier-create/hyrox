@@ -91,6 +91,18 @@ export function assignCourts(groups: CourtGroup[], cs: CourtSettings, fair = fal
   return out;
 }
 
+// RENFORTS D'ABORD (Sartay 01/12, urgent : « le 4e de l'equipe n'a jamais de joueur pour l'aider, puisqu'il a un ELO faible
+// et que les ELO faibles n'ont pas encore joue ; faut faire jouer en premier les candidats potentiels au role de renfort ») :
+// tournoi par equipes lance depuis (settings.renfortFirst) dont les equipes n'ont pas toutes le meme nombre de joueurs au
+// lancement → dans chaque rencontre, les duels se jouent du plus petit ELO au plus grand (le joueur en trop est le plus faible
+// de son equipe : ses renforts possibles sont les plus faibles des autres equipes, libres plus tot). Ordre fixe pour tout le
+// tournoi : un match ne change jamais de terrain en cours de ronde.
+export function renfortFirst(t: { players: TourPlayer[]; settings: TourSettings }): boolean {
+  if ((t.settings as { renfortFirst?: boolean }).renfortFirst !== true) return false;
+  const sizes = new Map<string, number>();
+  for (const p of t.players) sizes.set(p.pool, (sizes.get(p.pool) ?? 0) + 1);
+  return new Set(sizes.values()).size > 1;
+}
 // Les groupes d'un tournoi : poules (ronde en cours + rattrapages), rencontres d'equipes (prochaine vague), blocs du tableau.
 export function courtGroups(t: { kind: TourKind; players: TourPlayer[]; settings: TourSettings }, matches: BmMatch[], fair = false): CourtGroup[] {
   // Rencontres reelles (deux joueurs connus, ni repos ni attente du tour precedent).
@@ -99,12 +111,22 @@ export function courtGroups(t: { kind: TourKind; players: TourPlayer[]; settings
     const st = teamsOf(t.players, matches, t.settings);
     if (!st.next) return [];
     const r = st.rounds.find((x) => x.n === st.next!.round);
-    return (r?.rencontres ?? []).map((x) => {
-      const ps = real(x.matches.filter((p) => p.wave === st.next!.wave));
+    if (!r) return [];
+    const open = (p: Pair) => p.status === "todo" || p.status === "live" || p.status === "disputed";
+    const first = renfortFirst(t);
+    const groups = r.rencontres.map((x) => {
+      const wave = x.matches.filter((p) => p.wave === st.next!.wave);
+      // Renforts d'abord (01/12) : du plus petit ELO au plus grand (ordre fixe pour tout le tournoi).
+      const ps = real(first && st.next!.wave === 1 ? [...wave].reverse() : wave);
+      // Match de renfort dont le renfort est trouve PENDANT la ronde (01/12) : il prend le premier terrain libere de sa
+      // rencontre, sans attendre la fin de la ronde (en fin de liste : les autres matchs ne changent pas de terrain).
+      const guests = st.next!.wave === 1 ? real(x.matches.filter((p) => p.guest && p.wave === 2)) : [];
       // fair (30/11, Sartay : « laisser le temps aux joueurs d'une meme equipe de jouer, d'arbitrer, de coacher et de
       // scouter ; si toute l'equipe joue en meme temps ils n'en ont pas l'occasion ») : la moitie de la rencontre a la fois.
-      return { key: x.key, capacity: fair ? Math.max(1, Math.ceil(ps.length / 2)) : ps.length, pairings: ps };
+      return { key: x.key, capacity: fair ? Math.max(1, Math.ceil(ps.length / 2)) : Math.max(1, ps.length), pairings: [...ps, ...guests], onlyGuest: !ps.some(open) && guests.some(open) };
     });
+    // Une rencontre qui n'a plus que son match de renfort a jouer passe apres les autres (leurs terrains ne bougent pas).
+    return [...groups.filter((g) => !g.onlyGuest), ...groups.filter((g) => g.onlyGuest)].map(({ key, capacity, pairings }) => ({ key, capacity, pairings }));
   }
   if (t.kind === "BRACKET") {
     const br = bracketOf(t.players, matches);

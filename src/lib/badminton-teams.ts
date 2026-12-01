@@ -493,26 +493,49 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
     const probe = pairs.map((p) => rencontre(p.x, p.y, n, p.stage, p.need, fixed, true));
     const holes = probe.flatMap((r) => r.matches.filter((p) => p.guest && p.status === "wait").map((p) => ({ e: p.a || p.b, r })));
     const roundOpen = probe.some((r) => r.matches.some((p) => !p.guest && (p.status === "todo" || p.status === "live")));
-    if (holes.length && !roundOpen) {
+    // RENFORT EN COURS DE RONDE (Sartay 01/12, urgent : « le 4e de l'equipe n'a jamais de joueur pour l'aider, puisqu'il a un
+    // ELO faible et que les ELO faibles n'ont pas encore joue ; faut faire jouer en premier les candidats potentiels au role
+    // de renfort ») : les duels des plus petits ELO passent en premier (ordre des terrains, badminton-courts.ts
+    // `renfortFirst`), et l'appel part DES QU'UN des 3 meilleurs candidats (les plus proches en ELO, qu'ils aient joue ou non)
+    // a fini son match de la ronde, sans attendre la fin de la ronde. Ronde finie : comme avant, n'importe qui de libre.
+    if (holes.length) {
       // Occupes : tout joueur qui a encore un match a jouer dans la ronde, y compris les autres joueurs en trop (ils n'ont pas joue).
       const busy = new Set(probe.flatMap((r) => r.matches.filter((p) => !settled(p)).flatMap((p) => [p.a, p.b]).filter(Boolean)));
       const used = new Set([...fixed.values()].filter((v): v is string => !!v));
       const eloOf = (id: string) => players.find((p) => p.studentId === id)?.elo ?? 1000;
-      // Fin de la ronde = la fin du dernier duel ordinaire ; l'appel dure RENFORT_CALL_MS a partir de la.
+      // Fin de la ronde = la fin du dernier duel ordinaire.
       const ends = probe.flatMap((r) => r.matches.filter((p) => !p.guest).map((p) => finishedAt(p.matchId)));
-      const until = (ends.length ? Math.max(...ends) : now) + RENFORT_CALL_MS;
+      const roundEnd = ends.length ? Math.max(...ends) : now;
+      const begins = probe.map((r) => r.begun).filter((v): v is number => v !== null);
+      // Libre depuis quand : la fin de son duel de la ronde (pas de duel cette ronde : le debut de la ronde).
+      const freeSince = (id: string): number | null => {
+        const t = probe.flatMap((r) => r.matches.filter((p) => !p.guest && (p.a === id || p.b === id)).map((p) => finishedAt(p.matchId)));
+        return t.length ? Math.max(...t) : begins.length ? Math.min(...begins) : null;
+      };
       const invited = new Set<string>(); // un joueur n'est appele que pour un seul trou a la fois
       for (const h of [...holes].sort((p, q) => eloOf(q.e) - eloOf(p.e) || p.e.localeCompare(q.e))) {
         const key = `${n}:${h.e}`;
         const here = new Set([h.r.x, h.r.y]);
         const cost = (p: TourPlayer) => Math.abs(p.elo - eloOf(h.e)) + 30 * (guestUses.get(p.studentId) ?? 0);
-        const free = (id: string) => { const p = players.find((q) => q.studentId === id); return !!p && !here.has(p.pool) && id !== h.e && !p.gone && !isAwayNow(id) && !busy.has(id) && !used.has(id); };
+        const eligible = (id: string) => { const p = players.find((q) => q.studentId === id); return !!p && !here.has(p.pool) && id !== h.e && !p.gone && !isAwayNow(id) && !used.has(id); };
+        const free = (id: string) => eligible(id) && !busy.has(id);
+        const byCost = (p: TourPlayer, q: TourPlayer) => cost(p) - cost(q) || p.studentId.localeCompare(q.studentId);
         // Il a repondu present (le premier) : il prend la place, s'il est toujours libre.
         const acc = ts.renfortCalls[key]?.accepted;
         if (acc && free(acc)) { fixed.set(h.e, acc); used.add(acc); howOf.set(key, "accepted"); continue; }
-        const top = players.filter((p) => free(p.studentId) && !invited.has(p.studentId)).sort((p, q) => cost(p) - cost(q) || p.studentId.localeCompare(q.studentId)).slice(0, RENFORT_CALL_SIZE).map((p) => p.studentId);
-        if (!top.length) { fixed.set(h.e, null); continue; } // personne de libre : regle d'avant
-        if (now >= until) { fixed.set(h.e, top[0]); used.add(top[0]); howOf.set(key, "designated"); continue; } // personne n'a repondu : le meilleur est designe
+        // Les 3 meilleurs candidats, libres ou pas : l'appel part quand l'un d'eux a fini son match.
+        const ideal = players.filter((p) => eligible(p.studentId) && !invited.has(p.studentId)).sort(byCost).slice(0, RENFORT_CALL_SIZE);
+        const ready = ideal.filter((p) => !busy.has(p.studentId)).map((p) => freeSince(p.studentId)).filter((v): v is number => v !== null && v > 0);
+        if (roundOpen && !ready.length) continue; // les meilleurs candidats jouent encore : on attend
+        const top = players.filter((p) => free(p.studentId) && !invited.has(p.studentId)).sort(byCost).slice(0, RENFORT_CALL_SIZE).map((p) => p.studentId);
+        if (!top.length) { if (!roundOpen) fixed.set(h.e, null); continue; } // personne de libre, ronde finie : regle d'avant
+        // L'appel dure RENFORT_CALL_MS a partir du moment ou le premier des meilleurs candidats a ete libre (ronde finie : au
+        // plus tard la fin de la ronde).
+        const start = ready.length ? Math.min(...ready, ...(roundOpen ? [] : [roundEnd])) : roundEnd;
+        const until = start + RENFORT_CALL_MS;
+        // Personne n'a repondu : le meilleur est designe, parmi ceux qui etaient libres a la fin de l'appel (un joueur qui finit
+        // son match plus tard ne lui prend jamais la place : le designe ne change plus).
+        if (now >= until) { const pick = players.filter((p) => free(p.studentId) && !invited.has(p.studentId) && (freeSince(p.studentId) ?? 0) <= until).sort(byCost)[0]?.studentId ?? top[0]; fixed.set(h.e, pick); used.add(pick); howOf.set(key, "designated"); continue; }
         for (const id of top) invited.add(id);
         callOf.set(key, { ids: top, until });
       }
