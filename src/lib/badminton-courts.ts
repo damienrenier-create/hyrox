@@ -133,7 +133,9 @@ export function courtGroups(t: { kind: TourKind; players: TourPlayer[]; settings
 // son terrain (le passe ne change pas). Dans une rencontre, les duels partent dans l'ordre de l'horaire (renforts d'abord :
 // du plus petit ELO au plus grand). Matchs en plus / de renfort : des que leurs joueurs sont libres (au temps : apres la
 // 1re vague de toute la ronde, au 2e coup de sifflet).
-function teamCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSettings }, matches: BmMatch[], total: number, now = Date.now()): Map<string, number | null> {
+// since (01/12 soir) : rempli, s'il est donne, avec le moment ou chaque duel a recu son terrain (scouting : le match qui a
+// commence le plus recemment).
+function teamCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSettings }, matches: BmMatch[], total: number, now = Date.now(), since?: Map<string, number>): Map<string, number | null> {
   const out = new Map<string, number | null>();
   const st = teamsOf(t.players, matches, t.settings, now);
   if (!st.next) return out;
@@ -243,6 +245,7 @@ function teamCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSe
       const share = (d: D) => (startedIn.get(d.ri) ?? 0) / (totalIn.get(d.ri) ?? 1);
       const d = [...pool].sort((p, q) => p.round - q.round || share(p) - share(q) || (startedIn.get(p.ri) ?? 0) - (startedIn.get(q.ri) ?? 0) || p.rk - q.rk || p.order - q.order)[0];
       slot.set(d.id, free.shift()!);
+      since?.set(d.key, at);
       start(d);
     }
   };
@@ -270,6 +273,16 @@ function teamCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSe
 }
 
 // Le terrain de chaque rencontre du tournoi (cle pairKey) : son nom, ou null = en attente.
+// Depuis quand chaque duel du tournoi par equipes a son terrain (01/12 soir, scouting « toujours une proposition » : le match
+// qui a commence le plus recemment). 0 = des le debut du tournoi. Autres tournois, ou sans terrains : vide.
+export function courtSince(t: { kind: TourKind; players: TourPlayer[]; settings: TourSettings & { courts?: number; perCourt?: 1 | 2 } }, matches: BmMatch[], now = Date.now()): Map<string, number> {
+  const since = new Map<string, number>();
+  if (t.kind !== "TEAMS" || (t.settings as { noCourts?: boolean }).noCourts === true) return since;
+  const cs = readCourtSettings(t.settings);
+  teamCourts(t, matches, cs.courts * cs.perCourt, now, since);
+  return since;
+}
+
 export function tourCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSettings & { courts?: number; perCourt?: 1 | 2 } }, matches: BmMatch[], now = Date.now()): Map<string, string | null> {
   const cs = readCourtSettings(t.settings);
   if ((t.settings as { noCourts?: boolean }).noCourts === true) return new Map(); // terrains decoches par le prof (30/11)

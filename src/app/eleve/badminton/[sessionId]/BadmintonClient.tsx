@@ -485,7 +485,8 @@ function TeamCard({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCar
 // Scouting (24/11) : choisir un match de la seance (en direct d'abord), puis le joueur a observer ; la fiche technique
 // (6 coups, 4 criteres chacun) s'ouvre ici. Un eleve ne remplit jamais sa propre fiche.
 // Pendant un tournoi, les prochains matchs a scouter (pas encore commences), donnes par le serveur (badminton-scout-queue.ts).
-export type ScoutPickView = { a: { id: string; name: string }; b: { id: string; name: string }; label: string };
+// court, started (01/12 soir) : son terrain, et s'il a deja commence (proposition « en cours »).
+export type ScoutPickView = { a: { id: string; name: string }; b: { id: string; name: string }; label: string; court?: string | null; started?: boolean };
 function ScoutSection({ playFirst = false, strokesOn = false, matches, picks, resume, strokeResume = [], strokeTaken = [], onStrokes, roster, sessionId, onLive, court, onDone }: { playFirst?: boolean; strokesOn?: boolean; strokeResume?: StrokeResume[]; strokeTaken?: string[]; onStrokes: (x: StrokeResume) => void; matches: BmView[]; picks: ScoutPickView[] | null; resume: { id: string; aName: string; bName: string; sets: BmSet[]; focus?: 0 | 1 | null }[]; roster: BmPersonRef[]; sessionId: string; onLive: (x: { id: string; aName: string; bName: string; sets: BmSet[] | null; focus?: 0 | 1 | null }) => void; court: boolean; onDone: () => void }) {
   const [pa, setPa] = useState<string | null>(null);
   const [pb, setPb] = useState<string | null>(null);
@@ -546,9 +547,9 @@ function ScoutSection({ playFirst = false, strokesOn = false, matches, picks, re
           <div className="rounded-xl bg-accent-soft/40 p-2 space-y-1.5">
             {picks.length === 0 ? <p className={ui.muted}>📍 Pas encore de match sûr à scouter : on ne propose qu&apos;un match dont les deux joueurs sont libres (ils ont fini leur match en cours). Reviens dans un moment.</p> : (
               <>
-                <p className="font-bold">📍 Match à scouter : {picks[0].a.name.split(" ")[0]} – {picks[0].b.name.split(" ")[0]} <span className="font-normal text-ink-2">· choisis UN joueur</span></p>
+                <p className="font-bold">📍 Match à scouter : {picks[0].a.name.split(" ")[0]} – {picks[0].b.name.split(" ")[0]}{picks[0].court ? <> · terrain {picks[0].court}</> : null} <span className="font-normal text-ink-2">· choisis UN joueur</span></p>
                 {impactButtons(picks[0])}
-                <p className={ui.hint}>{picks[0].label}. Place-toi près du terrain avant le début. Tu suis ce joueur : où tombe chaque volant, et comment il gagne ou perd le point. Ce n&apos;est pas un arbitrage : le score est indicatif, il ne compte ni à l&apos;ELO ni au tournoi.</p>
+                <p className={ui.hint}>{picks[0].label}. {picks[0].started ? <>Rejoins le terrain et note à partir de maintenant ; « 🏁 Fin » quand le match s&apos;arrête, même si ton score n&apos;est pas complet.</> : <>Place-toi près du terrain avant le début.</>} Tu suis ce joueur : où tombe chaque volant, et comment il gagne ou perd le point. Ce n&apos;est pas un arbitrage : le score est indicatif, il ne compte ni à l&apos;ELO ni au tournoi.</p>
                 {strokeButtons(picks[0])}
                 {strokesOn && <p className={ui.hint}>🏸 Ou suis UN joueur et note chacun de ses coups (un scout par joueur).</p>}
                 {picks.length > 1 && <p className={ui.hint}>Ou : {picks.slice(1).map((p) => <span key={`${p.a.id}|${p.b.id}`} className="mr-2 whitespace-nowrap">{[p.a, p.b].map((x) => <button key={x.id} type="button" disabled={starting} onClick={() => go(p, x)} className="underline mr-1">📍 {x.name.split(" ")[0]}</button>)}</span>)}</p>}

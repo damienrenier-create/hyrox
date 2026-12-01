@@ -19,7 +19,7 @@ import { bracketMineOf, bracketOf, formatText, liveRuleOf, mineOf, playersNow, p
 import { moneyLabel, moneyStakes, scaleStakes, scaledText, marginFor, readyState, renfortCallFor, scoreFor, teamFormatText, teamMineOf, teamStakes, teamsOf } from "@/lib/badminton-teams";
 import { sessionTheme } from "@/lib/badminton-themes";
 import { readScoutConfig, scoutTargetOf, scoutUnlocked, studentLayer } from "@/lib/badminton-scout";
-import { dueNow, scoutQueue } from "@/lib/badminton-scout-queue";
+import { dueNow, scoutInProgress, scoutQueue } from "@/lib/badminton-scout-queue";
 import { ScoutView } from "../../../_components/ScoutView";
 import { swapSets } from "@/lib/badminton";
 import type { TourCardData } from "./BadmintonClient";
@@ -339,7 +339,12 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
   const meTour = tourNow?.players.find((p) => p.studentId === me.id) ?? null;
   // Puis (30/11) : bloque seulement s'il doit jouer MAINTENANT (vague / ronde en cours) ; son match fini, il peut scouter.
   const playFirst = scoutOpen && !scoutCfg.unlocked.includes(me.id) && !!meTour && !meTour.gone && !!tourNow && dueNow(tourNow, tm, me.id);
-  const scoutNext = scoutOpen && tourNow && !playFirst ? scoutQueue(tourNow, tm, me.id).slice(0, 4) : null;
+  let scoutNext = scoutOpen && tourNow && !playFirst ? scoutQueue(tourNow, tm, me.id).slice(0, 4) : null;
+  // 01/12 soir (Sartay : « il doit toujours avoir une proposition de scout : soit le prochain match, soit celui qui a commence le
+  // plus recemment ») : pas de match sur a venir → les matchs en cours, le plus recent d'abord.
+  if (scoutNext && !scoutNext.length && tourNow) scoutNext = scoutInProgress(tourNow, tm, matches, me.id).slice(0, 4);
+  let pickCourts = new Map<string, string | null>();
+  if (scoutNext?.length && tourNow) { try { pickCourts = tourCourts(tourNow, tm); } catch { /* sans terrains */ } }
   // Mes observations en cours (a reprendre).
   const myAll = scoutOpen ? scoutingObs.filter((m) => m.createdById === me.id && matchState(m).status === "LIVE") : [];
   const myObs = myAll.filter((m) => !strokeScoutOf(m));
@@ -354,7 +359,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
     return { id: m.id, playerId: pid, playerName: obsNames.get(pid)?.name ?? "?", oppName: obsNames.get(pid === m.playerAId ? m.playerBId : m.playerAId)?.name ?? "?", taps };
   });
   const scoutNames = scoutNext?.length ? await peopleOf([], scoutNext.flatMap((p) => [p.a, p.b])) : new Map();
-  const scoutPicks = scoutNext ? scoutNext.map((p) => ({ a: { id: p.a, name: scoutNames.get(p.a)?.name ?? "?" }, b: { id: p.b, name: scoutNames.get(p.b)?.name ?? "?" }, label: p.label })) : null;
+  const scoutPicks = scoutNext ? scoutNext.map((p) => ({ a: { id: p.a, name: scoutNames.get(p.a)?.name ?? "?" }, b: { id: p.b, name: scoutNames.get(p.b)?.name ?? "?" }, label: p.label, court: pickCourts.get(pairKey(p.a, p.b)) ?? null, started: !!p.started })) : null;
   const scoutable = scoutOpen ? views.filter((v) => v.meSide === null && v.status !== "CANCELLED").sort((x, y) => Number(y.status === "LIVE") - Number(x.status === "LIVE") || y.createdAt - x.createdAt).slice(0, 15) : null;
   // Proposer d'arbitrer (30/11, Sartay : « les eleves au repos : un petit pop up pour leur proposer d'aller arbitrer un match
   // de leur poule ») : un match « a jouer » de ma poule (equipes : d'une autre rencontre), un arbitre par match. Present = une

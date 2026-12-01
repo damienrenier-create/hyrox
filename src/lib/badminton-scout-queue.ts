@@ -21,10 +21,12 @@
 // Jamais un match dont un joueur joue encore ; rien de sur : liste vide (« reviens dans un moment »).
 import type { BmMatch } from "@/lib/badminton";
 import { teamsOf } from "@/lib/badminton-teams";
-import { tourCourts } from "@/lib/badminton-courts";
+import { courtSince, tourCourts } from "@/lib/badminton-courts";
+import { matchState } from "@/lib/badminton";
 import { bracketOf, pairKey, poolsOf, type TourKind, type TourPlayer, type TourSettings } from "@/lib/badminton-tournament";
 
-export type ScoutPick = { a: string; b: string; label: string };
+// started (01/12 soir) : le match a deja commence (proposition « en cours », voir scoutInProgress).
+export type ScoutPick = { a: string; b: string; label: string; started?: boolean };
 
 // Le joueur doit-il jouer MAINTENANT ? (30/11, Sartay : « quand un eleve a fini son match, il faut evidemment lui laisser
 // la possibilite de scouter ».) Oui s'il a un match pas encore joue dans le coup de sifflet en cours (equipes : la vague en
@@ -114,4 +116,48 @@ export function scoutQueue(t: { kind: TourKind; players: TourPlayer[]; settings:
     offer([...at(pool.current), ...late], at(pool.current + 1));
   }
   return out;
+}
+
+// TOUJOURS UNE PROPOSITION (Sartay 01/12 soir : « un joueur qui scoute et qui ne joue pas le tournoi doit pouvoir scouter a
+// tout moment, il doit toujours avoir une proposition de scout : soit le prochain match, soit celui qui a commence le plus
+// recemment ») : quand aucun match sur n'est a venir (scoutQueue vide), les matchs EN COURS, le plus recemment commence
+// d'abord : un match arbitre en direct (son debut est connu), ou un duel du tournoi sur son terrain (equipes : depuis que
+// l'app le lui a donne ; poules et tableau : depuis la fin du match precedent de ses joueurs). Ni le scout lui-meme, ni un
+// joueur parti. live : les matchs de la seance (hors scouting), pour les directs.
+export function scoutInProgress(t: { kind: TourKind; players: TourPlayer[]; settings: TourSettings; createdAt?: number }, matches: BmMatch[], live: BmMatch[], scoutId: string, now = Date.now()): ScoutPick[] {
+  const gone = new Set(t.players.filter((p) => p.gone).map((p) => p.studentId));
+  const ok = (a: string | null | undefined, b: string | null | undefined): boolean => !!a && !!b && a !== scoutId && b !== scoutId && !gone.has(a) && !gone.has(b);
+  const hm = (ms: number) => new Date(ms).toLocaleTimeString("fr-BE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Brussels" });
+  const t0 = t.createdAt ?? 0;
+  const found = new Map<string, { a: string; b: string; at: number; label: string }>();
+  // 1. Les directs (un arbitre tient le score) : commences a la creation du match.
+  for (const m of live) {
+    if (matchState(m).status !== "LIVE" || !ok(m.playerAId, m.playerBId)) continue;
+    found.set(pairKey(m.playerAId, m.playerBId), { a: m.playerAId, b: m.playerBId, at: m.createdAt, label: `arbitré en direct depuis ${hm(m.createdAt)}` });
+  }
+  // 2. Les duels du tournoi sur leur terrain.
+  let courts = new Map<string, string | null>();
+  try { courts = tourCourts(t, matches, now); } catch { /* sans terrains */ }
+  const lastEnd = (id: string) => Math.max(t0, ...matches.filter((m) => (m.playerAId === id || m.playerBId === id) && m.events.some((e) => e.kind === "SCORE")).map((m) => Math.min(...m.events.filter((e) => e.kind === "SCORE").map((e) => e.at))));
+  let since = new Map<string, number>();
+  try { since = courtSince(t, matches, now); } catch { /* sans terrains */ }
+  const onCourt: { a: string; b: string; label: string }[] = [];
+  if (t.kind === "TEAMS") {
+    const st = teamsOf(t.players, matches, t.settings, now);
+    for (const r of st.rounds) for (const x of r.rencontres) for (const p of x.matches) if (p.status === "todo" || p.status === "live") onCourt.push({ a: p.a, b: p.b, label: `Ronde ${r.n} · équipes ${x.x} – ${x.y}` });
+  } else if (t.kind === "BRACKET") {
+    const br = bracketOf(t.players, matches);
+    for (const r of br.rounds) for (const g of r.groups) for (const p of g.pairings) if ((p.status === "todo" || p.status === "live") && p.a && p.b) onCourt.push({ a: p.a, b: p.b, label: `Tour ${r.n}` });
+  } else {
+    for (const pool of poolsOf(t.players, matches, t.kind === "HANDICAP" ? t.settings : null, t.settings.poolLegs)) for (const r of pool.rounds) for (const p of r.pairings) if ((p.status === "todo" || p.status === "live") && p.a && p.b) onCourt.push({ a: p.a, b: p.b as string, label: `Poule ${pool.name} · ronde ${r.n}` });
+  }
+  for (const p of onCourt) {
+    if (!ok(p.a, p.b)) continue;
+    const k = pairKey(p.a, p.b);
+    const court = courts.get(k);
+    if (!court || found.has(k)) continue; // pas de terrain : il ne joue pas encore
+    const at = since.has(k) ? Math.max(t0, since.get(k)!) : Math.max(lastEnd(p.a), lastEnd(p.b));
+    found.set(k, { a: p.a, b: p.b, at, label: `${p.label} · sur son terrain depuis ${hm(at || now)}` });
+  }
+  return [...found.values()].sort((p, q) => q.at - p.at).map((x) => ({ a: x.a, b: x.b, label: `${x.label} · déjà commencé`, started: true }));
 }
