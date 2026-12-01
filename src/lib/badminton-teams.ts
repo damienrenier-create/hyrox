@@ -24,6 +24,11 @@
 //   equipe, c'est que ses joueurs fassent mieux que ce que leur ELO annonce.)
 // - Rencontre gagnee : l'equipe qui a le plus de points, puis le plus de matchs gagnes ; sinon egalite (championnat) ou,
 //   au tableau, la plus grande difference de points joues, puis l'equipe la moins bien classee (moyenne d'ELO).
+// - POINTS AU CLASSEMENT (Sartay 01/12 : « ca n'a pas de sens de classer une equipe de 4 avec des equipes de 3 »,
+//   puis « oui » au ×¾) : une rencontre jouee en plus de duels que la plus petite equipe au lancement (4 contre 3, avec
+//   le renfort) compte, au classement, pour ce nombre de duels : ses points x 3/4 pour LES DEUX equipes (l'adversaire
+//   garde les points de son renfort). Le score de la rencontre et son vainqueur restent ceux des duels joues. Tournois
+//   lances depuis (ts.perDuel), et tous les tableaux (leurs places ne dependent pas des points).
 // - FORMATS : championnat (LEAGUE, chacune contre chacune, eventuellement en poules d'equipes ; classement aux points,
 //   puis rencontres gagnees, puis matchs gagnes) ou tableau (BRACKET, 1/8, 1/4, 1/2, finale ; les perdants jouent les
 //   places suivantes, chacun joue tous les tours).
@@ -319,10 +324,13 @@ export const MONEY_CLOSE_FACTOR = 1.5;
 export const MONEY_CLOSE_GAP = 15;
 export const moneyText = (f: number | undefined) => `×${String(f ?? 2).replace(".", ",")}`;
 export type RencontreStatus = "todo" | "live" | "done" | "bye" | "wait";
-export type Rencontre = { key: string; round: number; x: string | null | undefined; y: string | null | undefined; stage: string; matches: TeamPairing[]; pts: [number, number]; wins: [number, number]; status: RencontreStatus; winner: "X" | "Y" | "DRAW" | null; begun: number | null };
+// scaled (01/12) : points comptes au classement quand la rencontre a plus de duels que `base` (pts x base / duels).
+export type Rencontre = { key: string; round: number; x: string | null | undefined; y: string | null | undefined; stage: string; matches: TeamPairing[]; pts: [number, number]; wins: [number, number]; status: RencontreStatus; winner: "X" | "Y" | "DRAW" | null; begun: number | null; scaled?: { pts: [number, number]; duels: number; base: number } };
+export const scaledText = (sc: { duels: number; base: number }) => `ramené à ${sc.base} duels (×${sc.base}/${sc.duels})`;
 export type TeamRound = { n: number; label: string; rencontres: Rencontre[] };
 export type TeamMember = { id: string; seed: number; elo: number; pts: number; played: number; won: number; drawn: number; lost: number; late: boolean; away: boolean };
-export type TeamRow = { letter: string; coach: string; members: TeamMember[]; total: number; avg: number; pts: number; played: number; won: number; drawn: number; lost: number; matchesWon: number; group: number; rank: number | null; lo: number; hi: number };
+// pts = points au classement (rencontres ramenees au nombre de duels, 01/12) ; raw = points des duels joues.
+export type TeamRow = { letter: string; coach: string; members: TeamMember[]; total: number; avg: number; pts: number; raw: number; played: number; won: number; drawn: number; lost: number; matchesWon: number; group: number; rank: number | null; lo: number; hi: number };
 export type TeamsState = { format: TeamSettings["format"]; teams: TeamRow[]; rounds: TeamRound[]; groups: number; done: boolean; next: { round: number; wave: 1 | 2; matches: number } | null };
 
 const awayAt = (iv: [number, number | null][], t: number) => iv.some(([f, to]) => f <= t && (to === null || to > t));
@@ -372,6 +380,10 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
   });
   const initial = (l: string) => members(l).filter((p) => !ts.lateAt[p.studentId]);
   const avg0 = (l: string) => mean(initial(l).map((p) => p.elo));
+  // Points au classement (01/12) : nombre de duels de reference = la plus petite equipe au lancement.
+  const sizes = letters.map((l) => initial(l).length).filter((n) => n > 0);
+  const base = sizes.length ? Math.min(...sizes) : 0;
+  const perDuel = (ts.perDuel || ts.format === "BRACKET") && base > 0;
   // Remplacants (26/11) : a partir de sa ronde, le remplacant prend la place du joueur parti dans les rencontres de son
   // equipe (meme ELO de depart, donc meme adversaire) ; ses points vont a cette equipe.
   const subFor = (out: string, round: number): string | null => {
@@ -490,6 +502,8 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
     const wins: [number, number] = [list.filter((p) => p.winner === "A").length, list.filter((p) => p.winner === "B").length];
     // Une equipe sans joueur present : forfait, l'autre gagne.
     if (!list.length) return { key, round, x, y, stage, matches: [], pts, wins, status: "done", winner: xs.length ? "X" : ys.length ? "Y" : needWinner ? "X" : "DRAW", begun };
+    const duels = list.filter((p) => p.status !== "bye").length;
+    const scaled = perDuel && duels > base ? { pts: [Math.round((pts[0] * base) / duels), Math.round((pts[1] * base) / duels)] as [number, number], duels, base } : undefined;
     const status: RencontreStatus = list.every(settled) ? "done" : list.some((p) => p.status === "live") ? "live" : "todo";
     let winner: Rencontre["winner"] = null;
     if (status === "done") {
@@ -499,7 +513,7 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
         winner = diff ? (diff > 0 ? "X" : "Y") : avg0(x) !== avg0(y) ? (avg0(x) < avg0(y) ? "X" : "Y") : x < y ? "X" : "Y";
       }
     }
-    return { key, round, x, y, stage, matches: list, pts, wins, status, winner, begun };
+    return { key, round, x, y, stage, matches: list, pts, wins, status, winner, begun, ...(scaled ? { scaled } : {}) };
   };
 
   // Une ronde entiere (30/11, renforts) : un premier passage pour voir si la ronde est finie, puis le choix des
@@ -634,7 +648,8 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
       // Coach parti : le meilleur ELO encore present prend la couronne (le coach choisi la reprend s'il revient).
       letter: l, coach: coachOf(ts, l, here.length ? here : ms), members: memberRows,
       total: here.reduce((t, p) => t + p.elo, 0), avg: Math.round(mean(here.map((p) => p.elo))),
-      pts: mine.reduce((t, r) => t + r.pts[side(r)], 0),
+      pts: mine.reduce((t, r) => t + (r.scaled ?? r).pts[side(r)], 0),
+      raw: mine.reduce((t, r) => t + r.pts[side(r)], 0),
       played: done.length,
       won: done.filter((r) => r.winner === (side(r) === 0 ? "X" : "Y")).length,
       drawn: done.filter((r) => r.winner === "DRAW").length,

@@ -8,7 +8,7 @@ import { cx, ui } from "@/lib/ui";
 // rouge) »). Toutes les rencontres de mon equipe, dans l'ordre du tournoi, chaque duel nous (noir) – eux (rouge), puis ce
 // qui se joue : la rencontre en cours (score, matchs restants) et ce qu'elle change au classement ou au tableau.
 export type RecapDuel = { ours: string; theirs: string; wave: 1 | 2; status: PairingStatus; score: string | null; pts: [number, number]; me: boolean; guest?: boolean; money?: boolean; moneyX?: string };
-export type RecapRencontre = { key: string; round: number; label: string; stage: string; opp: { letter: string; coach: string } | null; status: string; pts: [number, number]; wins: [number, number]; result: "WIN" | "LOSS" | "DRAW" | null; matches: RecapDuel[] };
+export type RecapRencontre = { key: string; round: number; label: string; stage: string; opp: { letter: string; coach: string } | null; status: string; pts: [number, number]; wins: [number, number]; scaled?: { pts: [number, number]; text: string }; result: "WIN" | "LOSS" | "DRAW" | null; matches: RecapDuel[] };
 type Row = { letter: string; coach: string; pts: number; rank: number | null; lo: number; hi: number; group: number; record: string; me: boolean };
 
 export const OURS = "text-ink";
@@ -50,7 +50,7 @@ export function TeamRecap({ letter, coach, recap, table, groups, bracket }: { le
             </p>
             {left.length > 0 && <p>Il reste {left.length} match{left.length > 1 ? "s" : ""} : {left.map((d, i) => <span key={i}>{i > 0 && ", "}<span className={cx(OURS, d.me && "font-bold")}>{d.me ? "toi" : d.ours}</span> – <span className={THEIRS}>{d.theirs}</span></span>)}.</p>}
             {bracket && me && half !== null && <p>Gagnée : ton équipe jouera pour <b>{places(me.lo, half)}</b>. Perdue : pour <b>{places(half + 1, me.hi)}</b>.</p>}
-            {!bracket && me && <p>Au classement, chaque point de la rencontre compte : {above ? <>l&apos;équipe {above.letter}, juste devant, a <b>{above.pts} pts</b> ({above.pts - me.pts >= 0 ? `${above.pts - me.pts} de plus` : "autant"})</> : <>ton équipe est en tête</>}{below ? <> ; l&apos;équipe {below.letter}, juste derrière, a <b>{below.pts} pts</b></> : null}.</p>}
+            {!bracket && me && <p>Au classement, chaque point de la rencontre compte{cur.scaled ? <> ({cur.scaled.text}, pour les deux équipes)</> : null} : {above ? <>l&apos;équipe {above.letter}, juste devant, a <b>{above.pts} pts</b> ({above.pts - me.pts >= 0 ? `${above.pts - me.pts} de plus` : "autant"})</> : <>ton équipe est en tête</>}{below ? <> ; l&apos;équipe {below.letter}, juste derrière, a <b>{below.pts} pts</b></> : null}.</p>}
           </>
         ) : waiting ? (
           <p>En attente de la prochaine équipe adverse : une rencontre du tour précédent n&apos;est pas finie.</p>
@@ -67,7 +67,7 @@ export function TeamRecap({ letter, coach, recap, table, groups, bracket }: { le
           <details key={r.key} open={r === cur} className="rounded-xl border border-line bg-card px-2 py-1.5">
             <summary className="cursor-pointer text-sm">
               <b>{r.label || `Ronde ${r.round}`}</b>{r.stage ? ` · ${r.stage}` : ""} ·{" "}
-              {r.status === "bye" ? "repos" : r.opp ? <>contre <span className={THEIRS}>équipe {r.opp.letter}</span> · <b className={OURS}>{r.pts[0]}</b> – <b className={THEIRS}>{r.pts[1]}</b></> : "adversaire pas encore connu"}
+              {r.status === "bye" ? "repos" : r.opp ? <>contre <span className={THEIRS}>équipe {r.opp.letter}</span> · <b className={OURS}>{r.pts[0]}</b> – <b className={THEIRS}>{r.pts[1]}</b>{r.scaled && <span className="text-xs text-ink-3"> (au classement {r.scaled.pts[0]} – {r.scaled.pts[1]}, {r.scaled.text})</span>}</> : "adversaire pas encore connu"}
               {" "}{r.result === "WIN" ? "✅ gagnée" : r.result === "LOSS" ? "❌ perdue" : r.result === "DRAW" ? "🤝 égalité" : r.status === "live" ? "🔴 en cours" : r.status === "todo" ? "⏳ à jouer" : r.status === "wait" ? "⏳ en attente" : ""}
             </summary>
             {r.matches.length > 0 && (

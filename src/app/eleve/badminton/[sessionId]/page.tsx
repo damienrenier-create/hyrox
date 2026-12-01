@@ -16,7 +16,7 @@ import { loadEloBoard } from "@/lib/badminton-server";
 import type { BetData } from "./BetBox";
 import { readStrokeTap, strokeScoutOf } from "@/lib/badminton-strokes";
 import { bracketMineOf, bracketOf, formatText, liveRuleOf, mineOf, playersNow, poolsOf, ruleFor } from "@/lib/badminton-tournament";
-import { moneyText, scaleStakes, marginFor, readyState, renfortCallFor, scoreFor, teamFormatText, teamMineOf, teamStakes, teamsOf } from "@/lib/badminton-teams";
+import { moneyText, scaleStakes, scaledText, marginFor, readyState, renfortCallFor, scoreFor, teamFormatText, teamMineOf, teamStakes, teamsOf } from "@/lib/badminton-teams";
 import { sessionTheme } from "@/lib/badminton-themes";
 import { readScoutConfig, scoutTargetOf, scoutUnlocked, studentLayer } from "@/lib/badminton-scout";
 import { dueNow, scoutQueue } from "@/lib/badminton-scout-queue";
@@ -191,7 +191,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
               return {
                 key: x.key, round: r.n, label: r.label, stage: x.stage, status: x.status,
                 opp: opp ? { letter: opp, coach: coachName(opp) } : null,
-                pts: flip(x.pts), wins: flip(x.wins),
+                pts: flip(x.pts), wins: flip(x.wins), ...(x.scaled ? { scaled: { pts: flip(x.scaled.pts), text: scaledText(x.scaled) } } : {}),
                 result: x.winner === null ? null : x.winner === "DRAW" ? ("DRAW" as const) : (x.winner === "X") === us0 ? ("WIN" as const) : ("LOSS" as const),
                 matches: x.matches.map((p) => {
                   const ours = us0 ? p.a : p.b, theirs = us0 ? p.b : p.a;

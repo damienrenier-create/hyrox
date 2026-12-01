@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { COURT_COUNTS } from "@/lib/badminton-courts";
 import { HANDICAP_ELO_PER_POINT, POOL_NAMES, autoHandicap, TEAM_COUNTS, TEAM_GROUPS, TEAM_MINUTES, TOUR_CAPS, TOUR_ELO_PER_POINT, TOUR_KINDS, TOUR_POINTS, TOUR_POOL_COUNTS, TOUR_POOL_SIZES, bracketSize, calibrationText, groupsOfPlayers, handicapOf, makePlayers, pairKey, readTourSettings, reconcileGroups, seedOrder, type Bracket, type BracketPairing, type HandicapCalibration, type TeamDraw, type TeamFormat, type TeamMode, type TourKind, type TourPairing, type TourPlayer, type TourPool, type TourSettings } from "@/lib/badminton-tournament";
-import { MONEY_CLOSE_FACTOR, MONEY_CLOSE_GAP, makeTeams, moneyText, readyState, reconcileTeams, subCandidates, type Rencontre, type TeamCompose, type TeamPairing, type TeamsState } from "@/lib/badminton-teams";
+import { MONEY_CLOSE_FACTOR, MONEY_CLOSE_GAP, makeTeams, moneyText, readyState, reconcileTeams, scaledText, subCandidates, type Rencontre, type TeamCompose, type TeamPairing, type TeamsState } from "@/lib/badminton-teams";
 import { addLatePlayerAction, closeTournamentAction, createTournamentAction, moveTournamentAction, setPlayerGoneAction, setPlayersGoneAction, setTeamSubAction, setTournamentRuleAction, teamTimerAction } from "@/app/eleve/badminton-actions";
 import { btn, cx, ui } from "@/lib/ui";
 import { StudentName } from "../../_components/StudentName";
@@ -966,7 +966,7 @@ function TeamsBoard({ st, t, onRule }: { st: TeamsState; t: TourView; onRule?: O
           <tr key={r.letter} className="border-t border-line">
             <td className="p-1.5 tabular-nums text-ink-3">{r.rank ?? `${r.lo}-${r.hi}`}</td>
             <td className="p-1.5 font-bold">Équipe {r.letter} <span className="text-ink-3 text-xs font-normal">👑 {coach(r.letter)}</span></td>
-            <td className="p-1.5 text-right tabular-nums font-bold">{r.pts}</td>
+            <td className="p-1.5 text-right tabular-nums font-bold">{r.pts}{r.raw !== r.pts ? <span className="block text-xs font-normal text-ink-3">{r.raw} joués</span> : null}</td>
             {!bracket && <td className="p-1.5 text-right tabular-nums">{r.won}-{r.drawn}-{r.lost}</td>}
             <td className="p-1.5 text-right tabular-nums">{r.matchesWon}</td>
             <td className="p-1.5 text-right tabular-nums">{r.members.filter((m) => !m.away).length}</td>
@@ -974,6 +974,7 @@ function TeamsBoard({ st, t, onRule }: { st: TeamsState; t: TourView; onRule?: O
           </tr>
         ))}
       </tbody>
+      {rows.some((r) => r.raw !== r.pts) && <caption className="caption-bottom pt-1 text-left text-xs text-ink-3">Pts au classement : une rencontre jouée en plus de duels que la plus petite équipe (4 contre 3, avec le renfort) compte pour le même nombre de duels, pour les deux équipes (×3/4). Le vainqueur de la rencontre reste celui des duels joués.</caption>}
     </table>
   );
   const line = (p: TeamPairing) => {
@@ -1001,7 +1002,7 @@ function TeamsBoard({ st, t, onRule }: { st: TeamsState; t: TourView; onRule?: O
     return (
       <div key={x.key} className={cx("rounded-lg px-2 py-1.5 text-sm space-y-0.5", x.status === "done" ? "bg-paper" : "bg-accent-soft/40 border border-accent/40")}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p><b className={cx(x.winner === "X" && "text-success-ink")}>Équipe {x.x}</b> <span className="text-ink-3 text-xs">👑 {coach(x.x)}</span> <span className="font-display text-lg font-extrabold tabular-nums">{x.pts[0]} – {x.pts[1]}</span> <b className={cx(x.winner === "Y" && "text-success-ink")}>Équipe {x.y}</b> <span className="text-ink-3 text-xs">👑 {coach(x.y)}</span></p>
+          <p><b className={cx(x.winner === "X" && "text-success-ink")}>Équipe {x.x}</b> <span className="text-ink-3 text-xs">👑 {coach(x.x)}</span> <span className="font-display text-lg font-extrabold tabular-nums">{x.pts[0]} – {x.pts[1]}</span> <b className={cx(x.winner === "Y" && "text-success-ink")}>Équipe {x.y}</b> <span className="text-ink-3 text-xs">👑 {coach(x.y)}</span>{x.scaled && <span className="text-ink-3 text-xs"> · au classement {x.scaled.pts[0]} – {x.scaled.pts[1]}, {scaledText(x.scaled)}</span>}</p>
           <span className={cx(ui.chip, x.status === "done" ? ui.chipOk : ui.chipWarn)}>{x.stage ? `${x.stage} · ` : ""}{chip}</span>
         </div>
         {x.matches.map((p, i) => <div key={i}>{line(p)}</div>)}
@@ -1037,7 +1038,7 @@ function TeamsBoard({ st, t, onRule }: { st: TeamsState; t: TourView; onRule?: O
         <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {st.teams.map((tr) => (
             <div key={tr.letter} className="rounded-lg bg-paper px-2 py-1.5 text-sm">
-              <p className="font-bold">Équipe {tr.letter} · {tr.pts} pts</p>
+              <p className="font-bold">Équipe {tr.letter} · {tr.pts} pts{tr.raw !== tr.pts && <span className="font-normal text-xs text-ink-3"> au classement ({tr.raw} joués)</span>}</p>
               <ol>
                 {tr.members.map((m) => (
                   <li key={m.id} className={cx("flex justify-between gap-2", m.away && "text-ink-3")}>
