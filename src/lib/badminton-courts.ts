@@ -9,7 +9,7 @@
 // plus ; ceux qui n'ont pas de place ATTENDENT, et prennent dans l'ordre le terrain d'un match termine.
 import type { BmMatch } from "@/lib/badminton";
 import { bracketOf, pairKey, poolsOf, type PairingStatus, type TourKind, type TourPlayer, type TourSettings } from "@/lib/badminton-tournament";
-import { teamsOf } from "@/lib/badminton-teams";
+import { teamsOf, type TeamPairing } from "@/lib/badminton-teams";
 
 export const COURT_COUNTS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 export const DEFAULT_COURTS = 8;
@@ -149,8 +149,15 @@ function teamCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSe
   const extrasElo = r.rencontres.flatMap((x) => x.matches.filter((p) => p.guest).map((p) => eloOf(p.a || p.b)));
   const near = (p: { a: string; b: string }) => Math.min(...[p.a, p.b].flatMap((id) => extrasElo.map((e) => Math.abs(eloOf(id) - e))));
   const byCandidates = <P extends { a: string; b: string }>(w: P[]) => (extrasElo.length ? [...w].sort((p, q) => near(p) - near(q)) : [...w].reverse());
-  type D = { key: string; ri: number; order: number; avail: number | null; done: number };
+  // next : duel de la ronde SUIVANTE (voir plus bas), servi seulement quand la ronde en cours n'a plus rien en attente.
+  type D = { key: string; ri: number; order: number; avail: number | null; done: number; next?: boolean };
   const duels: D[] = [];
+  // Renfort trouve a tel moment (ligne GUEST du match, sinon l'etat de l'appel ; anciens matchs : leur creation).
+  const guestReady = (p: TeamPairing): number | null => {
+    const m = p.matchId ? byId.get(p.matchId) : undefined;
+    const kept = Number((m?.events.find((e) => e.kind === "GUEST")?.data as { readyAt?: unknown } | undefined)?.readyAt) || 0;
+    return kept || p.readyAt || m?.createdAt || null;
+  };
   const total1 = r.rencontres.flatMap((x) => x.matches.filter((p) => p.wave === 1 && !p.guest && p.status !== "gone"));
   const wave1End = total1.every((p) => scoreAt(p.matchId) > 0) ? Math.max(0, ...total1.map((p) => scoreAt(p.matchId))) : null;
   r.rencontres.forEach((x, ri) => {
@@ -160,12 +167,7 @@ function teamCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSe
     x.matches.filter((p) => p.wave === 2 && p.status !== "gone" && p.a && p.b).forEach((p, i) => {
       let avail: number | null;
       if (timed) avail = wave1End;
-      else if (p.guest) {
-        // Renfort trouve a tel moment (ligne GUEST du match, sinon l'etat de l'appel ; anciens matchs : leur creation).
-        const m = p.matchId ? byId.get(p.matchId) : undefined;
-        const kept = Number((m?.events.find((e) => e.kind === "GUEST")?.data as { readyAt?: unknown } | undefined)?.readyAt) || 0;
-        avail = kept || p.readyAt || m?.createdAt || null;
-      }
+      else if (p.guest) avail = guestReady(p);
       else {
         // Le joueur qui joue deux fois (regle d'avant) : libre quand son 1er duel de la rencontre est encode.
         const before = w1.filter((q) => q.a === p.a || q.b === p.a || q.a === p.b || q.b === p.b).map((q) => scoreAt(q.matchId));
@@ -178,21 +180,50 @@ function teamCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSe
   // en cours de ronde, sinon la repartition passee serait recalculee et des matchs lances changeraient de terrain.
   const totalIn = new Map<number, number>();
   r.rencontres.forEach((x, ri) => totalIn.set(ri, x.matches.length));
+  // RONDE SUIVANTE EN AVANCE (Sartay 01/12 16h, championnat : « tu peux evidemment attribuer les terrains aux joueurs qui ont
+  // fini leur match si la ronde est sur le point de se terminer et qu'il y a des terrains libres ; le but c'est de diminuer
+  // les temps d'attente ») : un duel de la ronde suivante dont les DEUX joueurs ont fini tous leurs matchs de la ronde en cours
+  // (renfort compris) recoit un terrain libre, mais seulement quand plus aucun duel de la ronde en cours n'attend de terrain
+  // ni de renfort (les candidats renforts restent libres). Au temps : jamais (coup de sifflet).
+  const nx = timed ? undefined : st.rounds.find((x) => x.n === st.next!.round + 1);
+  const offset = r.rencontres.length;
+  if (nx) {
+    const mineNow = (id: string) => r.rencontres.flatMap((x) => x.matches.filter((p) => p.status !== "gone" && (p.a === id || p.b === id)));
+    const freeAt = (id: string): number | null => {
+      const list = mineNow(id);
+      if (list.some((p) => p.status !== "played" && p.status !== "disputed" && p.status !== "tie")) return null;
+      return Math.max(0, ...list.map((p) => scoreAt(p.matchId)));
+    };
+    nx.rencontres.forEach((x, k) => {
+      if (x.status !== "todo" && x.status !== "live") return;
+      totalIn.set(offset + k, x.matches.length);
+      x.matches.filter((p) => p.wave === 1 && !p.guest && p.status !== "gone" && p.a && p.b).forEach((p, i) => {
+        const fa = freeAt(p.a), fb = freeAt(p.b);
+        duels.push({ key: pairKey(p.a, p.b), ri: offset + k, order: i, avail: fa === null || fb === null ? null : Math.max(fa, fb), done: scoreAt(p.matchId), next: true });
+      });
+    });
+  }
+  // Un trou de renfort de la ronde en cours est ouvert jusqu'a ce que son renfort soit trouve (pas encore trouve : toujours).
+  const holes = r.rencontres.flatMap((x) => x.matches.filter((p) => p.guest && p.status !== "gone").map((p) => (!p.a || !p.b ? Infinity : guestReady(p) ?? Infinity)));
+  const holeOpen = (at: number) => holes.some((h) => h > at);
   const startedIn = new Map<number, number>();
   const free = Array.from({ length: Math.max(1, total) }, (_, i) => i + 1);
   const slot = new Map<string, number>();
   const started = new Set<string>();
   let waiting: D[] = duels.filter((d) => d.avail === 0);
   const start = (d: D) => { started.add(d.key); startedIn.set(d.ri, (startedIn.get(d.ri) ?? 0) + 1); waiting = waiting.filter((w) => w !== d); };
-  const fill = () => {
-    while (free.length && waiting.length) {
+  const fill = (at: number) => {
+    while (free.length) {
+      const now = waiting.filter((d) => !d.next);
+      const pool = now.length ? now : holeOpen(at) ? [] : waiting.filter((d) => d.next);
+      if (!pool.length) break;
       const share = (d: D) => (startedIn.get(d.ri) ?? 0) / (totalIn.get(d.ri) ?? 1);
-      const d = [...waiting].sort((p, q) => share(p) - share(q) || (startedIn.get(p.ri) ?? 0) - (startedIn.get(q.ri) ?? 0) || p.ri - q.ri || p.order - q.order)[0];
+      const d = [...pool].sort((p, q) => share(p) - share(q) || (startedIn.get(p.ri) ?? 0) - (startedIn.get(q.ri) ?? 0) || p.ri - q.ri || p.order - q.order)[0];
       slot.set(d.key, free.shift()!);
       start(d);
     }
   };
-  fill();
+  fill(0);
   // Evenements dans l'ordre du temps : fin d'un duel (score encode : son terrain se libere), puis duel qui devient jouable.
   const events = [
     ...duels.filter((d) => d.done > 0).map((d) => ({ at: d.done, kind: 0, d })),
@@ -204,7 +235,7 @@ function teamCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSe
       if (s !== undefined) { free.push(s); free.sort((p, q) => p - q); }
       else if (!started.has(e.d.key)) start(e.d); // joue sans terrain attribue
     } else if (!started.has(e.d.key) && !waiting.includes(e.d)) waiting.push(e.d);
-    fill();
+    fill(e.at);
   }
   for (const d of duels) if (!d.done && (d.avail !== null)) out.set(d.key, slot.get(d.key) ?? null);
   return out;

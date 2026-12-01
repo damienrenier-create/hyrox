@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/session-server";
 import { inPreview, PREVIEW_READ_ONLY } from "@/lib/preview";
 import { BM_FREE, BM_WITNESSES_NEEDED, mustSign, recentDuel, recentTwin, checkLiveSets, checkSets, isOfficial, matchState, readSets, sameSets, setsText, trimLiveSets, type BmKind, type BmMatch, type BmRole, type BmSet } from "@/lib/badminton";
-import { BM_STAFF_ROLES, sessionEndMs, activeTournament, handicapSamples, loadTournamentMatches, badmintonRoster, freeRoster, loadEloBoard, loadMatch, loadMatches, loadTournaments, peopleOf, pupilWindowOpen, studentInSession } from "@/lib/badminton-server";
+import { BM_RESULT_KINDS, BM_STAFF_ROLES, sessionEndMs, activeTournament, handicapSamples, loadTournamentMatches, badmintonRoster, freeRoster, loadEloBoard, loadMatch, loadMatches, loadTournaments, peopleOf, pupilWindowOpen, studentInSession } from "@/lib/badminton-server";
 import { type PairRule, HANDICAP_ELO_PER_POINT, TOUR_KINDS, calibrateHandicap, checkManualPools, makeManualPools, handicapFor, playersNow, lateBracketSeat, latePool, makePlayers, pairKey, pendingPairing, readGone, readLate, readTeamSettings, readTourKind, readTourSettings, ruleFor, POOL_NAMES } from "@/lib/badminton-tournament";
 import { checkTeams, coachOf, makeTeams, pendingTeamGuest, pendingTeamPairing, readyState, renfortCallFor, runningTimer, subCandidates, teamPlayers, teamsOf } from "@/lib/badminton-teams";
 import { readTheme, sessionTheme, type BmTheme } from "@/lib/badminton-themes";
@@ -397,7 +397,7 @@ async function createTeamTournament(c: Ctx, sessionId: string, ids: string[], in
   }));
   // Points d'equipe (26/11) : les nouveaux tournois comptent les points marques (voir TeamScoring).
   // Renforts (30/11) : toujours pour les nouveaux tournois ; money time (30/11) : si le prof l'a coche.
-  const team = readTeamSettings({ ...raw, count: groups.length, coaches, scoring: "POINTS", guestHoles: true, moneyTime: raw.moneyTime === true, moneyClose: raw.moneyTime === true, perDuel: true, rotateFrom: 1 });
+  const team = readTeamSettings({ ...raw, count: groups.length, coaches, scoring: "POINTS", guestHoles: true, moneyTime: raw.moneyTime === true, moneyClose: raw.moneyTime === true, moneyBonus: raw.moneyTime === true, perDuel: true, rotateFrom: 1 });
   const settings = readTourSettings({ sets: input.sets, points: input.points, deuce: input.deuce, cap: input.cap, team }, "TEAMS");
   const day = new Date().toLocaleDateString("fr-BE", { day: "2-digit", month: "2-digit", timeZone: "Europe/Brussels" });
   const t = await db.transaction(async (tx) => {
@@ -930,17 +930,27 @@ export async function moveTournamentAction(tournamentId: string, sessionId: stri
 }
 
 // « Pouls » des ecrans badminton : le nombre de lignes du journal de la seance (une saisie, une signature… le change).
-export async function badmintonPulseAction(sessionId: string): Promise<string> {
+// POULS (Sartay 01/12 : « l'app est de plus en plus lente, la 4G des eleves rame ») : chaque point tape en direct (LIVE) et
+// chaque toucher de scouting (RALLY, UNRALLY, STROKE) changeait le pouls ; en plein tournoi, TOUS les telephones rechargeaient
+// donc la page entiere a chaque sondage (8 s). Le pouls d'un eleve ne compte plus que ce qui change son ecran : un match qui
+// commence (nouvelle ligne de match), un score, une signature, une annulation… (BM_RESULT_KINDS), un reglage de la seance
+// (scouting, contraintes, theme… ; pas les votes) ou d'un tournoi (renfort accepte, chrono, « pret », retard, depart,
+// remplacant…). live = true (console du prof) : aussi chaque point du direct, comme avant.
+const pulseHash = (v: unknown) => { const t = JSON.stringify(v) ?? ""; let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+export async function badmintonPulseAction(sessionId: string, live = false): Promise<string> {
   const user = await getSession();
   if (!user) return "";
   try {
     if (sessionId === BM_FREE) return String((await db.orm.public.BadmintonEvent.where((e) => e.sessionId.isNull()).aggregate((a) => ({ n: a.count() }))).n);
-    const n = (await db.orm.public.BadmintonEvent.where({ sessionId }).aggregate((a) => ({ n: a.count() }))).n;
-    const s = await sessionOf(sessionId);
-    const tours = await db.orm.public.BadmintonTournament.where({ sessionId }).all(); // lancer ou clore un tournoi rafraichit les ecrans
-    // Chrono d'un tournoi par equipes (24/11) : le lancer ou l'arreter rafraichit aussi les telephones.
-    const timers = tours.filter((t) => !t.cancelledAt).map((t) => { const tm = readTeamSettings((t.settings as { team?: unknown } | null)?.team).timer; return tm ? `${tm.startedAt}.${tm.stoppedAt ?? 0}` : ""; }).join(",");
-    return `${n}|${s?.isActive ? 1 : 0}|${s?.closesAt ? toMs(s.closesAt) : 0}|${tours.length}.${tours.filter((t) => t.cancelledAt).length}|${timers}`;
+    const [n, m, s, tours] = await Promise.all([
+      live ? db.orm.public.BadmintonEvent.where({ sessionId }).aggregate((a) => ({ n: a.count() })) : db.orm.public.BadmintonEvent.where({ sessionId }).where((e) => e.kind.in(BM_RESULT_KINDS)).aggregate((a) => ({ n: a.count() })),
+      db.orm.public.BadmintonMatch.where({ sessionId }).aggregate((a) => ({ n: a.count() })),
+      sessionOf(sessionId),
+      db.orm.public.BadmintonTournament.where({ sessionId }).all(), // lancer ou clore un tournoi, ses reglages : les ecrans suivent
+    ]);
+    const { coachVotes: _votes, ...settings } = (s?.settings && typeof s.settings === "object" ? s.settings : {}) as Record<string, unknown>;
+    void _votes;
+    return `${n.n}|${m.n}|${s?.isActive ? 1 : 0}|${s?.closesAt ? toMs(s.closesAt) : 0}|${pulseHash(settings)}|${tours.length}.${tours.filter((t) => t.cancelledAt).length}|${pulseHash(tours.map((t) => [t.id, t.settings]))}`;
   } catch {
     return "";
   }

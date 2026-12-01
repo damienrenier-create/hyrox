@@ -56,8 +56,7 @@ export function RenfortCallBox({ call }: { call: RenfortCallData }) {
     start(async () => {
       const r = await acceptRenfortAction(call.tourId, call.round, call.extra);
       if ("error" in r) { setError(r.error); setTimeout(() => setClosed(true), 3500); return; }
-      setClosed(true);
-      router.refresh();
+      setClosed(true); // la reponse de l'action contient deja la page a jour (revalidatePath)
     });
   };
   return (

@@ -329,8 +329,7 @@ export function LiveBoard({ matchId, aName, bName, initialSets, initialTarget, r
     startFinish(async () => {
       const res = await cancelMatchAction(matchId);
       if ("error" in res) { setError(res.error); return; }
-      router.refresh();
-      onClose();
+      onClose(); // page a jour dans la reponse de l'action
     });
   }
   const pickTarget = (t: number) => { setTarget(t); try { localStorage.setItem("reps_bm_target", String(t)); } catch { /* stockage indisponible */ } };
@@ -374,8 +373,7 @@ Ton observation est enregistrée telle quelle (score noté : ${score}). C'est no
     startFinish(async () => {
       const res = await finishLiveMatchAction(matchId, latest.current);
       if ("error" in res) { setError(res.error); return; }
-      router.refresh();
-      onClose();
+      onClose(); // la reponse de l'action contient deja la page a jour (revalidatePath) : pas de second rechargement
     });
   }
   const panel = (side: 0 | 1) => (

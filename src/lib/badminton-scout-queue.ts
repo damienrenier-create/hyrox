@@ -36,7 +36,12 @@ export function dueNow(t: { kind: TourKind; players: TourPlayer[]; settings: Tou
     const st = teamsOf(t.players, matches, t.settings);
     if (!st.next) return false;
     const r = st.rounds.find((x) => x.n === st.next!.round);
-    return !!r?.rencontres.some((x) => x.matches.some((p) => p.wave === st.next!.wave && pending(p)));
+    if (r?.rencontres.some((x) => x.matches.some((p) => p.wave === st.next!.wave && pending(p)))) return true;
+    // 01/12 16h : son duel de la ronde suivante a recu un terrain en avance (ou se joue deja) : il doit jouer.
+    let courts = new Map<string, string | null>();
+    try { courts = tourCourts(t, matches); } catch { /* sans terrains */ }
+    const nx = st.rounds.find((x) => x.n === st.next!.round + 1);
+    return !!nx?.rencontres.some((x) => x.matches.some((p) => (p.a === id || p.b === id) && (p.status === "live" || (p.status === "todo" && !!p.a && !!p.b && !!courts.get(pairKey(p.a, p.b))))));
   }
   if (t.kind === "BRACKET") {
     const br = bracketOf(t.players, matches);
@@ -72,16 +77,19 @@ export function scoutQueue(t: { kind: TourKind; players: TourPlayer[]; settings:
   // Attend un terrain : l'app ne lui en a pas encore donne (il n'a donc pas commence).
   const waiting = (p: Duel) => p.status === "todo" && !!p.a && !!p.b && courts.has(pairKey(p.a, p.b)) && courts.get(pairKey(p.a, p.b)) === null;
   // cur : la ronde en cours ; next : la suivante.
+  // Un duel de la ronde suivante peut avoir recu un terrain en avance (equipes, 01/12 16h) : il se joue (ou va se jouer) la.
+  const onCourt = (p: Duel) => p.status === "live" || (p.status === "todo" && !!p.a && !!p.b && !!courts.get(pairKey(p.a, p.b)));
   const offer = (cur: Duel[], next: Duel[]) => {
     // En train de jouer, ou appele sur un terrain (terrain inconnu : on suppose qu'il joue) : pas libre.
-    const playing = (id: string) => cur.some((p) => has(p, id) && open(p) && !waiting(p));
+    const playing = (id: string) => cur.some((p) => has(p, id) && open(p) && !waiting(p)) || next.some((p) => has(p, id) && onCourt(p));
     const pendingNow = (id: string) => cur.some((p) => has(p, id) && open(p));
     let found = false;
     if (!cur.some((p) => has(p, scoutId) && open(p))) {
       for (const p of cur) if (waiting(p) && ok(p) && !playing(p.a) && !playing(p.b)) found = add(p, "attend un terrain : il prend le prochain terrain libre") || found;
+      for (const p of next) if (waiting(p) && ok(p) && !playing(p.a) && !playing(p.b) && !pendingNow(p.a) && !pendingNow(p.b)) found = add(p, "les deux joueurs ont fini leur match : il prend le prochain terrain libre") || found;
     }
     if (found || next.some((p) => has(p, scoutId) && open(p))) return;
-    for (const p of next) if (p.status === "todo" && ok(p) && !pendingNow(p.a) && !pendingNow(p.b)) add(p, "les deux joueurs ont fini leur match : il commence dès la fin de la ronde en cours");
+    for (const p of next) if (p.status === "todo" && !waiting(p) && !onCourt(p) && ok(p) && !pendingNow(p.a) && !pendingNow(p.b)) add(p, "les deux joueurs ont fini leur match : il commence dès la fin de la ronde en cours");
   };
   if (t.kind === "TEAMS") {
     const st = teamsOf(t.players, matches, t.settings);

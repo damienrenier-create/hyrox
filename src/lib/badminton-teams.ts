@@ -202,7 +202,9 @@ export function coachOf(ts: TeamSettings, letter: string, members: TourPlayer[])
 }
 
 // ===== Points rapportes par chaque match =====
-export type MatchPts = { a: string; b: string; pa: number; pb: number };
+// ma, mb (01/12 soir) : les memes points si le match est le MONEY TIME d'un tournoi lance depuis (ts.moneyBonus) : bonus de
+// victoire MONEY_WIN_BONUS au lieu de TEAM_WIN_BONUS (scoring POINTS ; ELO : pareil que pa, pb).
+export type MatchPts = { a: string; b: string; pa: number; pb: number; ma: number; mb: number };
 // Tous les matchs officiels du tournoi, dans l'ordre : ELO du moment (ELO au lancement + matchs du tournoi), K selon le
 // nombre de matchs de chacun au lancement.
 export function teamMatchPoints(players: TourPlayer[], matches: BmMatch[], s: TourSettings): Map<string, MatchPts> {
@@ -228,17 +230,21 @@ export function teamMatchPoints(players: TourPlayer[], matches: BmMatch[], s: To
     const ka = kFactor(games.get(a)!) * (themed ? THEME_ELO_WEIGHT : 1), kb = kFactor(games.get(b)!) * (themed ? THEME_ELO_WEIGHT : 1);
     const mg = themed ? 1 : marginFactor(st.result);
     const sa = st.result.winner === "A" ? 1 : st.result.winner === "DRAW" ? 0.5 : 0;
-    let pa = 0, pb = 0;
+    let pa = 0, pb = 0, ma = 0, mb = 0;
     if (scoring === "POINTS") {
       // Chaque point marque compte, la victoire ajoute un bonus ; le tout x 2 x (1 - chances) (x1 a ELO egal).
       const bonusA = sa === 1 ? TEAM_WIN_BONUS : sa === 0.5 ? TEAM_WIN_BONUS / 2 : 0, bonusB = sa === 0 ? TEAM_WIN_BONUS : sa === 0.5 ? TEAM_WIN_BONUS / 2 : 0;
       pa = (scored[0] + bonusA) * 2 * (1 - ea);
       pb = (scored[1] + bonusB) * 2 * (1 - eb);
+      const up = MONEY_WIN_BONUS / TEAM_WIN_BONUS;
+      ma = (scored[0] + bonusA * up) * 2 * (1 - ea);
+      mb = (scored[1] + bonusB * up) * 2 * (1 - eb);
     } else if (sa === 1) pa = ka * mg * (1 - ea);
     else if (sa === 0) pb = kb * mg * (1 - eb);
     else if (draw === "HALF") { pa = (ka * (1 - ea)) / 2; pb = (kb * (1 - eb)) / 2; }
     else { pa = Math.max(0, ka * (0.5 - ea)); pb = Math.max(0, kb * (0.5 - eb)); }
-    out.set(m.id, { a, b, pa: Math.round(pa), pb: Math.round(pb) });
+    if (scoring !== "POINTS") { ma = pa; mb = pb; }
+    out.set(m.id, { a, b, pa: Math.round(pa), pb: Math.round(pb), ma: Math.round(ma), mb: Math.round(mb) });
     rating.set(a, ra + ka * mg * (sa - ea));
     rating.set(b, rb + kb * mg * (1 - sa - eb));
     games.set(a, games.get(a)! + 1);
@@ -253,7 +259,8 @@ export function teamMatchPoints(players: TourPlayer[], matches: BmMatch[], s: To
 // teamMatchPoints). win = ce que je rapporte si je gagne [score serre, 16 points d'ecart ou plus] ; lose = ce que mon
 // adversaire rapporte a son equipe s'il gagne ; draw = au temps, ce que chacun rapporte sur une egalite.
 // POINTS (26/11) : coef = mon coefficient, coefOpp = celui de l'adversaire ; target = points d'un set (0 = au temps).
-export type TeamStakes = { win: [number, number]; lose: [number, number]; draw: [number, number] | null; chance: number; base: number; themed: boolean; scoring: "ELO" | "POINTS"; coef: number; coefOpp: number; target: number };
+// bonus : bonus de victoire (TEAM_WIN_BONUS ; money time des tournois lances depuis le 01/12 soir : MONEY_WIN_BONUS).
+export type TeamStakes = { win: [number, number]; lose: [number, number]; draw: [number, number] | null; chance: number; base: number; themed: boolean; scoring: "ELO" | "POINTS"; coef: number; coefOpp: number; target: number; bonus?: number };
 // handicap (26/11 soir) : mon prochain match se joue avec handicap (contrainte de la lecon) : coefficient 1 des deux cotes.
 export function teamStakes(players: TourPlayer[], matches: BmMatch[], s: TourSettings, me: string, opp: string, themed: boolean, handicap = false): TeamStakes {
   const rating = new Map(players.map((p) => [p.studentId, p.elo]));
@@ -294,7 +301,7 @@ export function teamStakes(players: TourPlayer[], matches: BmMatch[], s: TourSet
 // d'avance a mon equipe dans la rencontre (null : impossible, meme a target-0).
 export function scoreFor(st: TeamStakes, need: number): number | null {
   if (!st.target) return null;
-  for (let x = st.target - 1; x >= 0; x--) if (Math.round((st.target + TEAM_WIN_BONUS) * st.coef) - Math.round(x * st.coefOpp) >= need) return x;
+  for (let x = st.target - 1; x >= 0; x--) if (Math.round((st.target + (st.bonus ?? TEAM_WIN_BONUS)) * st.coef) - Math.round(x * st.coefOpp) >= need) return x;
   return null;
 }
 // Ecart minimal au score pour rapporter au moins `need` points (null : impossible, meme a 16 points d'ecart).
@@ -311,7 +318,7 @@ export function marginFor(st: TeamStakes, need: number): number | null {
 // « wait »). money (30/11) : MONEY TIME, le dernier match de la rencontre, ses points comptent double (deja doubles dans pts).
 // call (30/11) : l'APPEL AUX RENFORTS en cours (les 3 invites, jusqu'a quand) ; renfort : comment il a ete trouve (il a
 // repondu present, ou l'app l'a designe faute de reponse : son equipe d'accueil va le chercher).
-export type TeamPairing = { a: string; b: string; wave: 1 | 2; status: PairingStatus; matchId: string | null; sets: BmSet[] | null; winner: "A" | "B" | "DRAW" | null; pts: [number, number]; guest?: boolean; money?: boolean; moneyX?: number; call?: { ids: string[]; until: number }; renfort?: "accepted" | "designated"; readyAt?: number };
+export type TeamPairing = { a: string; b: string; wave: 1 | 2; status: PairingStatus; matchId: string | null; sets: BmSet[] | null; winner: "A" | "B" | "DRAW" | null; pts: [number, number]; guest?: boolean; money?: boolean; moneyX?: number; moneyWin?: number; mpts?: [number, number]; call?: { ids: string[]; until: number }; renfort?: "accepted" | "designated"; readyAt?: number };
 // APPEL AUX RENFORTS (Sartay 30/11 : « envoyer l'invitation aux 3 meilleurs candidats ; le premier qui repond present prend
 // la place ; si personne n'a valide a temps, l'app designe le joueur et c'est l'equipe qui va le demarcher » ; « ok pour 30 s »).
 export const RENFORT_CALL_MS = 30_000;
@@ -323,6 +330,11 @@ export const RENFORT_CALL_SIZE = 3;
 export const MONEY_CLOSE_FACTOR = 1.5;
 export const MONEY_CLOSE_GAP = 15;
 export const moneyText = (f: number | undefined) => `×${String(f ?? 2).replace(".", ",")}`;
+// MONEY TIME « +20 la victoire au lieu de +10 » (Sartay 01/12 soir : « le money time est toujours trop fort, faut le diminuer
+// un peu, disons simplement +20 la victoire au lieu de +10 ») : tournois lances depuis (ts.moneyBonus), toujours seulement
+// si la rencontre est serree avant lui (MONEY_CLOSE_GAP). Les tournois deja lances gardent leur regle (×2, puis ×1,5).
+export const MONEY_WIN_BONUS = 20;
+export const moneyLabel = (p: { moneyX?: number; moneyWin?: number }) => (p.moneyWin ? `victoire +${p.moneyWin}` : moneyText(p.moneyX));
 export type RencontreStatus = "todo" | "live" | "done" | "bye" | "wait";
 // scaled (01/12) : points comptes au classement quand la rencontre a plus de duels que `base` (pts x base / duels).
 export type Rencontre = { key: string; round: number; x: string | null | undefined; y: string | null | undefined; stage: string; matches: TeamPairing[]; pts: [number, number]; wins: [number, number]; status: RencontreStatus; winner: "X" | "Y" | "DRAW" | null; begun: number | null; scaled?: { pts: [number, number]; duels: number; base: number } };
@@ -463,8 +475,14 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
       const gap = Math.abs(before.reduce((t, p) => t + p.pts[0], 0) - before.reduce((t, p) => t + p.pts[1], 0));
       if (gap > MONEY_CLOSE_GAP) return;
     }
-    const f = ts.moneyClose ? MONEY_CLOSE_FACTOR : 2;
     money.money = true;
+    if (ts.moneyBonus) {
+      // Bonus de victoire +20 au lieu de +10 (pas encore joue : rien a changer).
+      money.moneyWin = MONEY_WIN_BONUS;
+      if (money.mpts) money.pts = money.mpts;
+      return;
+    }
+    const f = ts.moneyClose ? MONEY_CLOSE_FACTOR : 2;
     money.moneyX = f;
     money.pts = [Math.round(money.pts[0] * f), Math.round(money.pts[1] * f)];
   };
@@ -498,7 +516,8 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
       const status: PairingStatus = (isAwayNow(a) || isAwayNow(b)) && (raw.status === "todo" || raw.status === "disputed") ? "gone" : raw.status;
       const pp = raw.status === "played" && raw.matchId ? pointsOf.get(raw.matchId) : undefined;
       const pts: [number, number] = pp ? (pp.a === a ? [pp.pa, pp.pb] : [pp.pb, pp.pa]) : [0, 0];
-      return { a, b, wave, status, matchId: raw.matchId, sets: raw.sets, winner: status === "played" ? raw.winner : null, pts, ...(guest ? { guest: true } : {}) };
+      const mpts: [number, number] | null = pp ? (pp.a === a ? [pp.ma, pp.mb] : [pp.mb, pp.ma]) : null;
+      return { a, b, wave, status, matchId: raw.matchId, sets: raw.sets, winner: status === "played" ? raw.winner : null, pts, ...(mpts ? { mpts } : {}), ...(guest ? { guest: true } : {}) };
     };
     const guestPool = ts.guestHoles ? matches.filter((m) => guestOf(m)?.round === round) : [];
     const list: TeamPairing[] = planned.map(({ a, b, wave }) => {
@@ -709,6 +728,12 @@ export function pendingTeamGuest(st: TeamsState, a: string, b: string): { round:
   return null;
 }
 // Points d'un match multiplies pour l'affichage des enjeux (money time : ×2 avant le 01/12, ×1,5 depuis).
+// Money time « victoire +20 » (01/12 soir) : les memes mises, avec le bonus de victoire MONEY_WIN_BONUS (scoring POINTS).
+export function moneyStakes(st: TeamStakes): TeamStakes {
+  if (st.scoring !== "POINTS") return st;
+  const t = st.target || 11, r = (n: number) => Math.round(n);
+  return { ...st, win: [r((t + MONEY_WIN_BONUS) * st.coef), st.win[1]], lose: [st.lose[0], r((t + MONEY_WIN_BONUS) * st.coefOpp)], draw: st.draw ? [r((MONEY_WIN_BONUS / 2) * st.coef), r((MONEY_WIN_BONUS / 2) * st.coefOpp)] : null, bonus: MONEY_WIN_BONUS };
+}
 export const scaleStakes = (st: TeamStakes, f: number): TeamStakes => ({ ...st, win: [Math.round(st.win[0] * f), Math.round(st.win[1] * f)], lose: [Math.round(st.lose[0] * f), Math.round(st.lose[1] * f)], draw: st.draw ? [Math.round(st.draw[0] * f), Math.round(st.draw[1] * f)] : null, base: st.base * f, coef: st.coef * f, coefOpp: st.coefOpp * f });
 // L'appel aux renforts ou je suis invite (le plus urgent d'abord) : la ronde, le joueur en trop, l'equipe qui manque d'un
 // joueur et son adversaire, jusqu'a quand.
@@ -730,7 +755,8 @@ export function pendingTeamPairing(st: TeamsState, a: string, b: string): boolea
 // Ce que voit un joueur : son equipe, son prochain match (ou le match en cours), la rencontre et la ronde.
 // held (01/12) : sa rencontre de la ronde suivante est connue, mais les equipes avancent ensemble (ronde par ronde).
 export type TeamMine = { team: TeamRow; round: TeamRound | null; rencontre: Rencontre | null; pairing: TeamPairing | null; side: 0 | 1; waiting: boolean; resting: boolean; finished: boolean; sub?: boolean; held?: boolean };
-export function teamMineOf(st: TeamsState, studentId: string): TeamMine | null {
+// early (01/12 16h) : ce duel d'une ronde suivante a recu un terrain en avance (badminton-courts.ts) : il se joue maintenant.
+export function teamMineOf(st: TeamsState, studentId: string, early?: (a: string, b: string) => boolean): TeamMine | null {
   const team = st.teams.find((t) => t.members.some((m) => m.id === studentId));
   if (!team) return null;
   // RONDE PAR RONDE (Sartay 01/12 : « fais jouer les matchs de ronde en ronde, que toutes les equipes soient au meme niveau ») :
@@ -757,7 +783,7 @@ export function teamMineOf(st: TeamsState, studentId: string): TeamMine | null {
       continue;
     }
     const p = x.matches.find((m) => (side === 0 ? m.a : m.b) === studentId && !settled(m));
-    if (p && later(r)) return { team, round: r, rencontre: x, pairing: null, side, waiting: false, resting: false, finished: false, held: true };
+    if (p && later(r) && !(p.status === "live" || early?.(p.a, p.b))) return { team, round: r, rencontre: x, pairing: null, side, waiting: false, resting: false, finished: false, held: true };
     if (p) return { team, round: r, rencontre: x, pairing: p, side, waiting: false, resting: false, finished: false };
   }
   // Plus rien a jouer : son equipe joue encore (ou se repose) dans la ronde en cours, ou tout est fini.

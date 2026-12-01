@@ -81,8 +81,8 @@ export function StrokeScoutBoard({ obs, onClose }: { obs: StrokeResume; onClose:
   };
   const close = () => startEnd(async () => { await flush(); router.refresh(); onClose(); });
   // 01/12 (Sartay : « ajoute un bouton : annuler mon scouting ») : mauvais match, match qui ne commence pas.
-  const cancel = () => { if (!confirm("Annuler ton scouting ?\n\nIl ne comptera pas (ni les coups notés, ni la fiche). À faire si tu t'es trompé de match ou si le match ne commence pas : tu pourras en choisir un autre.")) return; startEnd(async () => { const r = await cancelMatchAction(obs.id); if ("error" in r) { setError(r.error); return; } router.refresh(); onClose(); }); };
-  const end = () => startEnd(async () => { if (!(await flush())) return; const r = await endStrokeScoutAction(obs.id); if ("error" in r) { setError(r.error); return; } router.refresh(); onClose(); });
+  const cancel = () => { if (!confirm("Annuler ton scouting ?\n\nIl ne comptera pas (ni les coups notés, ni la fiche). À faire si tu t'es trompé de match ou si le match ne commence pas : tu pourras en choisir un autre.")) return; startEnd(async () => { const r = await cancelMatchAction(obs.id); if ("error" in r) { setError(r.error); return; } onClose(); }); };
+  const end = () => startEnd(async () => { if (!(await flush())) return; const r = await endStrokeScoutAction(obs.id); if ("error" in r) { setError(r.error); return; } onClose(); });
   const top = topStrokes(counts);
   const shell = (content: React.ReactNode) => (typeof document === "undefined" ? null : createPortal(<div className="fixed inset-0 z-[70] bg-paper flex flex-col overflow-hidden">{content}</div>, document.body));
   if (step === "eval") {

@@ -1,5 +1,6 @@
 // Badminton (Sartay 20/10) : lecture des matchs d'une seance et regles d'acces, cote serveur. Voir src/lib/badminton.ts.
 import { db } from "@/lib/db";
+import { currentSchool } from "@/lib/school";
 import { memberNames } from "@/lib/staff-names";
 import { teacherNameById } from "@/lib/staff";
 import { isTestClass, notDeleted, readSessionClasses, readSessionGuests, readSessionSex } from "@/lib/session-roles";
@@ -28,6 +29,13 @@ export async function loadMatches(sessionId: string): Promise<BmMatch[]> {
     free ? db.orm.public.BadmintonEvent.where((e) => e.sessionId.isNull()).all() : db.orm.public.BadmintonEvent.where({ sessionId }).all(),
   ]);
   return toMatches(rows, events);
+}
+// La page d'une seance (01/12, rapidite) : ses matchs ET ses observations de scouting, en UNE lecture (avant : deux fois les
+// memes lignes, loadMatches puis loadScoutingMatches).
+export async function loadSessionMatches(sessionId: string): Promise<{ matches: BmMatch[]; scouting: BmMatch[] }> {
+  if (sessionId === BM_FREE) return { matches: await loadMatches(sessionId), scouting: [] };
+  const [rows, events] = await Promise.all([db.orm.public.BadmintonMatch.where({ sessionId }).all(), db.orm.public.BadmintonEvent.where({ sessionId }).all()]);
+  return { matches: toMatches(rows, events), scouting: toMatches(rows, events, true).filter((m) => m.scouting) };
 }
 // Les observations de scouting d'une seance (26/11) : jamais dans loadMatches (ce ne sont pas des matchs).
 export async function loadScoutingMatches(sessionId: string): Promise<BmMatch[]> {
@@ -126,15 +134,50 @@ export async function preferTournamentSessions<T extends { id: string; wodType: 
 // affichage. La classe de test
 // (7A) n'entre jamais dans les statistiques des vraies classes : ses eleves ont leur classement a part (pour les tests).
 export type EloBoard = { entries: Map<string, EloEntry>; people: Map<string, BmPerson>; test: Set<string> };
+// RAPIDITE (Sartay 01/12 : « l'app est de plus en plus lente, la 4G des eleves rame ») : le classement relisait TOUT
+// l'historique (18 307 lignes, 5,4 Mo le 01/12, dont 14 046 « photos » du score en direct) a chaque affichage, et chaque
+// telephone le refaisait toutes les 8 s quand le handicap ou les mises etaient actifs (2,8 s a chaque fois).
+// 1. Seules les lignes utiles au calcul : sans LIVE (un LIVE n'est accepte que pendant le direct, jamais apres le score :
+//    il ne change aucun match fini ; un match encore en direct n'est pas officiel), ni le scouting (RALLY, UNRALLY, STROKE).
+// 2. Le resultat est garde en memoire (par ecole) tant que rien ne change pour le classement : la cle compte les lignes
+//    utiles (jamais effacees : un ajout, une annulation, une seance a la corbeille ou restauree la change).
+// Aussi le pouls des eleves (badmintonPulseAction) : ce qui change un ecran, sans les touchers du direct ni du scouting.
+export const BM_RESULT_KINDS = ["SCORE", "VALIDATE", "DISPUTE", "CANCEL", "WITNESS_ASK", "WITNESS", "WITNESS_NO", "REMATCH", "THEME", "SCOUT", "SCOUTING", "HANDICAP", "BET", "TIPS", "GUEST"];
+const ELO_KINDS = BM_RESULT_KINDS;
+const eloMemo = new Map<string, { key: string; board: Promise<EloBoard> }>();
 export async function loadEloBoard(): Promise<EloBoard> {
+  const [schoolId, n, live, handicaps] = await Promise.all([
+    currentSchool(),
+    db.orm.public.BadmintonEvent.where((e) => e.kind.in(ELO_KINDS)).aggregate((a) => ({ n: a.count() })),
+    db.orm.public.Session.where({ wodType: "BADMINTON" }).all().then((ss) => ss.filter(notDeleted).length),
+    db.orm.public.BadmintonTournament.where({ kind: "HANDICAP" }).aggregate((a) => ({ n: a.count() })),
+  ]);
+  const school = String(schoolId ?? "origine"); // chaque ecole a son classement (lib/db.ts filtre par ecole)
+  const key = `${n.n}|${live}|${handicaps.n}`;
+  const hit = eloMemo.get(school);
+  if (hit && hit.key === key) return hit.board;
+  const board = computeEloBoard();
+  eloMemo.set(school, { key, board });
+  board.catch(() => { if (eloMemo.get(school)?.board === board) eloMemo.delete(school); });
+  return board;
+}
+async function computeEloBoard(): Promise<EloBoard> {
   const sessions = (await db.orm.public.Session.where({ wodType: "BADMINTON" }).all()).filter(notDeleted);
   const ids = sessions.map((s) => s.id);
-  const [rows, events, free] = await Promise.all([
+  const [rows, events, freeRows, freeEvents] = await Promise.all([
     ids.length ? db.orm.public.BadmintonMatch.where((m) => m.sessionId.in(ids)).all() : Promise.resolve([]),
-    ids.length ? db.orm.public.BadmintonEvent.where((e) => e.sessionId.in(ids)).all() : Promise.resolve([]),
-    loadMatches(BM_FREE),
+    ids.length ? db.orm.public.BadmintonEvent.where((e) => e.sessionId.in(ids)).where((e) => e.kind.in(ELO_KINDS)).all() : Promise.resolve([]),
+    db.orm.public.BadmintonMatch.where((m) => m.sessionId.isNull()).all(),
+    db.orm.public.BadmintonEvent.where((e) => e.sessionId.isNull()).where((e) => e.kind.in(ELO_KINDS)).all(),
   ]);
-  const matches = [...toMatches(rows, events), ...free];
+  // Les LIVE d'un match SANS score encode comptent : un direct jamais termine peut etre valide plus tard par le prof avec son
+  // dernier score (0de93cef, 06/11 → valide le 09/11). Apres un SCORE, un LIVE ne change plus rien (le SCORE remplace tout ce
+  // qu'un LIVE avait pose, et liveCtx refuse un LIVE une fois le score encode).
+  const scored = new Set([...events, ...freeEvents].filter((e) => e.kind === "SCORE" && e.sets !== null).map((e) => e.matchId));
+  const open = [...rows, ...freeRows].filter((r) => !scored.has(r.id)).map((r) => r.id);
+  const lives = open.length ? await db.orm.public.BadmintonEvent.where((e) => e.matchId.in(open)).where((e) => e.kind.in(["LIVE"])).all() : [];
+  const freeIds = new Set(freeRows.map((r) => r.id));
+  const matches = [...toMatches(rows, [...events, ...lives.filter((e) => !freeIds.has(e.matchId))]), ...toMatches(freeRows, [...freeEvents, ...lives.filter((e) => freeIds.has(e.matchId))])];
   if (!matches.length) return { entries: new Map(), people: new Map(), test: new Set() };
   const people = await peopleOf(matches);
   const test = new Set([...people.values()].filter((p) => isTestClass(p.className)).map((p) => p.id));
