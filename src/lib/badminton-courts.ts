@@ -281,7 +281,7 @@ function teamCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSe
 // puis dans l'ordre de l'horaire. Un match lance garde son terrain (le passe est rejoue, il ne change pas).
 // BASCULE des tournois lances avant POOL_REPLAY_FROM : jusque-la, la repartition d'avant ; a ce moment-la, l'app reprend
 // EXACTEMENT les terrains alors affiches (aucun match en cours ne change de terrain), puis rejoue la suite avec la regle ci-dessus.
-const POOL_REPLAY_FROM = Date.parse("2026-12-03T11:20:00Z"); // 03/12, 12:20 a Bruxelles
+const POOL_REPLAY_FROM = Date.parse("2026-12-03T10:59:00Z"); // 03/12, 11:59 a Bruxelles
 function poolCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSettings }, matches: BmMatch[], cs: CourtSettings, fair: boolean, now: number): Map<string, number | null> | null {
   const created = (t as { createdAt?: number }).createdAt ?? 0;
   const from = created < POOL_REPLAY_FROM ? POOL_REPLAY_FROM : 0;
