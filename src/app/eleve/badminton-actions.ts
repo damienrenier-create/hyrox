@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/session-server";
 import { inPreview, PREVIEW_READ_ONLY } from "@/lib/preview";
 import { BM_FREE, BM_WITNESSES_NEEDED, mustSign, recentDuel, recentTwin, checkLiveSets, checkSets, isOfficial, matchState, readSets, sameSets, setsText, trimLiveSets, type BmKind, type BmMatch, type BmRole, type BmSet } from "@/lib/badminton";
-import { BM_RESULT_KINDS, BM_STAFF_ROLES, sessionEndMs, activeTournament, handicapSamples, loadTournamentMatches, badmintonRoster, freeRoster, loadEloBoard, loadMatch, loadMatches, loadTournaments, peopleOf, pupilWindowOpen, studentInSession } from "@/lib/badminton-server";
+import { BM_RESULT_KINDS, BM_STAFF_ROLES, sessionSport, sessionEndMs, activeTournament, handicapSamples, loadTournamentMatches, badmintonRoster, freeRoster, loadEloBoard, loadMatch, loadMatches, loadTournaments, peopleOf, pupilWindowOpen, studentInSession } from "@/lib/badminton-server";
 import { type PairRule, HANDICAP_ELO_PER_POINT, TOUR_KINDS, calibrateHandicap, checkManualPools, makeManualPools, handicapFor, playersNow, lateBracketSeat, latePool, makePlayers, pairKey, pendingPairing, readGone, readLate, readTeamSettings, readTourKind, readTourSettings, ruleFor, POOL_NAMES } from "@/lib/badminton-tournament";
 import { checkTeams, coachOf, makeTeams, pendingTeamGuest, pendingTeamPairing, readyState, renfortCallFor, runningTimer, subCandidates, teamPlayers, teamsOf } from "@/lib/badminton-teams";
 import { readTheme, sessionTheme, type BmTheme } from "@/lib/badminton-themes";
@@ -125,7 +125,7 @@ async function constraintsFor(c: Ctx, a: string, b: string, tour: { points: numb
   const betOn = c.free ? false : tour?.pair?.bet ?? k.bet;
   let handicap: { head: BmSet; eloPerPoint: number; gap: number } | null = null;
   if (handicapOn && !tour?.start) {
-    const board = await loadEloBoard();
+    const board = await loadEloBoard(await sessionSport(c.session)); // pickleball (03/12) : son propre ELO
     const ra = board.entries.get(a)?.rating ?? ELO_START, rb = board.entries.get(b)?.rating ?? ELO_START;
     const epp = k.handicap?.eloPerPoint ?? tour?.eloPerPoint ?? HANDICAP_ELO_PER_POINT;
     handicap = { head: headStartOf(ra, rb, epp, tour?.points ?? 15), eloPerPoint: epp, gap: Math.round(ra - rb) };
@@ -351,7 +351,7 @@ export async function createTournamentAction(sessionId: string, input: { kind: s
   const roster = new Set((await badmintonRoster(c.session)).map((p) => p.id));
   const ids = [...new Set((input.playerIds ?? []).map(String))].filter((id) => roster.has(id));
   if (ids.length < 2) return { error: "Choisis au moins 2 participants." };
-  const board = await loadEloBoard();
+  const board = await loadEloBoard(await sessionSport(c.session));
   if (kind === "TEAMS") return createTeamTournament(c, sessionId, ids, input, (id) => board.entries.get(id)?.rating ?? ELO_START, (id) => board.entries.get(id)?.games ?? 0, (id) => formElo(board.entries.get(id), ELO_START));
   // Championnat a handicap, bareme « automatique » (eloPerPoint absent ou 0) : calcule MAINTENANT sur les matchs joues.
   const auto = kind === "HANDICAP" && !(Number(input.eloPerPoint) > 0);
@@ -663,7 +663,7 @@ export async function setSessionConstraintsAction(sessionId: string, patch: { ha
   const c = await context(sessionId);
   if ("error" in c) return c;
   if (!c.staff || !c.session) return { error: "Réservé aux profs." };
-  const cal = patch.handicap ? calibrateHandicap(handicapSamples(await loadEloBoard()), 15) : null;
+  const cal = patch.handicap ? calibrateHandicap(handicapSamples(await loadEloBoard(await sessionSport(c.session))), 15) : null;
   const row = await sessionOf(c.session.id);
   const next = { ...((row?.settings ?? {}) as Record<string, unknown>) };
   if (patch.handicap !== undefined) next.handicap = patch.handicap ? { on: true, eloPerPoint: cal?.eloPerPoint ?? HANDICAP_ELO_PER_POINT } : { on: false };
@@ -760,7 +760,7 @@ export async function addLatePlayerAction(tournamentId: string, studentId: strin
   const id = String(studentId ?? "");
   if (t.players.some((p) => p.studentId === id)) return { error: "Ce joueur participe déjà au tournoi." };
   if (!(await badmintonRoster(c.session)).some((p) => p.id === id)) return { error: "Ce joueur n'est pas dans cette séance." }; // eleve ou prof (16/11)
-  const entry = (await loadEloBoard()).entries.get(id);
+  const entry = (await loadEloBoard(await sessionSport(c.session))).entries.get(id);
   const elo = Math.round(entry?.rating ?? ELO_START);
   if (t.kind === "TEAMS") {
     // Tournoi par equipes (24/11) : l'equipe qui a le moins de joueurs presents (puis la plus faible) ; il joue a partir de
@@ -853,7 +853,7 @@ export async function setTournamentRuleAction(tournamentId: string, patch: { poi
       eloPerPoint = Math.round(Number(patch.eloPerPoint));
       calibration = null;
     } else {
-      const cal = calibrateHandicap(handicapSamples(await loadEloBoard()), s.points);
+      const cal = calibrateHandicap(handicapSamples(await loadEloBoard(await sessionSport(c.session))), s.points);
       if (!cal) return { error: "Pas assez de matchs joués pour calculer le barème." };
       eloPerPoint = cal.eloPerPoint;
       calibration = cal;

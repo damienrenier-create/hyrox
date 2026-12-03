@@ -12,7 +12,8 @@ import type { VoteData } from "./VoteBox";
 import { betPair, headStartOf, myPendingBet, readPendingBets, readSessionConstraints } from "@/lib/badminton-constraints";
 import { ELO_START, kFactor } from "@/lib/badminton-elo";
 import { THEME_ELO_WEIGHT } from "@/lib/badminton-themes";
-import { loadEloBoard } from "@/lib/badminton-server";
+import { loadEloBoard, sessionSport } from "@/lib/badminton-server";
+import { sportTitle } from "@/lib/badminton-sport";
 import type { BetData } from "./BetBox";
 import { readStrokeTap, strokeScoutOf } from "@/lib/badminton-strokes";
 import { bracketMineOf, bracketOf, formatText, liveRuleOf, mineOf, playersNow, poolsOf, ruleFor } from "@/lib/badminton-tournament";
@@ -71,12 +72,13 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
   const writable = pupilWindowOpen(session);
   // Contraintes de la lecon (26/11 soir) : handicap et mises ; l'ELO de chacun (avances et mises) seulement si besoin.
   const cons = readSessionConstraints(session.settings);
+  const sport = await sessionSport(session); // pickleball (03/12) : son ELO, son nom
   // Le prof peut aussi regler un match du tournoi a part (pairRules) : la regle du match passe avant celle de la lecon.
   const tour0 = activeTournament(tours);
   const pairRule = (opp: string) => tour0?.settings.pairRules[pairKey(me.id, opp)];
   const handicapWith = (opp: string) => pairRule(opp)?.handicap ?? !!cons.handicap;
   const betWith = (opp: string) => pairRule(opp)?.bet ?? cons.bet;
-  const board = cons.handicap || cons.bet || (tour0 && Object.keys(tour0.settings.pairRules).length) ? await loadEloBoard() : null;
+  const board = cons.handicap || cons.bet || (tour0 && Object.keys(tour0.settings.pairRules).length) ? await loadEloBoard(sport) : null;
   const ratingOf = (id: string) => board?.entries.get(id)?.rating ?? ELO_START;
   // Tournoi en cours (09/11) : mon prochain adversaire (poule ou tableau), le handicap, mon classement.
   const tour = tour0;
@@ -394,7 +396,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
 
   return (
     <div className="min-h-dvh bg-paper">
-      <TopBar title="🏸 Badminton" subtitle={`${readSessionClasses(session.settings).join(" + ")}${session.isActive && closes ? ` · jusqu'à ${closes}` : ""}`} back={{ href: "/eleve", label: "Mon espace" }} />
+      <TopBar title={sportTitle(sport)} subtitle={`${readSessionClasses(session.settings).join(" + ")}${session.isActive && closes ? ` · jusqu'à ${closes}` : ""}`} back={{ href: "/eleve", label: "Mon espace" }} />
       {interroOpen && (
         <div className="max-w-xl mx-auto px-4 pt-4">
           <Link href={`/eleve/badminton/${sessionId}/interro`} className={cx("block rounded-2xl border-2 px-4 py-3 text-center font-display font-extrabold transition", interroSent ? "border-line bg-paper text-ink-2" : "border-brand bg-brand-soft text-brand-ink hover:border-brand")}>

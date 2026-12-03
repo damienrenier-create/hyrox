@@ -1,6 +1,7 @@
 // Badminton (Sartay 20/10) : lecture des matchs d'une seance et regles d'acces, cote serveur. Voir src/lib/badminton.ts.
 import { db } from "@/lib/db";
 import { currentSchool } from "@/lib/school";
+import { isPickleball, type BmSport } from "@/lib/badminton-sport";
 import { memberNames } from "@/lib/staff-names";
 import { teacherNameById } from "@/lib/staff";
 import { isTestClass, notDeleted, readSessionClasses, readSessionGuests, readSessionSex } from "@/lib/session-roles";
@@ -145,30 +146,51 @@ export type EloBoard = { entries: Map<string, EloEntry>; people: Map<string, BmP
 export const BM_RESULT_KINDS = ["SCORE", "VALIDATE", "DISPUTE", "CANCEL", "WITNESS_ASK", "WITNESS", "WITNESS_NO", "REMATCH", "THEME", "SCOUT", "SCOUTING", "HANDICAP", "BET", "TIPS", "GUEST"];
 const ELO_KINDS = BM_RESULT_KINDS;
 const eloMemo = new Map<string, { key: string; board: Promise<EloBoard> }>();
-export async function loadEloBoard(): Promise<EloBoard> {
-  const [schoolId, n, live, handicaps] = await Promise.all([
+// Le sport d'une seance du moteur badminton (03/12, voir badminton-sport.ts) : sa seance-type ou son cycle « Pickleball ».
+export async function sessionSport(session: { label?: string | null; cycleId?: string | null } | null | undefined): Promise<BmSport> {
+  if (!session) return "BADMINTON";
+  if (isPickleball(session.label)) return "PICKLEBALL";
+  if (!session.cycleId) return "BADMINTON";
+  const cycle = await db.orm.public.Cycle.where({ id: session.cycleId }).first();
+  return isPickleball(cycle?.name) ? "PICKLEBALL" : "BADMINTON";
+}
+// Les seances (non supprimees) du moteur badminton, chacune avec son sport.
+async function bmSessionsBySport(): Promise<{ id: string; sport: BmSport }[]> {
+  const [sessions, cycles] = await Promise.all([db.orm.public.Session.where({ wodType: "BADMINTON" }).all(), db.orm.public.Cycle.where({}).all()]);
+  const cycleName = new Map(cycles.map((c) => [c.id, c.name]));
+  return sessions.filter(notDeleted).map((s) => ({ id: s.id, sport: isPickleball(s.label) || isPickleball(s.cycleId ? cycleName.get(s.cycleId) : null) ? "PICKLEBALL" : "BADMINTON" }));
+}
+// sport (03/12) : le classement du badminton (matchs des seances de badminton + matchs libres), ou celui du pickleball, qui
+// part de l'ELO de badminton de chacun (classement, nombre de matchs) ; un eleve sans match de pickleball y garde son ELO de
+// badminton.
+export async function loadEloBoard(sport: BmSport = "BADMINTON"): Promise<EloBoard> {
+  const [schoolId, n, list, handicaps] = await Promise.all([
     currentSchool(),
     db.orm.public.BadmintonEvent.where((e) => e.kind.in(ELO_KINDS)).aggregate((a) => ({ n: a.count() })),
-    db.orm.public.Session.where({ wodType: "BADMINTON" }).all().then((ss) => ss.filter(notDeleted).length),
+    bmSessionsBySport(),
     db.orm.public.BadmintonTournament.where({ kind: "HANDICAP" }).aggregate((a) => ({ n: a.count() })),
   ]);
-  const school = String(schoolId ?? "origine"); // chaque ecole a son classement (lib/db.ts filtre par ecole)
-  const key = `${n.n}|${live}|${handicaps.n}`;
+  const school = `${String(schoolId ?? "origine")}|${sport}`; // chaque ecole a son classement (lib/db.ts filtre par ecole), chaque sport aussi
+  const key = `${n.n}|${list.length}|${list.filter((s) => s.sport === "PICKLEBALL").length}|${handicaps.n}`;
   const hit = eloMemo.get(school);
   if (hit && hit.key === key) return hit.board;
-  const board = computeEloBoard();
+  const board = sport === "PICKLEBALL" ? computePickleBoard(list) : computeEloBoard(list.filter((s) => s.sport === "BADMINTON").map((s) => s.id), true);
   eloMemo.set(school, { key, board });
   board.catch(() => { if (eloMemo.get(school)?.board === board) eloMemo.delete(school); });
   return board;
 }
-async function computeEloBoard(): Promise<EloBoard> {
-  const sessions = (await db.orm.public.Session.where({ wodType: "BADMINTON" }).all()).filter(notDeleted);
-  const ids = sessions.map((s) => s.id);
+async function computePickleBoard(list: { id: string; sport: BmSport }[]): Promise<EloBoard> {
+  const base = await loadEloBoard("BADMINTON");
+  const start = new Map([...base.entries].map(([id, e]) => [id, { rating: e.rating, games: e.games }]));
+  const own = await computeEloBoard(list.filter((s) => s.sport === "PICKLEBALL").map((s) => s.id), false, start);
+  return { entries: new Map([...base.entries, ...own.entries]), people: new Map([...base.people, ...own.people]), test: new Set([...base.test, ...own.test]) };
+}
+async function computeEloBoard(ids: string[], withFree: boolean, start?: Map<string, { rating: number; games: number }>): Promise<EloBoard> {
   const [rows, events, freeRows, freeEvents] = await Promise.all([
     ids.length ? db.orm.public.BadmintonMatch.where((m) => m.sessionId.in(ids)).all() : Promise.resolve([]),
     ids.length ? db.orm.public.BadmintonEvent.where((e) => e.sessionId.in(ids)).where((e) => e.kind.in(ELO_KINDS)).all() : Promise.resolve([]),
-    db.orm.public.BadmintonMatch.where((m) => m.sessionId.isNull()).all(),
-    db.orm.public.BadmintonEvent.where((e) => e.sessionId.isNull()).where((e) => e.kind.in(ELO_KINDS)).all(),
+    withFree ? db.orm.public.BadmintonMatch.where((m) => m.sessionId.isNull()).all() : Promise.resolve([]),
+    withFree ? db.orm.public.BadmintonEvent.where((e) => e.sessionId.isNull()).where((e) => e.kind.in(ELO_KINDS)).all() : Promise.resolve([]),
   ]);
   // Les LIVE d'un match SANS score encode comptent : un direct jamais termine peut etre valide plus tard par le prof avec son
   // dernier score (0de93cef, 06/11 → valide le 09/11). Apres un SCORE, un LIVE ne change plus rien (le SCORE remplace tout ce
@@ -189,7 +211,7 @@ async function computeEloBoard(): Promise<EloBoard> {
     if (!isOfficial(m, st) || test.has(m.playerAId) !== test.has(m.playerBId)) continue;
     games.push({ matchId: m.id, at: m.createdAt, a: m.playerAId, b: m.playerBId, sets: st.sets!, result: st.result!, even: (!!m.tournamentId && even.has(m.tournamentId)) || !!handicapOfMatch(m), themed: !!themeOf(m), bets: betsOfMatch(m), renfort: renfortSide(m) });
   }
-  return { entries: computeElo(games), people, test };
+  return { entries: computeElo(games, start), people, test };
 }
 
 // Les sets joues (vraies classes) pour calculer le bareme du handicap : ecart d'ELO avant le match, ecart de points, longueur.

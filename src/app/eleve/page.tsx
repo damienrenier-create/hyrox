@@ -1,3 +1,4 @@
+import { isPickleball, sportTitle } from "@/lib/badminton-sport";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session-server";
@@ -123,7 +124,7 @@ export default async function ElevePage() {
                 <Link key={s.id} href={`/eleve/badminton/${s.id}`} className={`${ui.card} border-brand/40 p-4 block hover:border-brand transition`}>
                   <div className="flex items-center justify-between gap-2 mb-3">
                     <div>
-                      <div className="font-display font-extrabold text-lg">🏸 Badminton</div>
+                      <div className="font-display font-extrabold text-lg">{sportTitle(isPickleball((s as { label?: string | null }).label) ? "PICKLEBALL" : "BADMINTON")}</div>
                       <div className="text-xs text-ink-2">{fmtDate(s.createdAt)} · ouvert{s.closesAt ? ` jusqu'à ${new Date(toMs(s.closesAt)).toLocaleTimeString("fr-BE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Brussels" })}` : ""}</div>
                     </div>
                     <span className="flex flex-col items-end gap-1">

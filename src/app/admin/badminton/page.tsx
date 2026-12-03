@@ -2,7 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session-server";
 import { db } from "@/lib/db";
-import { sessionEndMs, activeTournament, badmintonRoster, handicapSamples, freeRoster, loadEloBoard, loadMatches, loadScoutingMatches, loadScoutConfigs, loadTournamentMatches, loadTournaments, peopleOf, pickerRef, BM_STAFF_ROLES, type BmPerson, type BmTournament, type EloBoard } from "@/lib/badminton-server";
+import { sportTitle } from "@/lib/badminton-sport";
+import { sessionSport, sessionEndMs, activeTournament, badmintonRoster, handicapSamples, freeRoster, loadEloBoard, loadMatches, loadScoutingMatches, loadScoutConfigs, loadTournamentMatches, loadTournaments, peopleOf, pickerRef, BM_STAFF_ROLES, type BmPerson, type BmTournament, type EloBoard } from "@/lib/badminton-server";
 import { TIMING_LABEL, selfEvalTiming } from "@/lib/self-eval-timing";
 import { readSessionConstraints } from "@/lib/badminton-constraints";
 import { readCoachTips, tipsDue, tipsOfMatch, type TipId } from "@/lib/badminton-tips";
@@ -185,7 +186,8 @@ export default async function AdminBadmintonPage({ searchParams }: { searchParam
     .sort((a, b) => (a.className ?? "").localeCompare(b.className ?? "", "fr", { numeric: true }) || a.lastName.localeCompare(b.lastName, "fr") || a.firstName.localeCompare(b.firstName, "fr"))
     .map(({ id, name, className, answers, grade, at, timing }) => ({ id, name, className, answers, grade, at, timing, votes: { coach: received.coach.get(id) ?? 0, hard: received.hard.get(id) ?? 0, nice: received.nice.get(id) ?? 0 }, notes: notesFor(id), tips: tipsOf(id) }));
   const seCols = SELF_EVAL_GRIDS.badminton.criteria.map((c) => ({ id: c.id, short: SELF_EVAL_SHORT[c.id] ?? c.label, label: c.label }));
-  const board = await loadEloBoard();
+  const sport = await sessionSport(session); // pickleball (03/12) : son ELO, son nom
+  const board = await loadEloBoard(sport);
   const elo = eloRows(board, classes.length > 0 && classes.every((c) => isTestClass(c)));
   // Tournois (09/11) : participants proposes = les eleves de la seance (coches : ceux qui y ont deja joue ou arbitre). Les
   // matchs d'un tournoi se lisent toutes seances confondues (il peut se continuer au cours suivant).
@@ -282,7 +284,7 @@ export default async function AdminBadmintonPage({ searchParams }: { searchParam
   };
   return (
     <div className={ui.page}>
-      <TopBar title="🏸 Badminton" subtitle={`${readSessionClasses(session.settings).join(" + ")} · ${isSessionOpen(session) ? "séance ouverte" : "séance fermée"}`} back={back} />
+      <TopBar title={sportTitle(sport)} subtitle={`${readSessionClasses(session.settings).join(" + ")} · ${isSessionOpen(session) ? "séance ouverte" : "séance fermée"}`} back={back} />
       <main className={`${ui.container} py-5 space-y-4`}>
         {nav}
         <NotesPopup notes={await notesForSessions(user.id, [session])} title={readSessionClasses(session.settings).join(" + ")} />
