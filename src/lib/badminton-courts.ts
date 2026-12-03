@@ -8,7 +8,7 @@
 // l'ordre). Dans un bloc, les matchs de la ronde en cours prennent les terrains dans l'ordre de l'horaire, et ne bougent
 // plus ; ceux qui n'ont pas de place ATTENDENT, et prennent dans l'ordre le terrain d'un match termine.
 import type { BmMatch } from "@/lib/badminton";
-import { bracketOf, pairKey, poolsOf, type PairingStatus, type TourKind, type TourPlayer, type TourSettings } from "@/lib/badminton-tournament";
+import { bracketOf, pairKey, poolsOf, type PairingStatus, type TourKind, type TourPairing, type TourPlayer, type TourSettings } from "@/lib/badminton-tournament";
 import { teamsOf, type TeamPairing } from "@/lib/badminton-teams";
 
 export const COURT_COUNTS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
@@ -272,6 +272,108 @@ function teamCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSe
   return out;
 }
 
+// TERRAINS DES POULES (championnat, championnat a handicap), REJOUES DANS LE TEMPS comme les equipes (Sartay 03/12, pendant le
+// cours 5GTa+6GTd : 8 terrains pour 12 matchs par ronde, 4 terrains vides en fin de ronde alors que des matchs de la ronde
+// suivante avaient leurs deux joueurs libres : « occupe les terrains au max ! envoie la ronde suivante des que c'est possible !
+// mais jamais plus d'une ronde d'avance evidemment »). Un match de la ronde n est jouable quand ses deux joueurs ont fini tous
+// leurs matchs des rondes d'avant, et jamais avant la fin de la ronde n-2 de sa poule (une ronde d'avance au plus). Chaque
+// terrain libere va au match jouable de la ronde la plus ancienne (rattrapages d'abord), puis a la poule la moins avancee,
+// puis dans l'ordre de l'horaire. Un match lance garde son terrain (le passe est rejoue, il ne change pas).
+// BASCULE des tournois lances avant POOL_REPLAY_FROM : jusque-la, la repartition d'avant ; a ce moment-la, l'app reprend
+// EXACTEMENT les terrains alors affiches (aucun match en cours ne change de terrain), puis rejoue la suite avec la regle ci-dessus.
+const POOL_REPLAY_FROM = Date.parse("2026-12-03T11:20:00Z"); // 03/12, 12:20 a Bruxelles
+function poolCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSettings }, matches: BmMatch[], cs: CourtSettings, fair: boolean, now: number): Map<string, number | null> | null {
+  const created = (t as { createdAt?: number }).createdAt ?? 0;
+  const from = created < POOL_REPLAY_FROM ? POOL_REPLAY_FROM : 0;
+  if (now < from) return null; // avant la bascule : la repartition d'avant
+  const total = Math.max(1, cs.courts * cs.perCourt);
+  const byId = new Map(matches.map((m) => [m.id, m]));
+  const scoreAt = (id: string | null) => { const m = id ? byId.get(id) : undefined; const sc = m ? m.events.filter((e) => e.kind === "SCORE").map((e) => e.at) : []; return sc.length ? Math.min(...sc) : 0; };
+  const finished = (p: TourPairing) => p.status === "bye" || p.status === "gone" || scoreAt(p.matchId) > 0;
+  const real = (p: TourPairing): p is TourPairing & { b: string } => !!p.a && !!p.b && p.status !== "bye" && p.status !== "gone" && p.status !== "wait";
+  type D = { id: string; key: string; ri: string; round: number; pi: number; order: number; avail: number | null; done: number };
+  const duels: D[] = [];
+  const totalIn = new Map<string, number>();
+  const pools = poolsOf(t.players, matches, t.kind === "HANDICAP" ? t.settings : null, t.settings.poolLegs);
+  pools.forEach((pool, pi) => {
+    const rounds = [...pool.rounds].sort((x, y) => x.n - y.n);
+    const endOf = (n: number): number | null => { const r = rounds.find((x) => x.n === n); if (!r) return 0; return r.pairings.every(finished) ? Math.max(0, ...r.pairings.map((p) => scoreAt(p.matchId))) : null; };
+    const freeAt = (id: string, n: number): number | null => {
+      const mine = rounds.filter((r) => r.n < n).flatMap((r) => r.pairings).filter((p) => p.a === id || p.b === id);
+      return mine.every(finished) ? Math.max(0, ...mine.map((p) => scoreAt(p.matchId))) : null;
+    };
+    const cur = pool.current ?? Infinity;
+    // Poule passee en aller-retour (auto, a la fin de l'aller) : les rondes du retour n'existent qu'a partir de la fin de l'aller
+    // (sinon le rejeu leur donnerait des terrains dans le passe et deplacerait des matchs deja lances).
+    const half = pool.twice ? Math.floor(rounds.length / 2) : rounds.length;
+    const allerEnd = pool.twice ? (rounds.filter((r) => r.n <= half).every((r) => r.pairings.every(finished)) ? Math.max(0, ...rounds.filter((r) => r.n <= half).flatMap((r) => r.pairings.map((p) => scoreAt(p.matchId)))) : null) : 0;
+    for (const r of rounds) {
+      if (r.n > cur + 1) break; // une ronde d'avance au plus
+      const g0 = r.n <= 2 ? 0 : endOf(r.n - 2);
+      const gate = g0 === null || (r.n > half && allerEnd === null) ? null : Math.max(g0, r.n > half ? allerEnd ?? 0 : 0);
+      const ri = `${pi}:${r.n}`;
+      const ps = r.pairings.filter(real);
+      totalIn.set(ri, ps.length);
+      ps.forEach((p, j) => {
+        const fa = freeAt(p.a, r.n), fb = freeAt(p.b, r.n);
+        duels.push({ id: `${ri}|${pairKey(p.a, p.b)}`, key: pairKey(p.a, p.b), ri, round: r.n, pi, order: j, avail: gate === null || fa === null || fb === null ? null : Math.max(gate, fa, fb), done: scoreAt(p.matchId) });
+      });
+    }
+    // Rattrapages (retardataires) : avant tout le reste, a partir de l'arrivee du retardataire (settings.lateAt, 03/12 ; avant :
+    // son premier match du tournoi). Arrivee inconnue : pas de terrain (rien de donne dans le passe).
+    const lateAt = ((t.settings as { lateAt?: Record<string, number> }).lateAt ?? {}) as Record<string, number>;
+    const arrived = (id: string): number | null => Number(lateAt[id]) || (matches.filter((m) => m.playerAId === id || m.playerBId === id).map((m) => m.createdAt).sort((x, y) => x - y)[0] ?? null);
+    const late = pool.catchUp.filter(real);
+    totalIn.set(`${pi}:0`, late.length);
+    late.forEach((p, j) => {
+      const who = t.players.filter((q) => q.late && (q.studentId === p.a || q.studentId === p.b)).map((q) => arrived(q.studentId));
+      const avail = who.some((x) => x === null) ? null : Math.max(0, ...(who as number[]));
+      duels.push({ id: `${pi}:0|${pairKey(p.a, p.b)}`, key: pairKey(p.a, p.b), ri: `${pi}:0`, round: 0, pi, order: j, avail, done: scoreAt(p.matchId) });
+    });
+  });
+  const free = Array.from({ length: total }, (_, i) => i + 1);
+  const slot = new Map<string, number>();
+  const started = new Set<string>();
+  const startedIn = new Map<string, number>();
+  const start = (d: D) => { started.add(d.id); startedIn.set(d.ri, (startedIn.get(d.ri) ?? 0) + 1); };
+  const take = (d: D, s: number) => { const i = free.indexOf(s); if (i >= 0) free.splice(i, 1); slot.set(d.id, s); start(d); };
+  const fill = (at: number) => {
+    while (free.length) {
+      const pool = duels.filter((d) => !started.has(d.id) && d.avail !== null && d.avail <= at && !(d.done > 0 && d.done <= at));
+      if (!pool.length) break;
+      const share = (d: D) => (startedIn.get(d.ri) ?? 0) / (totalIn.get(d.ri) ?? 1);
+      const d = [...pool].sort((p, q) => p.round - q.round || share(p) - share(q) || p.pi - q.pi || p.order - q.order)[0];
+      take(d, free[0]);
+    }
+  };
+  if (from) {
+    // La bascule : les terrains affiches a ce moment-la (repartition d'avant), repris tels quels.
+    const cut = matches.filter((m) => m.createdAt <= from).map((m) => ({ ...m, events: m.events.filter((e) => e.at <= from) })).filter((m) => m.events.length);
+    const snap = assignCourts(courtGroups(t, cut), cs, fair);
+    for (const d of [...duels].sort((p, q) => p.round - q.round)) {
+      if (d.done > 0 && d.done <= from) { start(d); continue; }
+      const s = snap.get(d.key);
+      if (s && free.includes(s) && !started.has(d.id)) take(d, s);
+    }
+  }
+  fill(from);
+  const times = new Set<number>();
+  for (const d of duels) { if (d.done > from) times.add(d.done); if (d.avail !== null && d.avail > from) times.add(d.avail); }
+  for (const at of [...times].sort((p, q) => p - q)) {
+    for (const d of duels) {
+      if (d.done !== at) continue;
+      const s = slot.get(d.id);
+      if (s !== undefined) { free.push(s); free.sort((p, q) => p - q); }
+      else if (!started.has(d.id)) start(d); // joue sans terrain attribue
+    }
+    fill(at);
+  }
+  const out = new Map<string, number | null>();
+  // Ronde la plus ancienne en dernier : elle l'emporte si deux matchs ont les memes joueurs (poule aller-retour).
+  for (const d of [...duels].sort((p, q) => q.round - p.round)) if (!d.done && d.avail !== null) out.set(d.key, slot.get(d.id) ?? null);
+  return out;
+}
+
 // Le terrain de chaque rencontre du tournoi (cle pairKey) : son nom, ou null = en attente.
 // Depuis quand chaque duel du tournoi par equipes a son terrain (01/12 soir, scouting « toujours une proposition » : le match
 // qui a commence le plus recemment). 0 = des le debut du tournoi. Autres tournois, ou sans terrains : vide.
@@ -288,6 +390,6 @@ export function tourCourts(t: { kind: TourKind; players: TourPlayer[]; settings:
   if ((t.settings as { noCourts?: boolean }).noCourts === true) return new Map(); // terrains decoches par le prof (30/11)
   const fair = (t.settings as { fairCourts?: boolean }).fairCourts === true;
   const seed = (t.settings as { seedCourts?: boolean }).seedCourts === true;
-  const slots = t.kind === "TEAMS" ? teamCourts(t, matches, cs.courts * cs.perCourt, now) : assignCourts(courtGroups(t, matches), cs, fair);
+  const slots = t.kind === "TEAMS" ? teamCourts(t, matches, cs.courts * cs.perCourt, now) : (t.kind === "POOLS" || t.kind === "HANDICAP" ? poolCourts(t, matches, cs, fair, now) : null) ?? assignCourts(courtGroups(t, matches), cs, fair);
   return new Map([...slots].map(([k, s]) => [k, s === null ? null : slotLabel(seed ? preferredSlot(s, cs) : s, cs.perCourt)]));
 }

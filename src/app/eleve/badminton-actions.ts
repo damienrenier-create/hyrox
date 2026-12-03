@@ -785,7 +785,9 @@ export async function addLatePlayerAction(tournamentId: string, studentId: strin
     const seed = Math.max(0, ...t.players.filter((p) => p.pool === pool).map((p) => p.seed)) + 1;
     await db.transaction(async (tx) => {
       await tx.orm.public.BadmintonTournamentPlayer.create({ tournamentId: t.id, studentId: id, pool, seed, elo });
-      await tx.orm.public.BadmintonTournament.where({ id: t.id }).update({ settings: { ...(row.settings as Record<string, unknown>), late: [...readLate(row.settings), id], launchGames: { ...t.settings.launchGames, [id]: entry?.games ?? 0 } } });
+      // lateAt (03/12) : heure d'arrivee, pour les terrains rejoues dans le temps (badminton-courts.ts poolCourts).
+      const lateAt = { ...(((row.settings as { lateAt?: Record<string, number> } | null)?.lateAt) ?? {}), [id]: Date.now() };
+      await tx.orm.public.BadmintonTournament.where({ id: t.id }).update({ settings: { ...(row.settings as Record<string, unknown>), late: [...readLate(row.settings), id], lateAt, launchGames: { ...t.settings.launchGames, [id]: entry?.games ?? 0 } } });
     });
   }
   done(row.sessionId);
