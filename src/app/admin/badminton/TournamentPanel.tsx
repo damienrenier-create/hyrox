@@ -256,7 +256,7 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
             </select>
             <span className={ui.hint}>
               {eloPerPoint === 0 && (cal ? `Calculé sur les matchs joués, ${calibrationText(cal, points)} ; recalculé au lancement puis figé pour le tournoi. ` : "Calculé au lancement sur les matchs joués. ")}
-              Valeur pour un set de 15. En {points} points : écart de 50 d&apos;ELO → +{hc(50)}, 100 → +{hc(100)}, 200 → +{hc(200)} (au plus la moitié du set).
+              Valeur pour un set de 15. En {points} points : écart de 50 d&apos;ELO → +{hc(50)}, 100 → +{hc(100)}, 200 → +{hc(200)} (au plus le set moins 3 points : {Math.max(Math.floor(points / 2), points - 3)} en {points}).
             </span>
           </div>
         )}

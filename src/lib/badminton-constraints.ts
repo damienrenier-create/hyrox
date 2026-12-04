@@ -32,11 +32,19 @@ export function readSessionConstraints(settings: unknown): SessionConstraints {
   return { handicap: h && h.on === true ? { eloPerPoint: Number.isInteger(epp) && epp >= 5 && epp <= 100 ? epp : 20 } : null, bet: o.bet === true };
 }
 
-// Points d'avance au debut de chaque set : [pour A, pour B], le moins bien classe seulement (au plus la moitie du set).
+// PLAFOND DU HANDICAP (04/12, Sartay : « a partir d'un certain delta, il faudrait pouvoir depasser la moitie des points du set
+// en handicap ; Renier vs Henri : Henri commencait a 7-0 et il a perdu 8-15 ») : au plus le set MOINS 3 points (12 en 15,
+// 8 en 11, 18 en 21 ; le mieux classe doit toujours marquer au moins 3 points). Avant : la moitie du set (7 en 15). Le
+// bareme reste lineaire (1 point par eloPerPoint d'ecart) : on depasse la moitie a partir de ~7,5 x eloPerPoint d'ecart
+// (~160 d'ELO a 21). Rejeu du championnat du 04/12 (3GTb+4GTb, 8 matchs plafonnes a 7, bareme brut 8 a 31, le favori a
+// gagne 6 des 7 matchs finis, ecart reel 9 a 14 points) : avance 9 a 12, la plupart serres.
+export const HANDICAP_KEEP = 3;
+export const handicapMax = (points: number): number => Math.max(Math.floor(points / 2), points - HANDICAP_KEEP);
+// Points d'avance au debut de chaque set : [pour A, pour B], le moins bien classe seulement (au plus handicapMax).
 // points = objectif du set (15 par defaut ; au temps, 15 sert de reference).
 export function headStartOf(eloA: number, eloB: number, eloPerPoint: number, points: number): BmSet {
   const p = points > 0 ? points : 15;
-  const pts = Math.min(Math.floor(p / 2), Math.round((Math.abs(eloA - eloB) / eloPerPoint) * (p / 15)));
+  const pts = Math.min(handicapMax(p), Math.round((Math.abs(eloA - eloB) / eloPerPoint) * (p / 15)));
   return eloA >= eloB ? [0, pts] : [pts, 0];
 }
 

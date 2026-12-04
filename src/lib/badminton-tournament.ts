@@ -23,7 +23,7 @@
 // desavantager celui qui a le meilleur ELO et rendre tous les matchs tendus ; les points obtenus tiennent compte du
 // handicap. »
 // - Le moins bien classe commence chaque set avec des points d'avance : 1 point par `eloPerPoint` d'ecart d'ELO (de depart)
-//   pour un set de 15, proportionnellement pour 11 ou 21 ; au plus la moitie du set. Reglage par defaut : 20, d'apres
+//   pour un set de 15, proportionnellement pour 11 ou 21 ; au plus le set moins 3 points (04/12 ; avant : la moitie du set). Reglage par defaut : 20, d'apres
 //   l'analyse de 515 matchs du 09/11 (≈ 5 points d'ecart par set pour 100 d'ELO).
 // - A l'ELO, ces matchs comptent comme entre deux joueurs de meme niveau (esperance ½) : src/lib/badminton-elo.ts.
 //
@@ -37,7 +37,7 @@
 //   cet exempt n'a pas encore joue (voir lateBracketSeat).
 import { isOfficial, matchState, swapSets, themeOf, type BmMatch, type BmSet } from "@/lib/badminton";
 import { K_NEW_GAMES, computeElo, type EloGame } from "@/lib/badminton-elo";
-import { betsOfMatch } from "@/lib/badminton-constraints";
+import { betsOfMatch, handicapMax } from "@/lib/badminton-constraints";
 
 export type TourKind = "POOLS" | "BRACKET" | "HANDICAP" | "TEAMS";
 export const TOUR_KINDS: { id: TourKind; name: string }[] = [
@@ -321,7 +321,7 @@ export function roundRobin(ids: string[]): [string, string | null][][] {
 // Handicap : points d'avance au debut de chaque set, [pour a, pour b] (le moins bien classe seulement).
 export function handicapOf(eloA: number, eloB: number, s: TourSettings): [number, number] {
   const gap = Math.abs(eloA - eloB);
-  const pts = Math.min(Math.floor(s.points / 2), Math.round((gap / s.eloPerPoint) * (s.points / 15)));
+  const pts = Math.min(handicapMax(s.points), Math.round((gap / s.eloPerPoint) * (s.points / 15))); // plafond : le set moins 3 points (04/12)
   return eloA >= eloB ? [0, pts] : [pts, 0];
 }
 

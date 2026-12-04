@@ -712,7 +712,7 @@ export function ConstraintsPanel({ sessionId, handicap, bet, tips = false }: { s
       <div className="mt-3 space-y-3 text-sm">
         <label className="flex items-start gap-2">
           <input type="checkbox" className={cx(ui.check, "mt-0.5")} checked={!!handicap} disabled={pending} onChange={(e) => set({ handicap: e.target.checked })} />
-          <span><b>⚖️ Handicap</b> : le moins bien classé commence chaque set avec des points d&apos;avance, selon l&apos;écart d&apos;ELO (au plus la moitié du set){handicap ? <> · barème : 1 point par {handicap.eloPerPoint} ELO (en 15 points), calculé sur les matchs déjà joués</> : ""}. L&apos;ELO compte ces matchs comme entre égaux ; au tournoi par équipes, les points d&apos;avance ne comptent pas et le coefficient vaut 1.</span>
+          <span><b>⚖️ Handicap</b> : le moins bien classé commence chaque set avec des points d&apos;avance, selon l&apos;écart d&apos;ELO (au plus le set moins 3 points : 12 en 15){handicap ? <> · barème : 1 point par {handicap.eloPerPoint} ELO (en 15 points), calculé sur les matchs déjà joués</> : ""}. L&apos;ELO compte ces matchs comme entre égaux ; au tournoi par équipes, les points d&apos;avance ne comptent pas et le coefficient vaut 1.</span>
         </label>
         <label className="flex items-start gap-2">
           <input type="checkbox" className={cx(ui.check, "mt-0.5")} checked={bet} disabled={pending} onChange={(e) => set({ bet: e.target.checked })} />
