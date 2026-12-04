@@ -606,13 +606,13 @@ export async function scoutStrokesAction(matchId: string, playerId: string, raw:
   return { ok: true };
 }
 // Reglages du scouting de la seance : impacts notes ou pas, terrain dessine, couches par defaut.
-export async function setScoutConfigAction(sessionId: string, patch: { on?: boolean; court?: string; level?: number; strokes?: boolean; now?: boolean }): Promise<BmResult> {
+export async function setScoutConfigAction(sessionId: string, patch: { on?: boolean; court?: string; level?: number; strokes?: boolean; now?: boolean; anyone?: boolean }): Promise<BmResult> {
   const c = await context(sessionId);
   if ("error" in c) return c;
   if (!c.staff || !c.session) return { error: "Réservé aux profs." };
   const cur = (c.session.settings ?? {}) as Record<string, unknown>;
   const sc = readScoutConfig(cur);
-  const next = { ...sc, ...(patch.now !== undefined ? { now: !!patch.now } : {}), ...(patch.strokes !== undefined ? { strokes: !!patch.strokes } : {}), ...(patch.on !== undefined ? { on: !!patch.on } : {}), ...(patch.court ? { court: readCourt(patch.court) } : {}), ...(patch.level ? { level: Math.max(1, Math.min(MAX_LAYER, Math.round(Number(patch.level)))) } : {}) };
+  const next = { ...sc, ...(patch.anyone !== undefined ? { anyone: !!patch.anyone } : {}), ...(patch.now !== undefined ? { now: !!patch.now } : {}), ...(patch.strokes !== undefined ? { strokes: !!patch.strokes } : {}), ...(patch.on !== undefined ? { on: !!patch.on } : {}), ...(patch.court ? { court: readCourt(patch.court) } : {}), ...(patch.level ? { level: Math.max(1, Math.min(MAX_LAYER, Math.round(Number(patch.level)))) } : {}) };
   await db.orm.public.Session.where({ id: c.session.id }).update({ settings: JSON.parse(JSON.stringify({ ...cur, scout: next })) });
   done(c.session.id);
   return { ok: true };

@@ -68,7 +68,9 @@ export const MAX_LAYER = 4;
 // pick (04/12, Sartay : « Loris et Hugo doivent pouvoir choisir leur niveau de scouting 1 ou 2 ») : les eleves qui choisissent
 // EUX-MEMES leurs couches (1 ou 2, SCOUT_PICK_MAX) pendant ce cours ; leur choix s'ecrit comme un reglage du prof (students).
 export const SCOUT_PICK_MAX = 2;
-export type ScoutConfig = { on: boolean; court: CourtKind; level: number; students: Record<string, { level: number; at: number }>; unlocked: string[]; strokes: boolean; now: boolean; pick: string[] };
+// anyone (04/12, Sartay pendant le cours 5GTb+6GTa : « un bouton : permettre aux eleves de scouter les eleves de leur choix ») :
+// pendant un tournoi, en plus du match propose, l'eleve peut choisir lui-meme les deux joueurs (puis celui qu'il scoute).
+export type ScoutConfig = { on: boolean; court: CourtKind; level: number; students: Record<string, { level: number; at: number }>; unlocked: string[]; strokes: boolean; now: boolean; pick: string[]; anyone: boolean };
 export const scoutUnlocked = (c: ScoutConfig, studentId: string) => c.on || c.unlocked.includes(studentId);
 export function readScoutConfig(settings: unknown): ScoutConfig {
   const o = ((settings as { scout?: unknown } | null)?.scout ?? {}) as Record<string, unknown>;
@@ -81,7 +83,7 @@ export function readScoutConfig(settings: unknown): ScoutConfig {
     return l !== null && Number(x!.at) > 0 ? [[id, { level: l, at: Number(x!.at) }]] : [];
   }));
   const unlocked = Array.isArray(o.unlocked) ? [...new Set(o.unlocked.filter((x): x is string => typeof x === "string"))] : [];
-  return { on: o.on === true, court: readCourt(o.court), level: lvl(o.level) ?? 1, students, unlocked, strokes: o.strokes === true, now: o.now === true, pick: Array.isArray(o.pick) ? [...new Set(o.pick.filter((x): x is string => typeof x === "string"))] : [] };
+  return { on: o.on === true, court: readCourt(o.court), level: lvl(o.level) ?? 1, students, unlocked, strokes: o.strokes === true, now: o.now === true, anyone: o.anyone === true, pick: Array.isArray(o.pick) ? [...new Set(o.pick.filter((x): x is string => typeof x === "string"))] : [] };
 }
 // Couches d'un eleve : le dernier reglage du prof pour lui (toutes seances), sinon celui de la seance.
 export function studentLayer(studentId: string, session: ScoutConfig, all: ScoutConfig[]): number {
