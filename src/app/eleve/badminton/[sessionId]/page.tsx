@@ -340,7 +340,8 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
   // ne recoit pas de match a scouter (sauf deverrouille par le prof pour lui seul) ; plus d'exclusion des matchs deja suivis.
   const meTour = tourNow?.players.find((p) => p.studentId === me.id) ?? null;
   // Puis (30/11) : bloque seulement s'il doit jouer MAINTENANT (vague / ronde en cours) ; son match fini, il peut scouter.
-  const playFirst = scoutOpen && !scoutCfg.unlocked.includes(me.id) && !!meTour && !meTour.gone && !!tourNow && dueNow(tourNow, tm, me.id);
+  // Scouting immediat (04/12, reglage du prof pour ce cours) : jamais bloque.
+  const playFirst = scoutOpen && !scoutCfg.now && !scoutCfg.unlocked.includes(me.id) && !!meTour && !meTour.gone && !!tourNow && dueNow(tourNow, tm, me.id);
   let scoutNext = scoutOpen && tourNow && !playFirst ? scoutQueue(tourNow, tm, me.id).slice(0, 4) : null;
   // 01/12 soir (Sartay : « il doit toujours avoir une proposition de scout : soit le prochain match, soit celui qui a commence le
   // plus recemment ») : pas de match sur a venir → les matchs en cours, le plus recent d'abord.

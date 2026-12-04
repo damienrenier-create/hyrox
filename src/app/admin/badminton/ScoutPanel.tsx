@@ -27,7 +27,7 @@ export function ScoutPanel({ sessionId, config, students }: { sessionId: string;
   const custom = students.filter((s) => s.own !== null).length;
   const unlocked = students.filter((s) => config.unlocked.includes(s.id));
   const anyOpen = config.on || unlocked.length > 0;
-  const lock = config.on ? "déverrouillé pour toute la classe" : unlocked.length ? `déverrouillé pour ${unlocked.length} élève${unlocked.length > 1 ? "s" : ""}` : "verrouillé";
+  const lock = (config.on ? "déverrouillé pour toute la classe" : unlocked.length ? `déverrouillé pour ${unlocked.length} élève${unlocked.length > 1 ? "s" : ""}` : "verrouillé") + (config.now && (config.on || unlocked.length > 0) ? ", immédiat" : "");
   return (
     <details className={cx(ui.cardPad, anyOpen && "border-accent")}>
       <summary className="cursor-pointer font-bold">🔭 Scouting : {lock}{anyOpen ? ` · ${COURTS.find((c) => c.id === config.court)?.name.toLowerCase()} · couche ${config.level}${custom ? ` (${custom} élève${custom > 1 ? "s" : ""} à part)` : ""}` : ""}</summary>
@@ -45,6 +45,7 @@ export function ScoutPanel({ sessionId, config, students }: { sessionId: string;
             <p className={`${ui.hint} mt-1`}>Touchez le nom d&apos;un élève n&apos;importe où sur cette page (matchs, élèves, tournoi…) puis « 🔓 Déverrouiller le scouting », ou cochez-le dans la liste « Élève par élève » ci-dessous.</p>
           </div>
         )}
+        {anyOpen && <label className="flex items-start gap-2"><input type="checkbox" className={cx(ui.check, "mt-0.5")} checked={config.now} disabled={pending} onChange={(e) => run(() => setScoutConfigAction(sessionId, { now: e.target.checked }))} /> <span><b>⚡ Scouting immédiat</b> : un élève peut scouter tout de suite, même s&apos;il a encore un match à jouer dans la ronde en cours. Décoché : « Joue d&apos;abord ton match » tant que son match de la ronde n&apos;est pas joué. Pour ce cours seulement.</span></label>}
         <label className="flex items-start gap-2"><input type="checkbox" className={cx(ui.check, "mt-0.5")} checked={config.strokes} disabled={pending} onChange={(e) => run(() => setScoutConfigAction(sessionId, { strokes: e.target.checked }))} /> <span><b>🏸 Aussi les coups (étape 2)</b> : un élève peut suivre UN joueur et noter chacun de ses coups (perd / continue / gagne), et remplir la fiche technique des coups. Décoché : seulement où tombe le volant et pourquoi.</span></label>
         <div>
           <span className={ui.label}>Terrain dessiné</span>
