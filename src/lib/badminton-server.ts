@@ -134,7 +134,9 @@ export async function preferTournamentSessions<T extends { id: string; wodType: 
 // Tous les matchs de toutes les seances de badminton et les matchs libres officiels (inter-classes), recalcules a chaque
 // affichage. La classe de test
 // (7A) n'entre jamais dans les statistiques des vraies classes : ses eleves ont leur classement a part (pour les tests).
-export type EloBoard = { entries: Map<string, EloEntry>; people: Map<string, BmPerson>; test: Set<string> };
+// sport (pickleball seulement, 04/12) : ceux qui ont joue au moins un match de pickleball (les autres y gardent leur ELO de
+// badminton, sans match de pickleball).
+export type EloBoard = { entries: Map<string, EloEntry>; people: Map<string, BmPerson>; test: Set<string>; sport?: Set<string> };
 // RAPIDITE (Sartay 01/12 : « l'app est de plus en plus lente, la 4G des eleves rame ») : le classement relisait TOUT
 // l'historique (18 307 lignes, 5,4 Mo le 01/12, dont 14 046 « photos » du score en direct) a chaque affichage, et chaque
 // telephone le refaisait toutes les 8 s quand le handicap ou les mises etaient actifs (2,8 s a chaque fois).
@@ -183,7 +185,29 @@ async function computePickleBoard(list: { id: string; sport: BmSport }[]): Promi
   const base = await loadEloBoard("BADMINTON");
   const start = new Map([...base.entries].map(([id, e]) => [id, { rating: e.rating, games: e.games }]));
   const own = await computeEloBoard(list.filter((s) => s.sport === "PICKLEBALL").map((s) => s.id), false, start);
-  return { entries: new Map([...base.entries, ...own.entries]), people: new Map([...base.people, ...own.people]), test: new Set([...base.test, ...own.test]) };
+  return { entries: new Map([...base.entries, ...own.entries]), people: new Map([...base.people, ...own.people]), test: new Set([...base.test, ...own.test]), sport: new Set(own.entries.keys()) };
+}
+// Matchs de pickleball d'un eleve (04/12) : son ELO de depart (badminton) compte ses matchs de badminton dans `games`.
+export const sportGames = (board: EloBoard, e: EloEntry): number => (board.sport ? (board.sport.has(e.id) ? e.won + e.draws + e.lost : 0) : e.games);
+
+// Les eleves du PICKLEBALL (04/12, Sartay : « ajoute un classement pickleball juste pour S. Baugnee et ses eleves ») : ceux
+// des classes d'une seance de pickleball (du sexe de la seance si elle est garcons / filles, invites compris), et quiconque
+// a joue un match de pickleball. Personne tant qu'aucune seance de pickleball n'a ete ouverte. Eux seuls voient le
+// classement du pickleball, et n'y voient qu'eux.
+export async function pickleballGroup(): Promise<{ classes: string[]; ids: Set<string> }> {
+  const [sessions, cycles] = await Promise.all([db.orm.public.Session.where({ wodType: "BADMINTON" }).all(), db.orm.public.Cycle.where({}).all()]);
+  const cycleName = new Map(cycles.map((c) => [c.id, c.name]));
+  const pk = sessions.filter(notDeleted).filter((s) => isPickleball(s.label) || isPickleball(s.cycleId ? cycleName.get(s.cycleId) : null));
+  if (!pk.length) return { classes: [], ids: new Set() };
+  const [students, rows] = await Promise.all([db.orm.public.User.where({ role: "STUDENT" }).all(), db.orm.public.BadmintonMatch.where((m) => m.sessionId.in(pk.map((s) => s.id))).all()]);
+  const ids = new Set<string>();
+  for (const s of pk) {
+    const classes = readSessionClasses(s.settings), sex = readSessionSex(s.settings), guests = readSessionGuests(s.settings);
+    for (const u of students) if (guests.includes(u.id) || (u.className && classes.includes(u.className) && (!sex || !u.sex || u.sex === sex))) ids.add(u.id);
+  }
+  const isStudent = new Set(students.map((u) => u.id));
+  for (const m of rows) for (const p of [m.playerAId, m.playerBId]) if (isStudent.has(p)) ids.add(p);
+  return { classes: [...new Set(pk.flatMap((s) => readSessionClasses(s.settings)))], ids };
 }
 async function computeEloBoard(ids: string[], withFree: boolean, start?: Map<string, { rating: number; games: number }>): Promise<EloBoard> {
   const [rows, events, freeRows, freeEvents] = await Promise.all([

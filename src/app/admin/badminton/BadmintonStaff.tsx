@@ -38,7 +38,7 @@ export type ScoutLiveRow = { id: string; scout: string; player: string | null; o
 // Vote du meilleur coach (27/11) : par groupe, les voix recues et combien ont vote.
 export type CoachVoteGroup = { group: string; voters: number; size: number; votes: { id: string; name: string; n: number }[] };
 export type VoteDetailRow = { id: string; name: string; className: string | null; coach: string | null; hard: string | null; nice: string | null };
-export function BadmintonStaff({ myScouts = NO_SCOUTS, voteDetail = [], noVote = [], coachVotes = [], scoutLive = [], sessionId, viewerId, views, rows, roster, selfEvals, seCols, elo, groupClasses, free = false, tour, liveRules = {}, noted = [], sessionTheme = null, constraints = null, scoutCfg = null, scoutStudents = [], scoutRows = [] }: { myScouts?: MyScouts; voteDetail?: VoteDetailRow[]; noVote?: { id: string; name: string }[]; coachVotes?: CoachVoteGroup[]; scoutLive?: ScoutLiveRow[]; sessionTheme?: BmTheme | null; constraints?: { handicap: { eloPerPoint: number } | null; bet: boolean; tips?: boolean } | null; scoutCfg?: ScoutConfig | null; scoutStudents?: ScoutStudentRow[]; scoutRows?: ScoutRow[]; sessionId: string; viewerId: string; views: BmView[]; rows: BmPupilRow[]; roster: BmPersonRef[]; selfEvals: BmSelfEvalRow[]; seCols: SeCol[]; elo: BmEloRow[]; groupClasses: string[]; free?: boolean; tour?: BmTourProps; liveRules?: Record<string, LiveRule & { target: number }>; noted?: string[] }) {
+export function BadmintonStaff({ pickle = false, myScouts = NO_SCOUTS, voteDetail = [], noVote = [], coachVotes = [], scoutLive = [], sessionId, viewerId, views, rows, roster, selfEvals, seCols, elo, groupClasses, free = false, tour, liveRules = {}, noted = [], sessionTheme = null, constraints = null, scoutCfg = null, scoutStudents = [], scoutRows = [] }: { myScouts?: MyScouts; voteDetail?: VoteDetailRow[]; noVote?: { id: string; name: string }[]; coachVotes?: CoachVoteGroup[]; scoutLive?: ScoutLiveRow[]; sessionTheme?: BmTheme | null; constraints?: { handicap: { eloPerPoint: number } | null; bet: boolean; tips?: boolean } | null; scoutCfg?: ScoutConfig | null; scoutStudents?: ScoutStudentRow[]; scoutRows?: ScoutRow[]; pickle?: boolean; sessionId: string; viewerId: string; views: BmView[]; rows: BmPupilRow[]; roster: BmPersonRef[]; selfEvals: BmSelfEvalRow[]; seCols: SeCol[]; elo: BmEloRow[]; groupClasses: string[]; free?: boolean; tour?: BmTourProps; liveRules?: Record<string, LiveRule & { target: number }>; noted?: string[] }) {
   const pulse = useCallback(() => badmintonPulseAction(sessionId, true), [sessionId]); // le prof : aussi chaque point du direct
   const [refLive, setRefLive] = useState<BmView | null>(null); // le prof reprend l'arbitrage en direct d'un match
   // Le prof lance lui-meme un match en direct (26/11 : « les profs doivent pouvoir scouter par defaut depuis leur telephone »).
@@ -142,7 +142,7 @@ export function BadmintonStaff({ myScouts = NO_SCOUTS, voteDetail = [], noVote =
 
       {tab === "autoevals" && <SelfEvalTable rows={selfEvals} cols={seCols} />}
 
-      {tab === "elo" && <EloTable rows={elo} groupClasses={groupClasses} />}
+      {tab === "elo" && <EloTable rows={elo} groupClasses={groupClasses} pickle={pickle} />}
 
       {tab === "scouting" && profScout && <StaffScout sessionId={sessionId} roster={roster} court={profScout} mine={myScouts} />}
       {tab === "scouting" && <ScoutLiveList items={scoutLive} />}
@@ -292,7 +292,8 @@ function SelfEvalTable({ rows, cols }: { rows: BmSelfEvalRow[]; cols: SeCol[] })
 }
 
 // Classement ELO (regles : src/lib/badminton-elo.ts) : le groupe de la seance par defaut, ou toutes les classes.
-function EloTable({ rows, groupClasses }: { rows: BmEloRow[]; groupClasses: string[] }) {
+// pickle (04/12) : le classement du pickleball (ses eleves seulement, depart = ELO de badminton, « Matchs » = de pickleball).
+function EloTable({ rows, groupClasses, pickle = false }: { rows: BmEloRow[]; groupClasses: string[]; pickle?: boolean }) {
   const [all, setAll] = useState(groupClasses.length === 0);
   const list = all ? rows : rows.filter((r) => r.className && groupClasses.includes(r.className));
   return (
@@ -300,9 +301,9 @@ function EloTable({ rows, groupClasses }: { rows: BmEloRow[]; groupClasses: stri
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className={ui.segmented}>
           {groupClasses.length > 0 && <button type="button" onClick={() => setAll(false)} className={cx("text-sm font-bold px-3 py-1.5 rounded-lg", !all ? ui.segOn : ui.segOff)}>{groupClasses.join(" + ")}</button>}
-          <button type="button" onClick={() => setAll(true)} className={cx("text-sm font-bold px-3 py-1.5 rounded-lg", all ? ui.segOn : ui.segOff)}>Toutes classes · {rows.length}</button>
+          <button type="button" onClick={() => setAll(true)} className={cx("text-sm font-bold px-3 py-1.5 rounded-lg", all ? ui.segOn : ui.segOff)}>{pickle ? "Tous les élèves du pickleball" : "Toutes classes"} · {rows.length}</button>
         </div>
-        <span className={ui.hint}>Départ à 1000 · un match de cours compte s&apos;il n&apos;est ni contesté, ni annulé (signé ou pas) ; un match libre, une fois officiel · provisoire avant 5 matchs</span>
+        {pickle ? <span className={ui.hint}>🏓 Pickleball : chacun part de son ELO de badminton (gelé pendant le pickleball) · « Matchs » = ses matchs de pickleball</span> : <span className={ui.hint}>Départ à 1000 · un match de cours compte s&apos;il n&apos;est ni contesté, ni annulé (signé ou pas) ; un match libre, une fois officiel · provisoire avant 5 matchs</span>}
       </div>
       {list.length === 0 ? <p className={ui.muted}>Aucun match qui compte pour l&apos;instant.</p> : (
         <div className="overflow-x-auto">

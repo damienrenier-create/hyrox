@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session-server";
 import { db } from "@/lib/db";
 import { sportTitle } from "@/lib/badminton-sport";
-import { sessionSport, sessionEndMs, activeTournament, badmintonRoster, handicapSamples, freeRoster, loadEloBoard, loadMatches, loadScoutingMatches, loadScoutConfigs, loadTournamentMatches, loadTournaments, peopleOf, pickerRef, BM_STAFF_ROLES, type BmPerson, type BmTournament, type EloBoard } from "@/lib/badminton-server";
+import { sessionSport, sessionEndMs, activeTournament, badmintonRoster, handicapSamples, freeRoster, loadEloBoard, pickleballGroup, sportGames, loadMatches, loadScoutingMatches, loadScoutConfigs, loadTournamentMatches, loadTournaments, peopleOf, pickerRef, BM_STAFF_ROLES, type BmPerson, type BmTournament, type EloBoard } from "@/lib/badminton-server";
 import { TIMING_LABEL, selfEvalTiming } from "@/lib/self-eval-timing";
 import { readSessionConstraints } from "@/lib/badminton-constraints";
 import { readCoachTips, tipsDue, tipsOfMatch, type TipId } from "@/lib/badminton-tips";
@@ -48,10 +48,11 @@ function pupilRows(ids: string[], people: Map<string, BmPerson>, matches: BmMatc
 }
 // Classement ELO (tous les matchs de toutes les seances + matchs libres officiels, inter-classes). `test` : la classe de
 // test, son monde a part.
-function eloRows(board: EloBoard, test: boolean): BmEloRow[] {
-  return rankElo([...board.entries.values()].filter((e) => board.test.has(e.id) === test)).map((e) => {
+// only (pickleball, 04/12) : les eleves du pickleball seulement ; `games` = leurs matchs de pickleball.
+function eloRows(board: EloBoard, test: boolean, only?: Set<string>): BmEloRow[] {
+  return rankElo([...board.entries.values()].filter((e) => board.test.has(e.id) === test && (!only || only.has(e.id)))).map((e) => {
     const p = board.people.get(e.id);
-    return { id: e.id, name: p?.name ?? "?", className: p?.className ?? null, rating: e.rating, games: e.games, won: e.won, draws: e.draws, lost: e.lost, provisional: e.provisional };
+    return { id: e.id, name: p?.name ?? "?", className: p?.className ?? null, rating: e.rating, games: sportGames(board, e), won: e.won, draws: e.draws, lost: e.lost, provisional: e.provisional };
   });
 }
 
@@ -188,7 +189,8 @@ export default async function AdminBadmintonPage({ searchParams }: { searchParam
   const seCols = SELF_EVAL_GRIDS.badminton.criteria.map((c) => ({ id: c.id, short: SELF_EVAL_SHORT[c.id] ?? c.label, label: c.label }));
   const sport = await sessionSport(session); // pickleball (03/12) : son ELO, son nom
   const board = await loadEloBoard(sport);
-  const elo = eloRows(board, classes.length > 0 && classes.every((c) => isTestClass(c)));
+  const pkGroup = sport === "PICKLEBALL" ? await pickleballGroup() : null; // classement du pickleball : ses eleves seulement (04/12)
+  const elo = eloRows(board, classes.length > 0 && classes.every((c) => isTestClass(c)), pkGroup?.ids);
   // Tournois (09/11) : participants proposes = les eleves de la seance (coches : ceux qui y ont deja joue ou arbitre). Les
   // matchs d'un tournoi se lisent toutes seances confondues (il peut se continuer au cours suivant).
   const tours = await loadTournaments(session.id);
@@ -289,7 +291,7 @@ export default async function AdminBadmintonPage({ searchParams }: { searchParam
         {nav}
         <NotesPopup notes={await notesForSessions(user.id, [session])} title={readSessionClasses(session.settings).join(" + ")} />
         <InterroPanel sessionId={session.id} settings={session.settings} pupils={roster.filter((p) => !p.staff && p.className && classes.includes(p.className))} showResults={user.role !== "GREFFIER"} />
-        <BadmintonStaff myScouts={myScouts} coachVotes={coachVotes} voteDetail={voteDetail} noVote={noVote} scoutLive={scoutLive} sessionId={session.id} viewerId={user.id} views={views} rows={rows} roster={roster.map(pickerRef)} selfEvals={selfEvals} seCols={seCols} elo={elo} groupClasses={classes} tour={tour} liveRules={liveRules} noted={await notedIdsOf(user.id)} sessionTheme={sessionTheme(session.settings)} constraints={{ ...readSessionConstraints(session.settings), tips: !!readCoachTips(session.settings) }} scoutCfg={scoutCfg} scoutStudents={rows.map((r) => ({ id: r.id, name: r.name, className: r.className, own: studentOwnLayer(r.id, scoutCfg, scoutAll) }))} scoutRows={sessionScoutRows([...matches, ...scoutingObs].map((m) => ({ id: m.id, playerAId: m.playerAId, playerBId: m.playerBId, events: m.events, cancelled: matchState(m).status === "CANCELLED" })), rows.map((r) => r.id))} />
+        <BadmintonStaff myScouts={myScouts} coachVotes={coachVotes} voteDetail={voteDetail} noVote={noVote} scoutLive={scoutLive} sessionId={session.id} viewerId={user.id} views={views} rows={rows} roster={roster.map(pickerRef)} selfEvals={selfEvals} seCols={seCols} elo={elo} groupClasses={classes} pickle={sport === "PICKLEBALL"} tour={tour} liveRules={liveRules} noted={await notedIdsOf(user.id)} sessionTheme={sessionTheme(session.settings)} constraints={{ ...readSessionConstraints(session.settings), tips: !!readCoachTips(session.settings) }} scoutCfg={scoutCfg} scoutStudents={rows.map((r) => ({ id: r.id, name: r.name, className: r.className, own: studentOwnLayer(r.id, scoutCfg, scoutAll) }))} scoutRows={sessionScoutRows([...matches, ...scoutingObs].map((m) => ({ id: m.id, playerAId: m.playerAId, playerBId: m.playerBId, events: m.events, cancelled: matchState(m).status === "CANCELLED" })), rows.map((r) => r.id))} />
       </main>
     </div>
   );

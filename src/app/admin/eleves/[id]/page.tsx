@@ -12,7 +12,7 @@ import { isWinterArc } from "@/lib/winter-arc";
 import { notesOf, todayKeyBxl } from "@/lib/student-notes-server";
 import { fmtDay, noteActive, noteIcon } from "@/lib/student-notes";
 import { NoteToggle } from "../../notes/NotesClient";
-import { loadEloBoard, loadPlayerScouting } from "@/lib/badminton-server";
+import { loadEloBoard, loadPlayerScouting, pickleballGroup, sportGames } from "@/lib/badminton-server";
 import { perfReport } from "@/lib/badminton-perf";
 import { BadmintonPerf } from "../../../_components/BadmintonPerf";
 import { ScoutView } from "../../../_components/ScoutView";
@@ -50,6 +50,13 @@ export default async function EleveFichePage({ params, searchParams }: { params:
   const bmReport = bmEntry && bmEntry.games ? perfReport(bmEntry, board.entries) : null;
   const bmNames = bmReport ? Object.fromEntries([...new Set(bmReport.rows.map((x) => x.opponentId))].map((o) => [o, { name: board.people.get(o)?.name ?? "?", className: board.people.get(o)?.staff ? "prof" : board.people.get(o)?.className ?? null }])) : {};
   const bmScout = await loadPlayerScouting(s.id); // scouting (24/11) : impacts notes dans ses matchs, fiches des scouts
+  // Pickleball (04/12) : les eleves du pickleball seulement (classement entre eux).
+  const pkGroup = await pickleballGroup();
+  const pkBoard = pkGroup.ids.has(s.id) ? await loadEloBoard("PICKLEBALL") : null;
+  const pkEntry = pkBoard?.entries.get(s.id) ?? null;
+  const pkPool = pkBoard ? [...pkBoard.entries.values()].filter((e) => pkGroup.ids.has(e.id) && pkBoard.test.has(e.id) === pkBoard.test.has(s.id)) : [];
+  const pkRank = pkEntry ? pkPool.filter((e) => e.rating > pkEntry.rating).length + 1 : 0;
+  const pkGames = pkBoard && pkEntry ? sportGames(pkBoard, pkEntry) : 0;
   const bmRank = bmEntry ?[...board.entries.values()].filter((e) => board.test.has(e.id) === board.test.has(s.id) && e.rating > bmEntry.rating).length + 1 : 0;
 
   return (
@@ -128,8 +135,9 @@ export default async function EleveFichePage({ params, searchParams }: { params:
           ))}
         </section>
 
-        {(bmReport || bmScout.rallies.length > 0 || bmScout.sheets.length > 0 || bmScout.strokes.length > 0) && (
+        {(bmReport || pkEntry || bmScout.rallies.length > 0 || bmScout.sheets.length > 0 || bmScout.strokes.length > 0) && (
           <section id="badminton" className={`${ui.cardPad} space-y-2`}>
+            {pkEntry && <p className="rounded-xl bg-accent-soft/40 p-2 text-sm">🏓 <b>Pickleball</b> : ELO <b className="tabular-nums">{Math.round(pkEntry.rating)}</b> · {pkRank}<sup>{pkRank === 1 ? "er" : "e"}</sup> sur {pkPool.length} élèves du pickleball · {pkGames ? `${pkGames} match${pkGames > 1 ? "s" : ""} de pickleball (${pkEntry.won} V · ${pkEntry.draws} N · ${pkEntry.lost} D)` : "pas encore de match de pickleball (ELO de départ = son ELO de badminton)"}</p>}
             {bmReport && <h2 className={ui.h2}>🏸 Badminton : progression ELO <span className="text-ink-3 text-sm font-sans font-normal">({bmRank}e sur {[...board.entries.values()].filter((e) => board.test.has(e.id) === board.test.has(s.id)).length}, toutes classes)</span></h2>}
             {bmReport && <BadmintonPerf report={bmReport} names={bmNames} />}
             {(bmScout.rallies.length > 0 || bmScout.sheets.length > 0 || bmScout.strokes.length > 0) && (
