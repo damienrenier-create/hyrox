@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { COURTS, SCOUT_LAYERS, type ScoutConfig } from "@/lib/badminton-scout";
-import { setScoutConfigAction, setScoutLevelAction, setScoutUnlockAction } from "@/app/eleve/badminton-actions";
+import { setScoutConfigAction, setScoutLevelAction, setScoutPickAction, setScoutUnlockAction } from "@/app/eleve/badminton-actions";
 import { cx, ui } from "@/lib/ui";
 
 // Scouting de la seance, cote prof (Sartay 24/11 ; VERROU 26/11 : « des options que le prof deverrouille ou pas au cours,
@@ -67,6 +67,7 @@ export function ScoutPanel({ sessionId, config, students }: { sessionId: string;
                     <input type="checkbox" className={ui.check} checked={open} disabled={pending || config.on} onChange={(e) => run(() => setScoutUnlockAction(sessionId, s.id, e.target.checked))} aria-label={`Déverrouiller le scouting de ${s.name}`} />
                     <span className="truncate">{s.name} <span className="text-ink-3 text-xs">{s.className}</span></span>
                   </label>
+                  <label className="flex items-center gap-1 text-xs whitespace-nowrap" title="L'élève choisit lui-même son niveau, 1 ou 2, sur son téléphone (pour ce cours)"><input type="checkbox" className={ui.check} checked={config.pick.includes(s.id)} disabled={pending} onChange={(e) => run(() => setScoutPickAction(sessionId, s.id, e.target.checked))} aria-label={`${s.name} choisit son niveau`} /> 🎚 au choix</label>
                   <select value={s.own ?? 0} disabled={pending} onChange={(e) => run(() => setScoutLevelAction(sessionId, s.id, Number(e.target.value)))} className="text-xs rounded border border-line px-1 py-0.5" aria-label={`Couches de ${s.name}`}>
                     <option value={0}>comme la classe ({config.level})</option>
                     {SCOUT_LAYERS.map((l) => <option key={l.level} value={l.level}>couche {l.level}</option>)}
@@ -75,7 +76,7 @@ export function ScoutPanel({ sessionId, config, students }: { sessionId: string;
               );
             })}
           </div>
-          <p className={`${ui.hint} mt-1`}>Le déverrouillage vaut pour ce cours. Les couches d&apos;un élève le suivent dans ses séances suivantes, jusqu&apos;à ce que vous les changiez.</p>
+          <p className={`${ui.hint} mt-1`}>🎚 au choix : l&apos;élève choisit lui-même le niveau 1 ou 2 sur son téléphone, pour ce cours. Le déverrouillage vaut pour ce cours. Les couches d&apos;un élève le suivent dans ses séances suivantes, jusqu&apos;à ce que vous les changiez.</p>
         </details>
         {error && <p className={ui.alertErr}>{error}</p>}
         <p className={ui.hint}>Les profs qui arbitrent en direct ont toutes les couches dès que le scouting est déverrouillé pour quelqu&apos;un. Les impacts et les fiches techniques s&apos;affichent sur la fiche de chaque élève et dans l&apos;onglet 🔭 Scouting ; l&apos;élève reçoit son analyse après son auto-évaluation.</p>

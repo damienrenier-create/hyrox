@@ -10,7 +10,7 @@ import { type PairRule, HANDICAP_ELO_PER_POINT, TOUR_KINDS, calibrateHandicap, c
 import { checkTeams, coachOf, makeTeams, pendingTeamGuest, pendingTeamPairing, readyState, renfortCallFor, runningTimer, subCandidates, teamPlayers, teamsOf } from "@/lib/badminton-teams";
 import { readTheme, sessionTheme, type BmTheme } from "@/lib/badminton-themes";
 import { readStrokeTap, strokeScoutOf } from "@/lib/badminton-strokes";
-import { MAX_LAYER, readCourt, readRally, readScoutConfig, readStrokeSheet, scoutUnlocked, undoneRallies } from "@/lib/badminton-scout";
+import { MAX_LAYER, SCOUT_PICK_MAX, readCourt, readRally, readScoutConfig, readStrokeSheet, scoutUnlocked, undoneRallies } from "@/lib/badminton-scout";
 import { ELO_START, eloUnsure, formElo } from "@/lib/badminton-elo";
 import { VOTE_NONE, latestVotes, opponentsToday, readCoachVotes, voteChangeable, voteGroup, voteOpen, type VoteKind } from "@/lib/badminton-vote";
 import { betPair, betsAtCreation, headStartOf, readBet, readPendingBets, readSessionConstraints, type BmBets } from "@/lib/badminton-constraints";
@@ -627,6 +627,33 @@ export async function setScoutUnlockAction(sessionId: string, studentId: string,
   const sc = readScoutConfig(cur);
   const unlocked = unlock ? [...new Set([...sc.unlocked, studentId])] : sc.unlocked.filter((id) => id !== studentId);
   await db.orm.public.Session.where({ id: c.session.id }).update({ settings: JSON.parse(JSON.stringify({ ...cur, scout: { ...sc, unlocked } })) });
+  done(c.session.id);
+  return { ok: true };
+}
+// Niveau AU CHOIX (04/12) : le prof permet (ou plus) a un eleve de choisir lui-meme ses couches, 1 ou 2, pendant ce cours.
+export async function setScoutPickAction(sessionId: string, studentId: string, on: boolean): Promise<BmResult> {
+  const c = await context(sessionId);
+  if ("error" in c) return c;
+  if (!c.staff || !c.session) return { error: "Réservé aux profs." };
+  if (!(await db.orm.public.User.where({ id: studentId, role: "STUDENT" }).first())) return { error: "Élève introuvable." };
+  const cur = (c.session.settings ?? {}) as Record<string, unknown>;
+  const sc = readScoutConfig(cur);
+  const pick = on ? [...new Set([...sc.pick, studentId])] : sc.pick.filter((id) => id !== studentId);
+  await db.orm.public.Session.where({ id: c.session.id }).update({ settings: JSON.parse(JSON.stringify({ ...cur, scout: { ...sc, pick } })) });
+  done(c.session.id);
+  return { ok: true };
+}
+// L'eleve choisit son niveau (1 ou 2) : seulement si le prof le lui permet pour ce cours et que le scouting lui est ouvert.
+export async function setMyScoutLevelAction(sessionId: string, level: number): Promise<BmResult> {
+  const c = await context(sessionId);
+  if ("error" in c) return c;
+  if (c.staff || !c.session) return { error: "Réservé aux élèves." };
+  const cur = (c.session.settings ?? {}) as Record<string, unknown>;
+  const sc = readScoutConfig(cur);
+  if (!scoutUnlocked(sc, c.userId) || !sc.pick.includes(c.userId)) return { error: "Ton prof ne t'a pas laissé choisir ton niveau de scouting." };
+  const l = Math.round(Number(level));
+  if (!(l >= 1 && l <= SCOUT_PICK_MAX)) return { error: `Choisis un niveau de 1 à ${SCOUT_PICK_MAX}.` };
+  await db.orm.public.Session.where({ id: c.session.id }).update({ settings: JSON.parse(JSON.stringify({ ...cur, scout: { ...sc, students: { ...sc.students, [c.userId]: { level: l, at: Date.now() } } } })) });
   done(c.session.id);
   return { ok: true };
 }

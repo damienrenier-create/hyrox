@@ -427,6 +427,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
         scoutable={scoutable}
         scoutPicks={scoutPicks}
         scoutPlayFirst={playFirst}
+        scoutPick={scoutMine && scoutCfg.pick.includes(me.id) ? scoutMine.level : null}
         scoutResume={scoutResume}
         bet={bet}
         vote={vote}
