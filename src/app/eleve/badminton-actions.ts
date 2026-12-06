@@ -7,7 +7,7 @@ import { inPreview, PREVIEW_READ_ONLY } from "@/lib/preview";
 import { BM_FREE, BM_WITNESSES_NEEDED, mustSign, recentDuel, recentTwin, checkLiveSets, checkSets, isOfficial, matchState, readSets, sameSets, setsText, trimLiveSets, type BmKind, type BmMatch, type BmRole, type BmSet } from "@/lib/badminton";
 import { BM_RESULT_KINDS, BM_STAFF_ROLES, sessionSport, sessionEndMs, activeTournament, handicapSamples, loadTournamentMatches, badmintonRoster, freeRoster, loadEloBoard, loadMatch, loadMatches, loadTournaments, peopleOf, pupilWindowOpen, studentInSession, type EloBoard } from "@/lib/badminton-server";
 import { type PairRule, HANDICAP_ELO_PER_POINT, TOUR_KINDS, calibrateHandicap, checkManualPools, makeManualPools, handicapFor, playersNow, lateBracketSeat, latePool, makePlayers, pairKey, pendingPairing, readGone, readLate, readTeamSettings, readTourKind, readTourSettings, ruleFor, POOL_NAMES, DUO_POINTS, DUO_POOL_SIZE, DUO_POOL_SIZES } from "@/lib/badminton-tournament";
-import { checkTeams, coachOf, makeDuoTeams, makeTeams, pendingTeamGuest, pendingTeamPairing, readyState, renfortCallFor, runningTimer, subCandidates, teamPlayers, teamsOf } from "@/lib/badminton-teams";
+import { checkTeams, coachOf, makeDuoTeams, makeTeams, planDuoLate, planDuoLeave, pendingTeamGuest, pendingTeamPairing, readyState, renfortCallFor, runningTimer, subCandidates, teamPlayers, teamsOf } from "@/lib/badminton-teams";
 import { readTheme, sessionTheme, type BmTheme } from "@/lib/badminton-themes";
 import { readStrokeTap, strokeScoutOf } from "@/lib/badminton-strokes";
 import { MAX_LAYER, SCOUT_PICK_MAX, readCourt, readRally, readScoutConfig, readStrokeSheet, scoutUnlocked, undoneRallies } from "@/lib/badminton-scout";
@@ -29,7 +29,7 @@ import { toMs } from "@/lib/scheduling";
 // `rule` (match de tournoi, 12/11) : 2 points d'ecart ou pas, plafond.
 // endsAt (tournoi par equipes au temps, 24/11) : fin du chrono en cours, affichee au tableau de l'arbitre.
 // theme (24/11) : le theme du match ouvert en direct (regle appliquee par le tableau de l'arbitre).
-export type BmResult = { error: string } | { ok: true; eventId?: string; matchId?: string; sets?: BmSet[]; target?: number; rule?: { deuce: boolean; cap: number; sets: 1 | 2 | 3; endsAt?: number }; theme?: BmTheme | null; head?: BmSet; bets?: BmBets | null } | { duplicate: { matchId: string; text: string } };
+export type BmResult = { error: string } | { ok: true; info?: string; eventId?: string; matchId?: string; sets?: BmSet[]; target?: number; rule?: { deuce: boolean; cap: number; sets: 1 | 2 | 3; endsAt?: number }; theme?: BmTheme | null; head?: BmSet; bets?: BmBets | null } | { duplicate: { matchId: string; text: string } };
 type Ctx = { userId: string; staff: boolean; free: boolean; test: boolean; session: Awaited<ReturnType<typeof sessionOf>> };
 
 const sessionOf = (id: string) => db.orm.public.Session.where({ id }).first();
@@ -838,7 +838,29 @@ export async function addLatePlayerAction(tournamentId: string, studentId: strin
   const id = String(studentId ?? "");
   if (t.players.some((p) => p.studentId === id)) return { error: "Ce joueur participe déjà au tournoi." };
   if (!(await badmintonRoster(c.session)).some((p) => p.id === id)) return { error: "Ce joueur n'est pas dans cette séance." }; // eleve ou prof (16/11)
-  if (t.settings.team?.duo) return { error: "Équipes de 2 : un retardataire ne rejoint pas une équipe (elles sont de 2). Il peut arbitrer et scouter les matchs qu'il veut." };
+  // EQUIPES DE 2 (Sartay 06/12 soir : « les retardataires pourront prendre la place du prof ou faire equipe avec le prof ») : le
+  // prof titulaire joue → le retardataire prend sa place ; sinon ils forment une nouvelle equipe (badminton-teams.ts planDuoLate).
+  if (t.settings.team?.duo) {
+    const ts0 = t.settings.team;
+    const teacher = c.session.teacherId ?? null;
+    if (teacher === id) return { error: "Le prof titulaire complète déjà les équipes quand il le faut : choisissez un élève." };
+    const board = await loadEloBoard(await sessionSport(c.session));
+    const eloOf = (x: string) => Math.round(board.entries.get(x)?.rating ?? ELO_START);
+    const names = await peopleOf([], [id, ...(teacher ? [teacher] : [])]);
+    const nm = (x: string) => names.get(x)?.name ?? "?";
+    const ch = planDuoLate(t.players, ts0, { id, elo: eloOf(id) }, teacher ? { id: teacher, elo: eloOf(teacher) } : null, Date.now(), nm);
+    if ("error" in ch) return ch;
+    const cur = (row.settings ?? {}) as Record<string, unknown>;
+    const nLate = Object.keys(ch.late).length;
+    const team = { ...((cur.team ?? {}) as Record<string, unknown>), duoSwaps: [...ts0.duoSwaps, ...ch.swaps], duoLate: { ...ts0.duoLate, ...ch.late }, duoGroup: { ...ts0.duoGroup, ...ch.group }, ...(nLate ? { count: ts0.count + nLate } : {}) };
+    const launchGames = { ...t.settings.launchGames, ...Object.fromEntries(ch.rows.filter((r) => t.settings.launchGames[r.studentId] === undefined).map((r) => [r.studentId, board.entries.get(r.studentId)?.games ?? 0])) };
+    await db.transaction(async (tx) => {
+      await tx.orm.public.BadmintonTournament.where({ id: t.id }).update({ settings: JSON.parse(JSON.stringify({ ...cur, launchGames, team })) });
+      for (const r of ch.rows) await tx.orm.public.BadmintonTournamentPlayer.create({ tournamentId: t.id, studentId: r.studentId, pool: r.pool, seed: r.seed, elo: eloOf(r.studentId) });
+    });
+    done(row.sessionId);
+    return { ok: true, info: ch.text };
+  }
   const entry = (await loadEloBoard(await sessionSport(c.session))).entries.get(id);
   const elo = Math.round(entry?.rating ?? ELO_START);
   if (t.kind === "TEAMS") {
@@ -971,6 +993,33 @@ export async function setPlayersGoneAction(tournamentId: string, studentIds: str
   const t = (await loadTournaments(row.sessionId)).find((x) => x.id === row.id)!;
   const ids = [...new Set((studentIds ?? []).map(String))].filter((id) => t.players.some((p) => p.studentId === id));
   if (!ids.length) return { error: "Cet élève ne participe pas au tournoi." };
+  // EQUIPES DE 2 (Sartay 06/12 soir : « si un eleve quitte le cours, l'orphelin prend la place du prof, ou alors le prof remplace
+  // l'eleve qui quitte ») : badminton-teams.ts planDuoLeave, un depart apres l'autre. Un joueur remplace ne reprend pas sa place.
+  let duoTeam: Record<string, unknown> | null = null;
+  let duoRows: { studentId: string; pool: string; seed: number }[] = [];
+  let duoText = "";
+  let duoElo: (x: string) => number = () => ELO_START;
+  if (t.settings.team?.duo) {
+    if (!gone) return { error: "Équipes de 2 : un joueur remplacé ne reprend pas sa place. S'il revient, il peut arbitrer et scouter les matchs qu'il veut." };
+    const teacher = c.session?.teacherId ?? null;
+    const board = await loadEloBoard(await sessionSport(c.session));
+    duoElo = (x: string) => Math.round(board.entries.get(x)?.rating ?? ELO_START);
+    const names = await peopleOf([], [...ids, ...(teacher ? [teacher] : [])]);
+    const nm = (x: string) => names.get(x)?.name ?? "?";
+    let ts = t.settings.team;
+    let players = [...t.players];
+    const now = Date.now();
+    const texts: string[] = [];
+    for (const id of ids) {
+      const ch = planDuoLeave(players, ts, id, teacher, now, nm);
+      ts = { ...ts, duoSwaps: [...ts.duoSwaps, ...ch.swaps], duoOut: { ...ts.duoOut, ...ch.out } };
+      players = [...players, ...ch.rows.map((r) => ({ studentId: r.studentId, pool: r.pool, seed: r.seed, elo: duoElo(r.studentId) }))];
+      duoRows = [...duoRows, ...ch.rows];
+      if (ch.text) texts.push(ch.text);
+    }
+    duoTeam = { duoSwaps: ts.duoSwaps, duoOut: ts.duoOut };
+    duoText = texts.join(" ");
+  }
   const list = new Set(readGone(row.settings));
   for (const id of ids) {
     if (gone) list.add(id);
@@ -990,11 +1039,15 @@ export async function setPlayersGoneAction(tournamentId: string, studentIds: str
       if (!gone && open >= 0) iv[open] = [iv[open][0], now];
       if (iv.length) away[id] = iv;
     }
-    team = { ...(team ?? {}), away };
+    team = { ...(team ?? {}), away, ...(duoTeam ?? {}) };
   }
-  await db.orm.public.BadmintonTournament.where({ id: t.id }).update({ settings: JSON.parse(JSON.stringify({ ...cur, gone: [...list], ...(team ? { team } : {}) })) });
+  const rows = duoRows;
+  await db.transaction(async (tx) => {
+    await tx.orm.public.BadmintonTournament.where({ id: t.id }).update({ settings: JSON.parse(JSON.stringify({ ...cur, gone: [...list], ...(team ? { team } : {}) })) });
+    for (const r of rows) await tx.orm.public.BadmintonTournamentPlayer.create({ tournamentId: t.id, studentId: r.studentId, pool: r.pool, seed: r.seed, elo: duoElo(r.studentId) });
+  });
   done(row.sessionId);
-  return { ok: true };
+  return { ok: true, ...(duoText ? { info: duoText } : {}) };
 }
 
 // Continuer dans cette seance un tournoi pas encore clos lance a un cours precedent (un seul tournoi en cours par seance).

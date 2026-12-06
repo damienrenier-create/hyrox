@@ -57,7 +57,7 @@ export type TeamCardData = {
 // de la rencontre (vus de mon cote : nous, puis eux) avec le scout et l'arbitre de chacun.
 export type DuoStep = { n: number; ours: string; theirs: string; status: PairingStatus; score: string | null; pts: [number, number]; scout: string; ref: string; mine: "play" | "scout" | "ref" | null; now: boolean };
 export type DuoCardData = {
-  partner: string; role: "play" | "scout" | "ref" | null; oppTeam: { letter: string; names: string } | null;
+  partner: string; role: "play" | "scout" | "ref" | null; left: boolean; oppTeam: { letter: string; names: string } | null;
   now: { n: number; a: BmPersonRef; b: BmPersonRef; target: BmPersonRef; scout: string; ref: string; status: PairingStatus; court?: string | null; liveId: string | null; myLive: boolean } | null;
   steps: DuoStep[]; scoutObs: { id: string; sets: BmSet[]; focus: 0 | 1 | null } | null;
 };
@@ -417,7 +417,9 @@ function DuoNow({ t, team, duo, canPlay, onPlay, act }: { t: TourCardData; team:
   const icon = (m: DuoStep["mine"]) => (m === "play" ? "🏸" : m === "scout" ? "🔭" : m === "ref" ? "🧑‍⚖️" : "");
   const nextPlay = duo.steps.find((s) => s.mine === "play" && !s.now && (s.status === "todo" || s.status === "live"));
   let head: ReactNode = null;
-  if (team.held) head = <p className="text-sm">{team.roundLabel}{duo.oppTeam ? <> · contre l&apos;équipe {duo.oppTeam.letter} ({duo.oppTeam.names})</> : null} : <b>ta rencontre commence dès que les équipes ont fini la ronde {team.held.round ?? ""}</b>, ou plus tôt si un terrain se libère : il s&apos;affichera ici. En attendant : encourage, arbitre ou scoute !</p>;
+  if (duo.left) head = <p className="text-sm"><b>Tu as quitté le tournoi</b> : quelqu&apos;un a pris ta place dans ton équipe. Tes matchs déjà joués comptent toujours.</p>;
+  else if (team.held && team.roundLabel.startsWith("Rattrapages")) head = <p className="text-sm"><b>Ton équipe est arrivée en cours de tournoi</b> : elle rencontre chaque équipe de sa poule dès qu&apos;une équipe et un terrain sont libres. Ton terrain s&apos;affichera ici. En attendant : arbitre ou scoute un match !</p>;
+  else if (team.held) head = <p className="text-sm">{team.roundLabel}{duo.oppTeam ? <> · contre l&apos;équipe {duo.oppTeam.letter} ({duo.oppTeam.names})</> : null} : <b>ta rencontre commence dès que les équipes ont fini la ronde {team.held.round ?? ""}</b>, ou plus tôt si un terrain se libère : il s&apos;affichera ici. En attendant : encourage, arbitre ou scoute !</p>;
   else if (t.status === "wait" && !n) head = <p className="text-sm">{team.roundLabel || "Finale"} : <b>en attente</b> de la fin des poules.</p>;
   else if (t.status === "bye" && !n) head = <p className="text-sm">{team.roundLabel} : <b>ton équipe est au repos.</b> Profites-en pour arbitrer ou scouter un match !</p>;
   else if (!n) head = <p className="text-sm"><b>{t.poolDone ? "Tournoi terminé !" : "Ta rencontre est finie."}</b>{t.poolDone && t.rank ? <> Ton équipe finit <b>{nth(t.rank)}</b> de sa poule.</> : " Encourage les autres équipes, ou arbitre et scoute un autre match."}</p>;
@@ -451,7 +453,7 @@ function DuoNow({ t, team, duo, canPlay, onPlay, act }: { t: TourCardData; team:
       {duo.oppTeam && !team.held && <p className="text-sm">{team.roundLabel} · contre l&apos;équipe <b>{duo.oppTeam.letter}</b> ({duo.oppTeam.names})</p>}
       <div className="rounded-xl border-2 border-brand bg-card px-3 py-2">{head}</div>
       {act?.err && <p className={ui.alertErr}>{act.err}</p>}
-      {nextPlay && duo.role !== "play" && <p className={ui.hint}>Ensuite, ton match : n°{nextPlay.n} contre <b>{nextPlay.theirs}</b>.</p>}
+      {nextPlay && duo.role !== "play" && !duo.left && <p className={ui.hint}>Ensuite, ton match : n°{nextPlay.n} contre <b>{nextPlay.theirs}</b>.</p>}
       {duo.steps.length > 0 && (
         <details open>
           <summary className="cursor-pointer text-xs font-bold text-ink-2">Les 4 matchs de la rencontre : <span className={OURS}>équipe {team.letter} <b>{team.current?.pts[0] ?? duo.steps.reduce((x, s) => x + s.pts[0], 0)}</b></span> – <span className={THEIRS}><b>{team.current?.pts[1] ?? duo.steps.reduce((x, s) => x + s.pts[1], 0)}</b> équipe {duo.oppTeam?.letter ?? "?"}</span></summary>

@@ -291,8 +291,11 @@ function duoCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSet
   // Fin d'une rencontre : tous ses matchs encodes (ou partis) ; 0 = pas finie.
   const endOf = (x: Rencontre): number => {
     const real = x.matches.filter((p) => p.status !== "gone");
-    if (!real.length) return x.status === "done" ? 1 : 0;
-    return real.every((p) => scoreAt(p.matchId) > 0) ? Math.max(...real.map((p) => scoreAt(p.matchId))) : 0;
+    // Rien de joue (equipe arretee, 06/12 soir) : finie au moment de l arret, pas avant (le passe des terrains ne change pas).
+    if (!real.length) return x.status === "done" ? Math.max(1, t.settings.team?.duoOut[x.x ?? ""] ?? 0, t.settings.team?.duoOut[x.y ?? ""] ?? 0) : 0;
+    // Rencontre interrompue par l arret d une equipe (matchs perdus par forfait) : son terrain se libere a l arret, pas avant.
+    const stopAt = x.matches.some((p) => p.status === "gone") ? Math.max(0, t.settings.team?.duoOut[x.x ?? ""] ?? 0, t.settings.team?.duoOut[x.y ?? ""] ?? 0) : 0;
+    return real.every((p) => scoreAt(p.matchId) > 0) ? Math.max(stopAt, ...real.map((p) => scoreAt(p.matchId))) : 0;
   };
   type R = { id: string; x: Rencontre; round: number; group: number; order: number; avail: number | null; done: number };
   const list: R[] = [];
@@ -301,6 +304,10 @@ function duoCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSet
   const league: R[] = [];
   for (const r of [...st.rounds].sort((p, q) => p.n - q.n)) {
     const final = r.label === "Finale";
+    // Rattrapages (06/12 soir) : une equipe arrivee en cours de tournoi joue des qu'elle et son adversaire sont libres (pas dans
+    // l'enchainement des rondes) ; jamais avant son arrivee.
+    const floating = r.label === "Rattrapages";
+    const joined = (l: string) => t.settings.team?.duoLate[l] ?? 0;
     const ends = new Map<number, number[]>();
     const open = new Set<number>();
     r.rencontres.forEach((x, i) => {
@@ -309,13 +316,15 @@ function duoCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSet
       const fx = teamFree.has(x.x) ? teamFree.get(x.x)! : 0, fy = teamFree.has(x.y) ? teamFree.get(x.y)! : 0;
       const gate = r.n <= 2 || final ? 0 : roundEnd.has(`${g}:${r.n - 2}`) ? roundEnd.get(`${g}:${r.n - 2}`)! : 0;
       const all = final ? (league.every((q) => q.done > 0) ? Math.max(0, ...league.map((q) => q.done)) : null) : 0;
-      const avail = fx === null || fy === null || gate === null || all === null ? null : Math.max(fx, fy, gate, all);
+      const avail = floating ? Math.max(joined(x.x), joined(x.y)) : fx === null || fy === null || gate === null || all === null ? null : Math.max(fx, fy, gate, all);
       const done = endOf(x);
       const d: R = { id: x.key, x, round: r.n, group: g, order: i, avail, done };
       list.push(d);
       if (!final) league.push(d);
+      if (floating) return;
       if (done) ends.set(g, [...(ends.get(g) ?? []), done]); else open.add(g);
     });
+    if (floating) continue;
     for (const d of list.filter((q) => q.round === r.n)) { teamFree.set(d.x.x!, d.done || null); teamFree.set(d.x.y!, d.done || null); }
     for (const g of new Set([...ends.keys(), ...open])) roundEnd.set(`${g}:${r.n}`, open.has(g) ? null : Math.max(0, ...(ends.get(g) ?? [0])));
   }
@@ -327,9 +336,11 @@ function duoCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSet
   const totalIn = new Map<string, number>();
   for (const d of list) totalIn.set(`${d.round}:${d.group}`, (totalIn.get(`${d.round}:${d.group}`) ?? 0) + 1);
   const start = (d: R) => { started.add(d.id); startedIn.set(`${d.round}:${d.group}`, (startedIn.get(`${d.round}:${d.group}`) ?? 0) + 1); };
+  // Une equipe ne joue jamais deux rencontres en meme temps (rattrapages, 06/12 soir).
+  const busy = (l: string | null | undefined, at: number) => !!l && list.some((d) => started.has(d.id) && !(d.done > 0 && d.done <= at) && (d.x.x === l || d.x.y === l));
   const fill = (at: number) => {
     while (free.length) {
-      const pool = list.filter((d) => !started.has(d.id) && d.avail !== null && d.avail <= at && !(d.done > 0 && d.done <= at));
+      const pool = list.filter((d) => !started.has(d.id) && d.avail !== null && d.avail <= at && !(d.done > 0 && d.done <= at) && !busy(d.x.x, at) && !busy(d.x.y, at));
       if (!pool.length) break;
       const share = (d: R) => (startedIn.get(`${d.round}:${d.group}`) ?? 0) / (totalIn.get(`${d.round}:${d.group}`) ?? 1);
       const d = [...pool].sort((p, q) => p.round - q.round || share(p) - share(q) || p.group - q.group || p.order - q.order)[0];

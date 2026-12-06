@@ -40,7 +40,7 @@ import { isOfficial, matchState, themeOf, type BmMatch, type BmSet } from "@/lib
 import { THEME_ELO_WEIGHT } from "@/lib/badminton-themes";
 import { K_NEW_GAMES, expectedScore, kFactor, marginFactor } from "@/lib/badminton-elo";
 import { handicapOfMatch } from "@/lib/badminton-constraints";
-import { POOL_NAMES, bracketSize, pairingOf, readTeamSettings, roundRobin, seedOrder, type PairingStatus, TEAM_WIN_BONUS, type TeamSettings, type TeamSub, type TeamTimer, type TourEntrant, type TourPlayer, type TourSettings , pairKey, type DuoMix } from "@/lib/badminton-tournament";
+import { POOL_NAMES, bracketSize, pairingOf, readTeamSettings, roundRobin, seedOrder, type PairingStatus, TEAM_WIN_BONUS, type TeamSettings, type TeamSub, type TeamTimer, type TourEntrant, type TourPlayer, type TourSettings , pairKey, type DuoMix, type DuoSwap } from "@/lib/badminton-tournament";
 
 const byElo = (a: TourEntrant, b: TourEntrant) => b.elo - a.elo || a.id.localeCompare(b.id);
 const mean = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
@@ -210,6 +210,88 @@ export function makeDuoTeams(entrants: TourEntrant[], poolSize: number, mix: Duo
   const groups: number[] = [];
   pools.forEach((pool, g) => { for (const t of makeTeams(pool, sizes[g], "DUELS")) { teams.push(t); groups.push(g); } });
   return { teams, groups };
+}
+// ===== EQUIPES DE 2 : PLACES ET REMPLACEMENTS (Sartay 06/12 soir : « les retardataires pourront prendre la place du prof ou faire
+// equipe avec le prof ; si un eleve quitte le cours, l'orphelin prend la place du prof, ou alors le prof remplace l'eleve qui
+// quitte ») =====
+// Chaque equipe a deux places (J1, J2) : ses joueurs du lancement (ou de son arrivee). Un remplacement (ts.duoSwaps) fait
+// passer une place a un autre joueur a partir d'un moment ; une place peut changer plusieurs fois (chaine). orig : les joueurs
+// d'origine des deux places ; chain : les titulaires successifs d'une place et depuis quand ; holder : le titulaire a un moment.
+export function duoSlots(players: TourPlayer[], ts: TeamSettings) {
+  const swaps = [...ts.duoSwaps].sort((p, q) => p.at - q.at);
+  const ins = new Set(swaps.map((s) => `${s.team}|${s.in}`));
+  const orig = (l: string) => [...new Map(players.filter((p) => p.pool === l && !ins.has(`${l}|${p.studentId}`)).map((p) => [p.studentId, p] as const)).values()].sort((p, q) => p.seed - q.seed || q.elo - p.elo || p.studentId.localeCompare(q.studentId)).map((p) => p.studentId);
+  const chain = (l: string, id: string): { id: string; from: number }[] => {
+    const out = [{ id, from: 0 }];
+    let cur = id;
+    for (const s of swaps) if (s.team === l && s.out === cur) { cur = s.in; out.push({ id: cur, from: s.at }); }
+    return out;
+  };
+  const holder = (l: string, id: string, t: number) => { let h = id; for (const c of chain(l, id)) if (c.from <= t) h = c.id; return h; };
+  const now = (l: string, t: number) => orig(l).map((id) => holder(l, id, t));
+  return { orig, chain, holder, now };
+}
+// Ce que l'app fait quand un joueur part ou arrive (calcule ici, ecrit par badminton-actions.ts) : remplacements, equipe arretee,
+// equipe ajoutee (lettre → moment, poule), joueurs a inscrire au tournoi, et la phrase pour le prof.
+export type DuoChange = { swaps: DuoSwap[]; out: Record<string, number>; late: Record<string, number>; group: Record<string, number>; rows: { studentId: string; pool: string; seed: number }[]; text: string };
+const noChange = (): DuoChange => ({ swaps: [], out: {}, late: {}, group: {}, rows: [], text: "" });
+// UN ELEVE PART : le prof titulaire ne joue pas → il prend sa place ; le prof joue → « l'orphelin » (son coequipier) prend la place
+// du prof, et l'equipe de l'eleve parti s'arrete (ses rencontres a venir : forfait). Le prof lui-meme, ou le coequipier du prof,
+// qui part : l'equipe du prof s'arrete.
+export function planDuoLeave(players: TourPlayer[], ts: TeamSettings, leaver: string, teacher: string | null, now: number, name: (id: string) => string): DuoChange {
+  const sl = duoSlots(players, ts);
+  const letters = [...new Set(players.map((p) => p.pool))].sort().filter((l) => ts.duoOut[l] === undefined);
+  const teamOf = (id: string) => letters.find((l) => sl.now(l, now).includes(id)) ?? null;
+  const res = noChange();
+  const q = teamOf(leaver);
+  if (!q) return { ...res, text: `${name(leaver)} ne tient plus de place dans une équipe : rien à changer.` };
+  const t = teacher ? teamOf(teacher) : null;
+  if (leaver === teacher || (t && t === q)) { res.out[q] = now; res.text = `L'équipe ${q} s'arrête : ses rencontres à venir sont perdues par forfait.`; return res; }
+  if (!teacher) { res.text = `${name(leaver)} part : pas de prof titulaire pour le remplacer, ses matchs restants ne comptent pas.`; return res; }
+  if (!t) {
+    res.swaps.push({ team: q, out: leaver, in: teacher, at: now });
+    if (!players.some((p) => p.studentId === teacher)) res.rows.push({ studentId: teacher, pool: q, seed: players.find((p) => p.studentId === leaver)?.seed ?? 2 });
+    res.text = `${name(teacher)} remplace ${name(leaver)} dans l'équipe ${q}.`;
+    return res;
+  }
+  const orphan = sl.now(q, now).find((id) => id !== leaver) ?? null;
+  res.out[q] = now;
+  if (!orphan) { res.text = `L'équipe ${q} s'arrête : ses rencontres à venir sont perdues par forfait.`; return res; }
+  res.swaps.push({ team: t, out: teacher, in: orphan, at: now });
+  res.text = `${name(orphan)} (seul dans l'équipe ${q}) prend la place de ${name(teacher)} dans l'équipe ${t} ; l'équipe ${q} s'arrête (forfait pour ses rencontres à venir).`;
+  return res;
+}
+// UN RETARDATAIRE ARRIVE : le prof joue → le retardataire prend sa place ; le prof ne joue pas → ils forment une NOUVELLE equipe,
+// dans la poule la plus proche de leur niveau (coupe du monde : la moins nombreuse), qui rencontre chaque equipe de sa poule
+// en « rattrapage », des qu'une equipe et un terrain sont libres (sans changer les rondes des autres).
+export function planDuoLate(players: TourPlayer[], ts: TeamSettings, late: { id: string; elo: number }, teacher: { id: string; elo: number } | null, now: number, name: (id: string) => string): DuoChange | { error: string } {
+  const sl = duoSlots(players, ts);
+  const letters = [...new Set(players.map((p) => p.pool))].sort();
+  const active = letters.filter((l) => ts.duoOut[l] === undefined);
+  const res = noChange();
+  const t = teacher ? active.find((l) => sl.now(l, now).includes(teacher.id)) ?? null : null;
+  if (t && teacher) {
+    const k = sl.now(t, now).indexOf(teacher.id);
+    res.swaps.push({ team: t, out: teacher.id, in: late.id, at: now });
+    res.rows.push({ studentId: late.id, pool: t, seed: k + 1 });
+    res.text = `${name(late.id)} prend la place de ${name(teacher.id)} dans l'équipe ${t}.`;
+    return res;
+  }
+  if (!teacher) return { error: "Pas de prof titulaire pour faire équipe avec le retardataire : il peut arbitrer et scouter les matchs qu'il veut." };
+  const letter = POOL_NAMES.split("").find((c) => !letters.includes(c));
+  if (!letter) return { error: "Plus de lettre d'équipe disponible." };
+  const gs = [...new Set(active.map((l) => ts.duoGroup[l] ?? 0))].sort((a, b) => a - b);
+  const eloOf = (id: string) => players.find((p) => p.studentId === id)?.elo ?? 1000;
+  const avg = (g: number) => mean(active.filter((l) => (ts.duoGroup[l] ?? 0) === g).flatMap((l) => sl.now(l, now)).map(eloOf));
+  const size = (g: number) => active.filter((l) => (ts.duoGroup[l] ?? 0) === g).length;
+  const mine = (late.elo + teacher.elo) / 2;
+  const g = (ts.duoMix === "WORLD" ? [...gs].sort((a, b) => size(a) - size(b) || a - b) : [...gs].sort((a, b) => Math.abs(avg(a) - mine) - Math.abs(avg(b) - mine) || a - b))[0] ?? 0;
+  const [s1, s2] = late.elo >= teacher.elo ? [late.id, teacher.id] : [teacher.id, late.id];
+  res.rows.push({ studentId: s1, pool: letter, seed: 1 }, { studentId: s2, pool: letter, seed: 2 });
+  res.late[letter] = now;
+  res.group[letter] = g;
+  res.text = `Nouvelle équipe ${letter} : ${name(late.id)} + ${name(teacher.id)}, ${gs.length > 1 ? `poule ${g + 1}` : "dans la poule"} ; elle rencontre chaque équipe de sa poule dès qu'une équipe et un terrain sont libres.`;
+  return res;
 }
 // Equipes modifiees a la main, puis participants coches ou decoches : un decoche quitte son equipe ; un nouveau coche
 // rejoint l'equipe qui a le moins de joueurs (puis le plus petit total d'ELO).
@@ -448,6 +530,7 @@ const stageOf = (lo: number, size: number) => (lo === 1 ? STAGES[size] ?? `Place
 
 export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettings, now = Date.now()): TeamsState {
   const ts = s.team ?? readTeamSettings(null);
+  const sl = ts.duo ? duoSlots(players, ts) : null; // equipes de 2 : places et remplacements (06/12 soir)
   const letters = [...new Set(players.map((p) => p.pool))].sort();
   const members = (l: string) => players.filter((p) => p.pool === l);
   // Parti sans date (settings.gone seul) : absent maintenant, sans toucher aux rencontres commencees.
@@ -579,16 +662,30 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
     };
     const guestPool = ts.guestHoles ? matches.filter((m) => guestOf(m)?.round === round) : [];
     // EQUIPES DE 2 (06/12) : les 4 matchs de la rencontre, dans l'ordre, avec le scout et l'arbitre de chacun (voir DuoRoles).
-    // Toute l'equipe (un joueur parti : ses matchs « parti » ; un remplacant prend sa place).
-    const bySeed = (l: string, subs: { out: TourPlayer; by: string }[]) => [...withSubs(l, members(l), subs)].sort((p, q) => p.seed - q.seed || q.elo - p.elo || p.studentId.localeCompare(q.studentId)).map((p) => p.studentId);
-    const dx = ts.duo ? bySeed(x, sx) : [], dy = ts.duo ? bySeed(y, sy) : [];
-    const duoPlan: { a: string; b: string; r: DuoRoles }[] = dx.length >= 2 && dy.length >= 2 ? [
-      { a: dx[0], b: dy[0], r: { n: 1, scout: dx[1], target: dy[0], ref: dy[1] } },
-      { a: dx[1], b: dy[1], r: { n: 2, scout: dx[0], target: dy[1], ref: dy[0] } },
-      { a: dx[0], b: dy[1], r: { n: 3, scout: dy[0], target: dx[0], ref: dx[1] } },
-      { a: dx[1], b: dy[0], r: { n: 4, scout: dy[1], target: dx[1], ref: dx[0] } },
+    // Chaque place (J1, J2) est tenue par son joueur du moment (remplacements, duoSlots) ; un match deja lance garde ses joueurs
+    // (le match entre deux titulaires successifs de ces places, chacun depuis son entree). Equipe arretee (duoOut) : ses matchs
+    // pas encore lances sont perdus par forfait (« parti »).
+    const dx = sl ? sl.orig(x) : [], dy = sl ? sl.orig(y) : [];
+    const stopped = !!sl && (ts.duoOut[x] !== undefined || ts.duoOut[y] !== undefined);
+    const duoPair = (a0: string, b0: string, n: DuoRoles["n"], scout: [string, string], ref: [string, string]): TeamPairing => {
+      let best: TeamPairing | null = null, bestAt = -1;
+      for (const ha of sl!.chain(x, a0)) for (const hb of sl!.chain(y, b0)) {
+        const pool = regular.filter((m) => m.createdAt >= Math.max(ha.from, hb.from) && ((m.playerAId === ha.id && m.playerBId === hb.id) || (m.playerAId === hb.id && m.playerBId === ha.id)) && matchState(m).status !== "CANCELLED");
+        if (!pool.length) continue;
+        const at = Math.max(...pool.map((m) => m.createdAt));
+        if (at > bestAt) { bestAt = at; best = pairing(ha.id, hb.id, 1, pool, false); }
+      }
+      const p = best ?? pairing(sl!.holder(x, a0, now), sl!.holder(y, b0, now), 1, [], false);
+      const status: PairingStatus = stopped && p.status === "todo" ? "gone" : p.status;
+      return { ...p, status, duo: { n, scout: sl!.holder(scout[0], scout[1], now), target: n <= 2 ? p.b : p.a, ref: sl!.holder(ref[0], ref[1], now) } };
+    };
+    const duoList: TeamPairing[] = dx.length >= 2 && dy.length >= 2 ? [
+      duoPair(dx[0], dy[0], 1, [x, dx[1]], [y, dy[1]]),
+      duoPair(dx[1], dy[1], 2, [x, dx[0]], [y, dy[0]]),
+      duoPair(dx[0], dy[1], 3, [y, dy[0]], [x, dx[1]]),
+      duoPair(dx[1], dy[0], 4, [y, dy[1]], [x, dx[0]]),
     ] : [];
-    const list: TeamPairing[] = duoPlan.length ? duoPlan.map(({ a, b, r }) => ({ ...pairing(a, b, 1, regular, false), duo: r })) : planned.map(({ a, b, wave }) => {
+    const list: TeamPairing[] = duoList.length ? duoList : planned.map(({ a, b, wave }) => {
       if (ts.guestHoles && wave === 2 && guests) {
         const e = bigX ? a : b;
         const g = guests.get(e);
@@ -614,6 +711,8 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
         const diff = list.reduce((t, p) => t + (p.sets ?? []).reduce((u, [i, j]) => u + i - j, 0), 0);
         winner = diff ? (diff > 0 ? "X" : "Y") : avg0(x) !== avg0(y) ? (avg0(x) < avg0(y) ? "X" : "Y") : x < y ? "X" : "Y";
       }
+      // Equipes de 2 : une equipe arretee perd par forfait la rencontre qui n'a rien rapporte a personne.
+      if (ts.duo && winner === "DRAW") { const ox = ts.duoOut[x] !== undefined, oy = ts.duoOut[y] !== undefined; if (ox !== oy) winner = ox ? "Y" : "X"; }
     }
     return { key, round, x, y, stage, matches: list, pts, wins, status, winner, begun, ...(scaled ? { scaled } : {}) };
   };
@@ -722,21 +821,31 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
       groups = Math.max(1, Math.min(ts.groups, Math.floor(letters.length / 2)));
       letters.forEach((l, i) => groupOf.set(l, i % groups));
     }
-    const per = Array.from({ length: groups }, (_, g) => roundRobin(letters.filter((l) => groupOf.get(l) === g)));
+    // Equipes de 2 arrivees en cours de tournoi (duoLate) : hors des rondes (voir « Rattrapages » plus bas).
+    const lateL = ts.duo ? letters.filter((l) => ts.duoLate[l] !== undefined).sort((p, q) => ts.duoLate[p] - ts.duoLate[q] || p.localeCompare(q)) : [];
+    const per = Array.from({ length: groups }, (_, g) => roundRobin(letters.filter((l) => groupOf.get(l) === g && !lateL.includes(l))));
     const count = Math.max(0, ...per.map((r) => r.length));
     for (let n = 1; n <= count; n++) {
       const list = buildRound(per.flatMap((r, g) => (r[n - 1] ?? []).map(([x, y]) => ({ x, y, stage: groups > 1 ? `Poule ${g + 1}` : "", need: false }))), n);
       rounds.push({ n, label: `Ronde ${n}`, rencontres: list });
     }
+    // RATTRAPAGES (06/12 soir) : une equipe arrivee en cours de tournoi (retardataire + prof) rencontre chaque equipe de sa poule,
+    // hors des rondes : des qu'elle et son adversaire sont libres et qu'un terrain se libere (badminton-courts.ts duoCourts).
+    if (lateL.length) {
+      const n = count + 1;
+      const pairs: RoundPair[] = [];
+      lateL.forEach((l, i) => { const g = groupOf.get(l) ?? 0; for (const o of letters.filter((k) => groupOf.get(k) === g && k !== l && (!lateL.includes(k) || lateL.indexOf(k) < i))) pairs.push({ x: o, y: l, stage: `${groups > 1 ? `Poule ${g + 1} · ` : ""}rattrapage`, need: false }); });
+      rounds.push({ n, label: "Rattrapages", rencontres: buildRound(pairs, n) });
+    }
     // FINALE des equipes de 2 (06/12, Sartay : « soit la poule est terminee, soit c'est la finale ») : quand toutes les poules
     // sont finies, les deux meilleurs premiers de poule (points, puis rencontres gagnees, puis matchs gagnes) se rencontrent.
     if (ts.duo && ts.duoFinal && groups > 1) {
       const league = rounds.flatMap((r) => r.rencontres);
-      const n = count + 1;
+      const n = (rounds[rounds.length - 1]?.n ?? 0) + 1;
       if (league.length && league.every((r) => r.status === "done" || r.status === "bye")) {
         const sc = (l: string) => { const mine = league.filter((r) => (r.x === l || r.y === l) && r.status === "done"); const sd = (r: Rencontre) => (r.x === l ? 0 : 1); return { l, pts: mine.reduce((t, r) => t + r.pts[sd(r)], 0), won: mine.filter((r) => r.winner === (sd(r) === 0 ? "X" : "Y")).length, mw: mine.reduce((t, r) => t + r.wins[sd(r)], 0) }; };
         const best = (xs: ReturnType<typeof sc>[]) => [...xs].sort((p, q) => q.pts - p.pts || q.won - p.won || q.mw - p.mw || p.l.localeCompare(q.l));
-        const winners = best(Array.from({ length: groups }, (_, g) => best(letters.filter((l) => groupOf.get(l) === g).map(sc))[0]).filter(Boolean));
+        const winners = best(Array.from({ length: groups }, (_, g) => best(letters.filter((l) => groupOf.get(l) === g && ts.duoOut[l] === undefined).map(sc))[0]).filter(Boolean));
         if (winners.length >= 2) rounds.push({ n, label: "Finale", rencontres: buildRound([{ x: winners[0].l, y: winners[1].l, stage: "Finale", need: true }], n) });
       } else rounds.push({ n, label: "Finale", rencontres: [rencontre(undefined, undefined, n, "Finale", true)] });
     }
@@ -745,8 +854,12 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
   // Equipes : points, rencontres, joueurs.
   const all = rounds.flatMap((r) => r.rencontres);
   const teams: TeamRow[] = letters.map((l) => {
-    const ms = members(l);
-    const here = ms.filter((p) => !isAwayNow(p.studentId));
+    // Equipes de 2 : les remplacants de l'equipe en font partie ; un joueur qui ne tient plus de place (remplace, ou equipe arretee)
+    // est « absent ».
+    const ms0 = members(l);
+    const ms = sl ? [...ms0, ...[...new Set(ts.duoSwaps.filter((s) => s.team === l).map((s) => s.in))].filter((id) => !ms0.some((p) => p.studentId === id)).map((id) => ({ ...(players.find((p) => p.studentId === id) ?? { studentId: id, seed: 9, elo: 1000 }), pool: l }))] : ms0;
+    const holds = (id: string) => !sl || (ts.duoOut[l] === undefined && sl.now(l, now).includes(id));
+    const here = ms.filter((p) => !isAwayNow(p.studentId) && holds(p.studentId));
     const mineAll = all.filter((r) => (r.x === l || r.y === l) && r.status !== "bye" && r.status !== "wait");
     // Equipes de 2 (06/12) : le classement de la poule ne compte pas la finale (elle decide des deux premieres places).
     const mine = ts.duo ? mineAll.filter((r) => r.stage !== "Finale") : mineAll;
@@ -762,7 +875,7 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
         won: played.filter(({ x, me }) => x.winner === (me === 0 ? "A" : "B")).length,
         drawn: played.filter(({ x }) => x.winner === "DRAW").length,
         lost: played.filter(({ x, me }) => x.winner === (me === 0 ? "B" : "A")).length,
-        late: !!ts.lateAt[p.studentId], away: isAwayNow(p.studentId),
+        late: !!ts.lateAt[p.studentId], away: isAwayNow(p.studentId) || !holds(p.studentId),
       };
     });
     const pl = places.get(l) ?? { lo: 1, hi: letters.length };
@@ -896,21 +1009,33 @@ export function teamMineOf(st: TeamsState, studentId: string, early?: (a: string
 export type DuoRole = "play" | "scout" | "ref" | null;
 export type DuoMine = { team: TeamRow; round: TeamRound | null; rencontre: Rencontre | null; side: 0 | 1; current: TeamPairing | null; role: DuoRole; next: TeamPairing | null; waiting: boolean; resting: boolean; held: boolean; finished: boolean };
 export function duoMineOf(st: TeamsState, id: string, early?: (a: string, b: string) => boolean): DuoMine | null {
-  const team = st.teams.find((t) => t.members.some((m) => m.id === id));
+  // Son equipe : celle ou il tient une place maintenant (remplacements, 06/12 soir), sinon celle de son inscription.
+  const team = st.teams.find((t) => t.members.some((m) => m.id === id && !m.away)) ?? st.teams.find((t) => t.members.some((m) => m.id === id));
   if (!team) return null;
   const base = { team, current: null, role: null, next: null, waiting: false, resting: false, held: false, finished: false } as const;
-  for (const r of st.rounds) for (const x of r.rencontres) {
-    if (x.x !== team.letter && x.y !== team.letter) continue;
-    const side: 0 | 1 = x.x === team.letter ? 0 : 1;
-    if (x.status === "wait") return { ...base, round: r, rencontre: x, side, waiting: true };
-    if (x.status === "bye") { if (r.rencontres.some((y) => y.status === "todo" || y.status === "live")) return { ...base, round: r, rencontre: x, side, resting: true }; continue; }
-    if (x.status === "done") continue;
+  const list = st.rounds.flatMap((r) => r.rencontres.filter((x) => x.x === team.letter || x.y === team.letter).map((x) => ({ r, x })));
+  const sideOf = (x: Rencontre): 0 | 1 => (x.x === team.letter ? 0 : 1);
+  const open = (x: Rencontre) => x.status === "todo" || x.status === "live";
+  const view = ({ r, x }: { r: TeamRound; x: Rencontre }): DuoMine => {
+    const side = sideOf(x);
     const current = duoCurrent(x);
     const next = x.matches.find((p) => (p.status === "todo" || p.status === "live") && (side === 0 ? p.a : p.b) === id) ?? null;
-    const begun = x.matches.some((p) => p.status !== "todo" && p.status !== "gone");
-    if (st.next && r.n > st.next.round && !begun && !(current && early?.(current.a, current.b))) return { ...base, round: r, rencontre: x, side, next, held: true };
     const role: DuoRole = !current ? null : current.a === id || current.b === id ? "play" : current.duo?.scout === id ? "scout" : current.duo?.ref === id ? "ref" : null;
     return { ...base, round: r, rencontre: x, side, current, role, next };
+  };
+  // Une rencontre deja commencee, puis une rencontre qui a recu un terrain (rattrapage, ronde suivante en avance).
+  const begun = list.find(({ x }) => open(x) && x.matches.some((p) => p.status !== "todo" && p.status !== "gone"));
+  if (begun) return view(begun);
+  const onCourt = list.find(({ x }) => { const c = open(x) ? duoCurrent(x) : null; return !!c && !!early?.(c.a, c.b); });
+  if (onCourt) return view(onCourt);
+  for (const it of list) {
+    const { r, x } = it;
+    if (x.status === "done") continue;
+    if (x.status === "wait") return { ...base, round: r, rencontre: x, side: sideOf(x), waiting: true };
+    if (x.status === "bye") { if (r.rencontres.some((y) => y.status === "todo" || y.status === "live")) return { ...base, round: r, rencontre: x, side: sideOf(x), resting: true }; continue; }
+    const v = view(it);
+    if (st.next && r.n > st.next.round) return { ...v, current: null, role: null, held: true };
+    return v;
   }
   const cur = st.next ? st.rounds.find((r) => r.n === st.next!.round) ?? null : null;
   const here = cur?.rencontres.find((x) => x.x === team.letter || x.y === team.letter) ?? null;

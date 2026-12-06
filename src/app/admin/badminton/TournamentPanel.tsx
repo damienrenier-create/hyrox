@@ -492,13 +492,17 @@ function TournamentBoard({ t, closed = false, candidates = [] }: { t: TourView; 
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
   const [lateId, setLateId] = useState("");
+  // Equipes de 2 (06/12 soir) : ce que l'app a fait (remplacement, nouvelle equipe, equipe arretee).
+  const [info, setInfo] = useState("");
+  const duo = !!t.settings.team?.duo;
   function addLate() {
     if (!lateId) return;
     setError("");
+    setInfo("");
     start(async () => {
       const res = await addLatePlayerAction(t.id, lateId);
       if ("error" in res) setError(res.error);
-      else { setLateId(""); router.refresh(); }
+      else { setInfo("ok" in res && res.info ? res.info : ""); setLateId(""); router.refresh(); }
     });
   }
   const [goneId, setGoneId] = useState("");
@@ -513,12 +517,13 @@ function TournamentBoard({ t, closed = false, candidates = [] }: { t: TourView; 
   }
   function setGone(id: string, gone: boolean) {
     if (!id) return;
-    if (gone && !confirm(`${t.names[id]?.name ?? "Ce joueur"} quitte le tournoi ? Ses matchs pas encore joués sortent de l'ordre ; ses matchs joués restent. Vous pourrez le remettre s'il revient.`)) return;
+    if (gone && !confirm(duo ? `${t.names[id]?.name ?? "Ce joueur"} quitte le cours ?\n\nLe prof titulaire ne joue pas : il prend sa place dans son équipe.\nLe prof joue : son coéquipier prend la place du prof, et son équipe s'arrête (forfait pour ses rencontres à venir).\n\nSes matchs joués restent. Il ne pourra pas reprendre sa place.` : `${t.names[id]?.name ?? "Ce joueur"} quitte le tournoi ? Ses matchs pas encore joués sortent de l'ordre ; ses matchs joués restent. Vous pourrez le remettre s'il revient.`)) return;
     setError("");
+    setInfo("");
     start(async () => {
       const res = await setPlayerGoneAction(t.id, id, gone);
       if ("error" in res) setError(res.error);
-      else { setGoneId(""); router.refresh(); }
+      else { setInfo("ok" in res && res.info ? res.info : ""); setGoneId(""); router.refresh(); }
     });
   }
   // Toute une classe part, ou revient (16/11 : des classes invitees seulement pour une partie du cours).
@@ -630,7 +635,7 @@ function TournamentBoard({ t, closed = false, candidates = [] }: { t: TourView; 
             </select>
             <button type="button" disabled={pending || !goneId} onClick={() => setGone(goneId, true)} className={btn.smGhost}>Retirer du tournoi</button>
           </div>
-          {classesIn.length > 1 && (
+          {classesIn.length > 1 && !duo && (
             <div className="flex flex-wrap items-center gap-1.5 text-sm">
               <span className="font-bold">🚪 Toute une classe :</span>
               {classesIn.map((c) => {
@@ -648,13 +653,14 @@ function TournamentBoard({ t, closed = false, candidates = [] }: { t: TourView; 
           {t.gone.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 text-sm">
               <span className={ui.hint}>Partis :</span>
-              {t.gone.map((id) => <span key={id} className="inline-flex flex-wrap items-center gap-1"><span className={cx(ui.chip, ui.chipMuted)}>{t.names[id]?.name ?? "?"} <button type="button" disabled={pending} onClick={() => setGone(id, false)} className="underline ml-1">↩ remettre</button></span>{t.teams && t.settings.team && <SubPicker t={t} outId={id} />}</span>)}
+              {t.gone.map((id) => <span key={id} className="inline-flex flex-wrap items-center gap-1"><span className={cx(ui.chip, ui.chipMuted)}>{t.names[id]?.name ?? "?"} {!duo && <button type="button" disabled={pending} onClick={() => setGone(id, false)} className="underline ml-1">↩ remettre</button>}</span>{t.teams && t.settings.team && !duo && <SubPicker t={t} outId={id} />}</span>)}
             </div>
           )}
-          <p className={ui.hint}>{t.teams ? "Pour un élève qui doit partir avant la fin : il sort des rencontres pas encore commencées (les matchs sont refaits sans lui) ; dans la rencontre en cours, ses matchs pas encore joués ne rapportent rien. « 🔁 Remplaçant » : un joueur d'une autre partie du tableau (ou d'une autre poule), de préférence qui a déjà joué son match et du même niveau, joue à sa place ; ses points vont à l'équipe du joueur parti. Rien n'est effacé." : <>Pour un élève qui doit partir avant la fin (blessé, rendez-vous…) : ses matchs pas encore joués sortent de l&apos;ordre, plus personne ne l&apos;attend{t.bracket ? " (au tableau, son adversaire passe)" : ""}. Rien n&apos;est effacé.</>}</p>
+          {duo && <DuoChanges t={t} />}
+          <p className={ui.hint}>{duo ? "Équipes de 2 : un élève quitte le cours ? Si le prof titulaire ne joue pas, il prend sa place dans son équipe. Si le prof joue, le coéquipier de l'élève parti prend la place du prof, et l'équipe de l'élève parti s'arrête : ses rencontres à venir sont perdues par forfait (0 point). Un match déjà lancé garde ses joueurs. Rien n'est effacé." : t.teams ? "Pour un élève qui doit partir avant la fin : il sort des rencontres pas encore commencées (les matchs sont refaits sans lui) ; dans la rencontre en cours, ses matchs pas encore joués ne rapportent rien. « 🔁 Remplaçant » : un joueur d'une autre partie du tableau (ou d'une autre poule), de préférence qui a déjà joué son match et du même niveau, joue à sa place ; ses points vont à l'équipe du joueur parti. Rien n'est effacé." : <>Pour un élève qui doit partir avant la fin (blessé, rendez-vous…) : ses matchs pas encore joués sortent de l&apos;ordre, plus personne ne l&apos;attend{t.bracket ? " (au tableau, son adversaire passe)" : ""}. Rien n&apos;est effacé.</>}</p>
         </div>
       )}
-      {!closed && candidates.length > 0 && !t.settings.team?.duo && (
+      {!closed && candidates.length > 0 && (
         <div className={`${ui.cardPad} space-y-1`}>
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-bold text-sm">＋ Retardataire :</span>
@@ -664,14 +670,30 @@ function TournamentBoard({ t, closed = false, candidates = [] }: { t: TourView; 
             </select>
             <button type="button" disabled={pending || !lateId} onClick={addLate} className={btn.smPrimary}>Ajouter au tournoi</button>
           </div>
-          <p className={ui.hint}>{t.teams ? "Il rejoint l'équipe qui a le moins de joueurs présents et joue à partir de la prochaine rencontre de son équipe pas encore commencée." : t.bracket ? "Il prend la dernière tête de série, à la place d'un exempt (possible tant que le joueur qu'il affronte n'a pas encore joué)." : "Il rejoint la poule la plus proche de son ELO et joue des matchs de rattrapage contre chacun, quand ils sont libres ; les rondes des autres ne changent pas."}</p>
+          <p className={ui.hint}>{duo ? "Équipes de 2 : si le prof titulaire joue, le retardataire prend sa place. Sinon, ils forment une nouvelle équipe, dans la poule la plus proche de leur niveau (coupe du monde : la moins nombreuse) : elle rencontre chaque équipe de sa poule dès qu'une équipe et un terrain sont libres, sans changer les rondes des autres." : t.teams ? "Il rejoint l'équipe qui a le moins de joueurs présents et joue à partir de la prochaine rencontre de son équipe pas encore commencée." : t.bracket ? "Il prend la dernière tête de série, à la place d'un exempt (possible tant que le joueur qu'il affronte n'a pas encore joué)." : "Il rejoint la poule la plus proche de son ELO et joue des matchs de rattrapage contre chacun, quand ils sont libres ; les rondes des autres ne changent pas."}</p>
         </div>
       )}
       {error && <p className={ui.alertErr}>{error}</p>}
+      {info && <p className={ui.alertOk}>✅ {info}</p>}
       <PlayerSearch t={t} />
       {t.teams ? <TeamsBoard st={t.teams} t={t} onRule={closed || timed ? undefined : setRule} /> : t.bracket ? <BracketBoard b={t.bracket} names={t.names} t={t} onRule={closed ? undefined : setRule} /> : <PoolsBoard pools={pools} names={t.names} t={t} onRule={closed ? undefined : setRule} />}
     </section>
   );
+}
+
+// Equipes de 2 (06/12 soir) : l'historique des arrivees et departs (remplacements, equipes arretees, equipes ajoutees).
+function DuoChanges({ t }: { t: TourView }) {
+  const ts = t.settings.team;
+  if (!ts) return null;
+  const nm = (id: string) => t.names[id]?.name ?? "?";
+  const hm = (ms: number) => new Date(ms).toLocaleTimeString("fr-BE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Brussels" });
+  const rows = [
+    ...ts.duoSwaps.map((s) => ({ at: s.at, text: `${nm(s.in)} remplace ${nm(s.out)} dans l'équipe ${s.team}` })),
+    ...Object.entries(ts.duoOut).map(([l, at]) => ({ at, text: `l'équipe ${l} s'arrête (forfait pour ses rencontres à venir)` })),
+    ...Object.entries(ts.duoLate).map(([l, at]) => ({ at, text: `nouvelle équipe ${l} : ${t.players.filter((p) => p.pool === l).map((p) => nm(p.studentId)).join(" + ")}` })),
+  ].sort((p, q) => p.at - q.at);
+  if (!rows.length) return null;
+  return <ul className="text-sm space-y-0.5">{rows.map((r, i) => <li key={i}>🔁 <span className="tabular-nums text-ink-3">{hm(r.at)}</span> · {r.text}</li>)}</ul>;
 }
 
 // Remplacant d'un joueur parti (26/11, Sartay : « un joueur d'une autre poule, du meme niveau, qui n'est pas dans la meme
@@ -1013,7 +1035,7 @@ function TeamsBoard({ st, t, onRule }: { st: TeamsState; t: TourView; onRule?: O
   // Equipes de 2 (06/12) : une equipe = ses deux joueurs (pas de coach).
   const duo = !!t.settings.team?.duo;
   const first = (s: string) => s.split(" ")[0];
-  const teamTag = (l: string | null | undefined) => (duo ? st.teams.find((x) => x.letter === l)?.members.map((m) => first(nm(m.id))).join(" + ") ?? "" : `👑 ${coach(l)}`);
+  const teamTag = (l: string | null | undefined) => { if (!duo) return `👑 ${coach(l)}`; const on = st.teams.find((x) => x.letter === l)?.members.filter((m) => !m.away) ?? []; return on.length ? on.map((m) => first(nm(m.id))).join(" + ") : "arrêtée"; };
   const bracket = st.format === "BRACKET";
   const draw = t.settings.team?.draw === "ELO" ? "ce que l'ELO donne (le moins bien classé gagne un peu)" : "chacun rapporte la moitié de ce qu'une victoire lui aurait rapporté";
   const tableOf = (rows: TeamsState["teams"]) => (

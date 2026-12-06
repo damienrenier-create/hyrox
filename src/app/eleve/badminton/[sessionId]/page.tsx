@@ -115,9 +115,11 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
         const liveM = cur?.matchId ? matches.find((m) => m.id === cur.matchId) : undefined;
         const k = cur ? pairKey(cur.a, cur.b) : "";
         return {
-          partner: dm.team.members.filter((m) => m.id !== me.id).map((m) => tref(m.id).name).join(", "),
+          partner: dm.team.members.filter((m) => m.id !== me.id && !m.away).map((m) => tref(m.id).name).join(", ") || "personne pour l’instant",
           role: dm.role,
-          oppTeam: oppRow ? { letter: oppRow.letter, names: oppRow.members.map((m) => tref(m.id).name).join(" + ") } : null,
+          // Parti du tournoi (06/12 soir) : il ne tient plus de place dans aucune equipe (quelqu un l a remplace).
+          left: !st.teams.some((x) => x.members.some((m) => m.id === me.id && !m.away)),
+          oppTeam: oppRow ? { letter: oppRow.letter, names: oppRow.members.filter((m) => !m.away).map((m) => tref(m.id).name).join(" + ") || "équipe arrêtée" } : null,
           now: cur && cur.duo ? { n: cur.duo.n, a: tref(cur.a), b: tref(cur.b), target: tref(cur.duo.target), scout: tref(cur.duo.scout).name, ref: tref(cur.duo.ref).name, status: cur.status, ...(plan0.has(k) ? { court: plan0.get(k) ?? null } : {}), liveId: cur.status === "live" ? cur.matchId : null, myLive: !!liveM && liveM.createdById === me.id } : null,
           steps: rc0 ? rc0.matches.map((p) => {
             const ours = dm.side === 0 ? p.a : p.b, theirs = dm.side === 0 ? p.b : p.a;
