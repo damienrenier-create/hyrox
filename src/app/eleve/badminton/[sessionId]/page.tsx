@@ -17,12 +17,12 @@ import { sportTitle } from "@/lib/badminton-sport";
 import type { BetData } from "./BetBox";
 import { readStrokeTap, strokeScoutOf } from "@/lib/badminton-strokes";
 import { bracketMineOf, bracketOf, formatText, liveRuleOf, mineOf, playersNow, poolsOf, ruleFor } from "@/lib/badminton-tournament";
-import { moneyLabel, moneyStakes, scaleStakes, scaledText, marginFor, readyState, renfortCallFor, scoreFor, teamFormatText, teamMineOf, teamStakes, teamsOf } from "@/lib/badminton-teams";
+import { moneyLabel, moneyStakes, scaleStakes, scaledText, marginFor, readyState, renfortCallFor, scoreFor, teamFormatText, teamMineOf, teamStakes, teamsOf, duoMineOf, type TeamPairing } from "@/lib/badminton-teams";
 import { sessionTheme } from "@/lib/badminton-themes";
 import { readScoutConfig, scoutTargetOf, scoutUnlocked, studentLayer } from "@/lib/badminton-scout";
 import { dueNow, scoutInProgress, scoutQueue } from "@/lib/badminton-scout-queue";
 import { ScoutView } from "../../../_components/ScoutView";
-import { swapSets } from "@/lib/badminton";
+import { swapSets, type BmSet } from "@/lib/badminton";
 import type { TourCardData } from "./BadmintonClient";
 import { matchState, viewOf, type BmMatch, type BmPersonRef } from "@/lib/badminton";
 import { refereeInvites } from "@/lib/badminton-ref-invite";
@@ -75,10 +75,12 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
   const sport = await sessionSport(session); // pickleball (03/12) : son ELO, son nom
   // Le prof peut aussi regler un match du tournoi a part (pairRules) : la regle du match passe avant celle de la lecon.
   const tour0 = activeTournament(tours);
+  // Equipes de 2 (06/12) : handicap a chaque match, scouting ouvert a tous pendant le tournoi.
+  const duoTour = tour0?.kind === "TEAMS" && !!tour0.settings.team?.duo;
   const pairRule = (opp: string) => tour0?.settings.pairRules[pairKey(me.id, opp)];
-  const handicapWith = (opp: string) => pairRule(opp)?.handicap ?? !!cons.handicap;
+  const handicapWith = (opp: string) => pairRule(opp)?.handicap ?? (duoTour || !!cons.handicap);
   const betWith = (opp: string) => pairRule(opp)?.bet ?? cons.bet;
-  const board = cons.handicap || cons.bet || (tour0 && Object.keys(tour0.settings.pairRules).length) ? await loadEloBoard(sport) : null;
+  const board = cons.handicap || cons.bet || duoTour || (tour0 && Object.keys(tour0.settings.pairRules).length) ? await loadEloBoard(sport) : null;
   const ratingOf = (id: string) => board?.entries.get(id)?.rating ?? ELO_START;
   // Tournoi en cours (09/11) : mon prochain adversaire (poule ou tableau), le handicap, mon classement.
   const tour = tour0;
@@ -100,7 +102,31 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
       // 01/12 16h : un duel de la ronde suivante qui a recu un terrain en avance se joue tout de suite (badminton-courts.ts).
       let plan0 = new Map<string, string | null>();
       try { plan0 = tourCourts(tour, tm); } catch { /* sans terrains : la ronde suivante attend */ }
-      const mine = teamMineOf(st, me.id, (a, b) => !!plan0.get(pairKey(a, b)));
+      // Equipes de 2 (06/12) : ma rencontre en cours, son match en cours et MON role (badminton-teams.ts duoMineOf) ; mon
+      // prochain match a jouer sert pour l'adversaire, le terrain, le handicap et ce qui se joue.
+      const dm = duoTour ? duoMineOf(st, me.id, (a, b) => !!plan0.get(pairKey(a, b))) : null;
+      const mine = dm ? { team: dm.team, round: dm.round, rencontre: dm.rencontre, pairing: dm.next, side: dm.side, waiting: dm.waiting, resting: dm.resting, finished: dm.finished, held: dm.held, sub: false } : teamMineOf(st, me.id, (a, b) => !!plan0.get(pairKey(a, b)));
+      const duoCard = dm ? (() => {
+        const rc0 = dm.rencontre && dm.rencontre.status !== "bye" && dm.rencontre.status !== "wait" ? dm.rencontre : null;
+        const oppL = dm.rencontre ? (dm.side === 0 ? dm.rencontre.y : dm.rencontre.x) ?? null : null;
+        const oppRow = oppL ? st.teams.find((x) => x.letter === oppL) ?? null : null;
+        const cur = dm.current;
+        const roleOf = (p: TeamPairing): "play" | "scout" | "ref" | null => (p.a === me.id || p.b === me.id ? "play" : p.duo?.scout === me.id ? "scout" : p.duo?.ref === me.id ? "ref" : null);
+        const liveM = cur?.matchId ? matches.find((m) => m.id === cur.matchId) : undefined;
+        const k = cur ? pairKey(cur.a, cur.b) : "";
+        return {
+          partner: dm.team.members.filter((m) => m.id !== me.id).map((m) => tref(m.id).name).join(", "),
+          role: dm.role,
+          oppTeam: oppRow ? { letter: oppRow.letter, names: oppRow.members.map((m) => tref(m.id).name).join(" + ") } : null,
+          now: cur && cur.duo ? { n: cur.duo.n, a: tref(cur.a), b: tref(cur.b), target: tref(cur.duo.target), scout: tref(cur.duo.scout).name, ref: tref(cur.duo.ref).name, status: cur.status, ...(plan0.has(k) ? { court: plan0.get(k) ?? null } : {}), liveId: cur.status === "live" ? cur.matchId : null, myLive: !!liveM && liveM.createdById === me.id } : null,
+          steps: rc0 ? rc0.matches.map((p) => {
+            const ours = dm.side === 0 ? p.a : p.b, theirs = dm.side === 0 ? p.b : p.a;
+            const sets = p.sets ? (dm.side === 0 ? p.sets : swapSets(p.sets)) : null;
+            return { n: p.duo?.n ?? 0, ours: tref(ours).name, theirs: tref(theirs).name, status: p.status, score: sets ? sets.map(([s1, s2]) => `${s1}-${s2}`).join(" ") : null, pts: (dm.side === 0 ? p.pts : [p.pts[1], p.pts[0]]) as [number, number], scout: p.duo ? tref(p.duo.scout).name : "", ref: p.duo ? tref(p.duo.ref).name : "", mine: roleOf(p), now: p === cur };
+          }) : [],
+          scoutObs: null as { id: string; sets: BmSet[]; focus: 0 | 1 | null } | null,
+        };
+      })() : undefined;
       const ts = tour.settings.team!;
       if (mine) {
         const p = mine.pairing;
@@ -205,7 +231,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
                 }),
               };
             })),
-            members: mine.team.members.map((m) => ({ id: m.id, name: tref(m.id).name, coach: m.id === mine.team.coach, me: m.id === me.id, pts: m.pts, played: m.played, won: m.won, away: m.away, late: m.late })),
+            members: mine.team.members.map((m) => ({ id: m.id, name: tref(m.id).name, coach: !dm && m.id === mine.team.coach, me: m.id === me.id, pts: m.pts, played: m.played, won: m.won, away: m.away, late: m.late })),
             // « Pret » (26/11) : seulement si je joue dans la prochaine vague au temps et que son chrono n'est pas lance.
             ready: (() => { const rs = readyState(st, ts); return rs && rs.expected.includes(me.id) ? { me: rs.ready.includes(me.id), count: rs.ready.length, total: rs.expected.length } : null; })(),
             stakes: stk ? { win: stk.win, lose: stk.lose, draw: stk.draw, chance: Math.round(stk.chance * 100), need, scoring: stk.scoring, coef: Math.round(stk.coef * 10) / 10, target: stk.target } : null,
@@ -218,8 +244,9 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
                 return { ours: nameIn(rc, ours), theirs: nameIn(rc, theirs), wave: x.wave, status: x.status, score: sets ? sets.map(([s1, s2]) => `${s1}-${s2}`).join(" ") : null, pts: (mine.side === 0 ? x.pts : [x.pts[1], x.pts[0]]) as [number, number], me: ours === me.id, guest: !!x.guest, money: !!x.money, moneyX: moneyLabel(x) };
               }),
             } : null,
-            table: [...st.teams].sort((x, y) => x.group - y.group || (x.rank ?? 99) - (y.rank ?? 99) || x.lo - y.lo).map((t) => ({ letter: t.letter, coach: coachName(t.letter), pts: t.pts, rank: t.rank, lo: t.lo, hi: t.hi, group: t.group, record: `${t.won}-${t.drawn}-${t.lost}`, me: t.letter === mine.team.letter })),
+            table: [...st.teams].sort((x, y) => x.group - y.group || (x.rank ?? 99) - (y.rank ?? 99) || x.lo - y.lo).map((t) => ({ letter: t.letter, coach: coachName(t.letter), ...(dm ? { names: t.members.map((m) => tref(m.id).name.split(" ")[0]).join(" + ") } : {}), pts: t.pts, rank: t.rank, lo: t.lo, hi: t.hi, group: t.group, record: `${t.won}-${t.drawn}-${t.lost}`, me: t.letter === mine.team.letter })),
             groups: st.groups,
+            ...(duoCard ? { duo: duoCard } : {}),
           },
         };
       }
@@ -278,7 +305,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
   // Handicap de la lecon (hors championnat a handicap, qui a le sien) : mon avance (ou la sienne) pour mon prochain match.
   if (tourCard && tour && tour.kind !== "HANDICAP" && tourCard.opponent && tourCard.status === "todo" && handicapWith(tourCard.opponent.id)) {
     const pts = tour.kind === "TEAMS" ? (tour.settings.team?.mode === "TIME" ? 15 : tour.settings.points) : ruleFor(tour.settings, tour.players, me.id, tourCard.opponent.id).points;
-    const h = headStartOf(ratingOf(me.id), ratingOf(tourCard.opponent.id), cons.handicap?.eloPerPoint ?? tour.settings.eloPerPoint, pts);
+    const h = headStartOf(ratingOf(me.id), ratingOf(tourCard.opponent.id), (duoTour ? tour.settings.eloPerPoint : cons.handicap?.eloPerPoint) ?? tour.settings.eloPerPoint, pts);
     tourCard = { ...tourCard, headStart: { mine: h[0], theirs: h[1] } };
   }
   // Mises (26/11 soir) : mes mises en cours (posees depuis notre dernier match) et l'ELO de chacun pour le tableau +/−.
@@ -327,7 +354,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
   // Scouting (24/11) : mes couches quand j'arbitre en direct ; les matchs que je peux observer (en direct d'abord).
   // Verrouille par defaut (26/11) : seulement si le prof l'a deverrouille pour toute la classe ou pour moi, pendant ce cours.
   const scoutCfg = readScoutConfig(session.settings);
-  const scoutOpen = scoutUnlocked(scoutCfg, me.id);
+  const scoutOpen = scoutUnlocked(scoutCfg, me.id) || duoTour; // equipes de 2 (06/12) : chacun scoute a son tour
   const scoutMine = scoutOpen ? { court: scoutCfg.court, level: studentLayer(me.id, scoutCfg, await loadScoutConfigs()) } : null;
   // Pendant un tournoi, le scout recoit le PROCHAIN match pas encore commence (26/11, voir badminton-scout-queue.ts).
   // Seules les observations d'IMPACTS « prennent » un match ; les scouts de coups (26/11 soir) suivent un joueur chacun.
@@ -361,6 +388,13 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
     const taps = m.events.filter((e) => e.kind === "STROKE" && e.targetId === pid && !undone.has(e.id)).sort((x, y) => x.at - y.at).flatMap((e) => { const t = readStrokeTap(e.data); return t ? [{ id: e.id, tap: t }] : []; });
     return { id: m.id, playerId: pid, playerName: obsNames.get(pid)?.name ?? "?", oppName: obsNames.get(pid === m.playerAId ? m.playerBId : m.playerAId)?.name ?? "?", taps };
   });
+  // Equipes de 2 (06/12) : mon scouting deja ouvert sur le match que je dois scouter (a reprendre plutot qu'en ouvrir un 2e).
+  const duoData = tourCard?.team?.duo;
+  if (duoData?.now && duoData.role === "scout") {
+    const dn = duoData.now;
+    const o = myObs.find((m) => pairKey(m.playerAId, m.playerBId) === pairKey(dn.a.id, dn.b.id));
+    if (o) { const tg = scoutTargetOf(o); duoData.scoutObs = { id: o.id, sets: matchState(o).sets ?? [[0, 0]], focus: tg === o.playerAId ? 0 : tg === o.playerBId ? 1 : null }; }
+  }
   const scoutNames = scoutNext?.length ? await peopleOf([], scoutNext.flatMap((p) => [p.a, p.b])) : new Map();
   const scoutPicks = scoutNext ? scoutNext.map((p) => ({ a: { id: p.a, name: scoutNames.get(p.a)?.name ?? "?" }, b: { id: p.b, name: scoutNames.get(p.b)?.name ?? "?" }, label: p.label, court: pickCourts.get(pairKey(p.a, p.b)) ?? null, started: !!p.started })) : null;
   const scoutable = scoutOpen ? views.filter((v) => v.meSide === null && v.status !== "CANCELLED").sort((x, y) => Number(y.status === "LIVE") - Number(x.status === "LIVE") || y.createdAt - x.createdAt).slice(0, 15) : null;

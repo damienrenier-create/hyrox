@@ -9,7 +9,7 @@
 // plus ; ceux qui n'ont pas de place ATTENDENT, et prennent dans l'ordre le terrain d'un match termine.
 import type { BmMatch } from "@/lib/badminton";
 import { bracketOf, pairKey, poolsOf, type PairingStatus, type TourKind, type TourPairing, type TourPlayer, type TourSettings } from "@/lib/badminton-tournament";
-import { teamsOf, type TeamPairing } from "@/lib/badminton-teams";
+import { duoCurrent, teamsOf, type Rencontre, type TeamPairing } from "@/lib/badminton-teams";
 
 export const COURT_COUNTS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 export const DEFAULT_COURTS = 8;
@@ -272,6 +272,96 @@ function teamCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSe
   return out;
 }
 
+// TERRAINS DES EQUIPES DE 2 (06/12, Sartay : « comme d'hab il devrait y avoir generalement 8 demi-terrains de dispo ») : une
+// rencontre = UN terrain pour ses 4 matchs, joues l'un apres l'autre (le scout et l'arbitre sont les deux autres joueurs).
+// Rejeu dans le temps, comme les poules : une rencontre de la ronde n devient jouable quand ses deux equipes ont fini leur
+// rencontre d'avant (une equipe au repos : rien a attendre) et que la ronde n-2 de sa poule est finie (une ronde d'avance au
+// plus) ; la finale, quand toutes les poules sont finies. Chaque terrain libere (dernier match de la rencontre encode) va a
+// la rencontre jouable de la ronde la plus ancienne, puis a la poule la moins avancee, puis dans l'ordre. Une rencontre
+// lancee garde son terrain. Tous ses matchs pas encore joues portent ce numero ; since : le match en cours depuis la fin du
+// precedent (ou depuis que la rencontre a recu son terrain).
+function duoCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSettings }, matches: BmMatch[], total: number, now = Date.now(), since?: Map<string, number>): Map<string, number | null> {
+  const out = new Map<string, number | null>();
+  const st = teamsOf(t.players, matches, t.settings, now);
+  if (!st.next) return out;
+  const cur = st.next.round;
+  const byId = new Map(matches.map((m) => [m.id, m]));
+  const scoreAt = (id: string | null) => { const m = id ? byId.get(id) : undefined; const sc = m ? m.events.filter((e) => e.kind === "SCORE").map((e) => e.at) : []; return sc.length ? Math.min(...sc) : 0; };
+  const groupOf = (l: string | null | undefined) => (l ? t.settings.team?.duoGroup[l] ?? 0 : 0);
+  // Fin d'une rencontre : tous ses matchs encodes (ou partis) ; 0 = pas finie.
+  const endOf = (x: Rencontre): number => {
+    const real = x.matches.filter((p) => p.status !== "gone");
+    if (!real.length) return x.status === "done" ? 1 : 0;
+    return real.every((p) => scoreAt(p.matchId) > 0) ? Math.max(...real.map((p) => scoreAt(p.matchId))) : 0;
+  };
+  type R = { id: string; x: Rencontre; round: number; group: number; order: number; avail: number | null; done: number };
+  const list: R[] = [];
+  const teamFree = new Map<string, number | null>(); // equipe → fin de sa derniere rencontre (null : pas finie)
+  const roundEnd = new Map<string, number | null>(); // `poule:ronde` → fin de la ronde de la poule (null : pas finie)
+  const league: R[] = [];
+  for (const r of [...st.rounds].sort((p, q) => p.n - q.n)) {
+    const final = r.label === "Finale";
+    const ends = new Map<number, number[]>();
+    const open = new Set<number>();
+    r.rencontres.forEach((x, i) => {
+      if (x.status === "bye" || x.status === "wait" || !x.x || !x.y) return;
+      const g = groupOf(x.x);
+      const fx = teamFree.has(x.x) ? teamFree.get(x.x)! : 0, fy = teamFree.has(x.y) ? teamFree.get(x.y)! : 0;
+      const gate = r.n <= 2 || final ? 0 : roundEnd.has(`${g}:${r.n - 2}`) ? roundEnd.get(`${g}:${r.n - 2}`)! : 0;
+      const all = final ? (league.every((q) => q.done > 0) ? Math.max(0, ...league.map((q) => q.done)) : null) : 0;
+      const avail = fx === null || fy === null || gate === null || all === null ? null : Math.max(fx, fy, gate, all);
+      const done = endOf(x);
+      const d: R = { id: x.key, x, round: r.n, group: g, order: i, avail, done };
+      list.push(d);
+      if (!final) league.push(d);
+      if (done) ends.set(g, [...(ends.get(g) ?? []), done]); else open.add(g);
+    });
+    for (const d of list.filter((q) => q.round === r.n)) { teamFree.set(d.x.x!, d.done || null); teamFree.set(d.x.y!, d.done || null); }
+    for (const g of new Set([...ends.keys(), ...open])) roundEnd.set(`${g}:${r.n}`, open.has(g) ? null : Math.max(0, ...(ends.get(g) ?? [0])));
+  }
+  const free = Array.from({ length: Math.max(1, total) }, (_, i) => i + 1);
+  const slot = new Map<string, number>();
+  const given = new Map<string, number>();
+  const started = new Set<string>();
+  const startedIn = new Map<string, number>();
+  const totalIn = new Map<string, number>();
+  for (const d of list) totalIn.set(`${d.round}:${d.group}`, (totalIn.get(`${d.round}:${d.group}`) ?? 0) + 1);
+  const start = (d: R) => { started.add(d.id); startedIn.set(`${d.round}:${d.group}`, (startedIn.get(`${d.round}:${d.group}`) ?? 0) + 1); };
+  const fill = (at: number) => {
+    while (free.length) {
+      const pool = list.filter((d) => !started.has(d.id) && d.avail !== null && d.avail <= at && !(d.done > 0 && d.done <= at));
+      if (!pool.length) break;
+      const share = (d: R) => (startedIn.get(`${d.round}:${d.group}`) ?? 0) / (totalIn.get(`${d.round}:${d.group}`) ?? 1);
+      const d = [...pool].sort((p, q) => p.round - q.round || share(p) - share(q) || p.group - q.group || p.order - q.order)[0];
+      slot.set(d.id, free.shift()!);
+      given.set(d.id, at);
+      start(d);
+    }
+  };
+  const times = new Set<number>([0]);
+  for (const d of list) { if (d.done > 0) times.add(d.done); if (d.avail !== null) times.add(d.avail); }
+  for (const at of [...times].sort((p, q) => p - q)) {
+    for (const d of list) {
+      if (d.done <= 0 || d.done !== at) continue;
+      const s = slot.get(d.id);
+      if (s !== undefined) { free.push(s); free.sort((p, q) => p - q); }
+      else if (!started.has(d.id)) start(d); // jouee sans terrain attribue
+    }
+    fill(at);
+  }
+  for (const d of list) {
+    if (d.done > 0 || (d.round > cur && !slot.has(d.id)) || d.avail === null) continue;
+    const s = slot.get(d.id) ?? null;
+    for (const p of d.x.matches) if ((p.status === "todo" || p.status === "live") && p.a && p.b) out.set(pairKey(p.a, p.b), s);
+    const now0 = duoCurrent(d.x);
+    if (since && s !== null && now0) {
+      const before = d.x.matches.slice(0, d.x.matches.indexOf(now0)).map((p) => scoreAt(p.matchId));
+      since.set(pairKey(now0.a, now0.b), Math.max(given.get(d.id) ?? 0, ...before));
+    }
+  }
+  return out;
+}
+
 // TERRAINS DES POULES (championnat, championnat a handicap), REJOUES DANS LE TEMPS comme les equipes (Sartay 03/12, pendant le
 // cours 5GTa+6GTd : 8 terrains pour 12 matchs par ronde, 4 terrains vides en fin de ronde alors que des matchs de la ronde
 // suivante avaient leurs deux joueurs libres : « occupe les terrains au max ! envoie la ronde suivante des que c'est possible !
@@ -381,7 +471,8 @@ export function courtSince(t: { kind: TourKind; players: TourPlayer[]; settings:
   const since = new Map<string, number>();
   if (t.kind !== "TEAMS" || (t.settings as { noCourts?: boolean }).noCourts === true) return since;
   const cs = readCourtSettings(t.settings);
-  teamCourts(t, matches, cs.courts * cs.perCourt, now, since);
+  if (t.settings.team?.duo) duoCourts(t, matches, cs.courts * cs.perCourt, now, since); // equipes de 2 (06/12)
+  else teamCourts(t, matches, cs.courts * cs.perCourt, now, since);
   return since;
 }
 
@@ -390,6 +481,6 @@ export function tourCourts(t: { kind: TourKind; players: TourPlayer[]; settings:
   if ((t.settings as { noCourts?: boolean }).noCourts === true) return new Map(); // terrains decoches par le prof (30/11)
   const fair = (t.settings as { fairCourts?: boolean }).fairCourts === true;
   const seed = (t.settings as { seedCourts?: boolean }).seedCourts === true;
-  const slots = t.kind === "TEAMS" ? teamCourts(t, matches, cs.courts * cs.perCourt, now) : (t.kind === "POOLS" || t.kind === "HANDICAP" ? poolCourts(t, matches, cs, fair, now) : null) ?? assignCourts(courtGroups(t, matches), cs, fair);
+  const slots = t.kind === "TEAMS" ? (t.settings.team?.duo ? duoCourts(t, matches, cs.courts * cs.perCourt, now) : teamCourts(t, matches, cs.courts * cs.perCourt, now)) : (t.kind === "POOLS" || t.kind === "HANDICAP" ? poolCourts(t, matches, cs, fair, now) : null) ?? assignCourts(courtGroups(t, matches), cs, fair);
   return new Map([...slots].map(([k, s]) => [k, s === null ? null : slotLabel(seed ? preferredSlot(s, cs) : s, cs.perCourt)]));
 }

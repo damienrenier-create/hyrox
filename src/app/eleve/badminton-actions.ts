@@ -5,9 +5,9 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/session-server";
 import { inPreview, PREVIEW_READ_ONLY } from "@/lib/preview";
 import { BM_FREE, BM_WITNESSES_NEEDED, mustSign, recentDuel, recentTwin, checkLiveSets, checkSets, isOfficial, matchState, readSets, sameSets, setsText, trimLiveSets, type BmKind, type BmMatch, type BmRole, type BmSet } from "@/lib/badminton";
-import { BM_RESULT_KINDS, BM_STAFF_ROLES, sessionSport, sessionEndMs, activeTournament, handicapSamples, loadTournamentMatches, badmintonRoster, freeRoster, loadEloBoard, loadMatch, loadMatches, loadTournaments, peopleOf, pupilWindowOpen, studentInSession } from "@/lib/badminton-server";
-import { type PairRule, HANDICAP_ELO_PER_POINT, TOUR_KINDS, calibrateHandicap, checkManualPools, makeManualPools, handicapFor, playersNow, lateBracketSeat, latePool, makePlayers, pairKey, pendingPairing, readGone, readLate, readTeamSettings, readTourKind, readTourSettings, ruleFor, POOL_NAMES } from "@/lib/badminton-tournament";
-import { checkTeams, coachOf, makeTeams, pendingTeamGuest, pendingTeamPairing, readyState, renfortCallFor, runningTimer, subCandidates, teamPlayers, teamsOf } from "@/lib/badminton-teams";
+import { BM_RESULT_KINDS, BM_STAFF_ROLES, sessionSport, sessionEndMs, activeTournament, handicapSamples, loadTournamentMatches, badmintonRoster, freeRoster, loadEloBoard, loadMatch, loadMatches, loadTournaments, peopleOf, pupilWindowOpen, studentInSession, type EloBoard } from "@/lib/badminton-server";
+import { type PairRule, HANDICAP_ELO_PER_POINT, TOUR_KINDS, calibrateHandicap, checkManualPools, makeManualPools, handicapFor, playersNow, lateBracketSeat, latePool, makePlayers, pairKey, pendingPairing, readGone, readLate, readTeamSettings, readTourKind, readTourSettings, ruleFor, POOL_NAMES, DUO_POINTS, DUO_POOL_SIZE, DUO_POOL_SIZES } from "@/lib/badminton-tournament";
+import { checkTeams, coachOf, makeDuoTeams, makeTeams, pendingTeamGuest, pendingTeamPairing, readyState, renfortCallFor, runningTimer, subCandidates, teamPlayers, teamsOf } from "@/lib/badminton-teams";
 import { readTheme, sessionTheme, type BmTheme } from "@/lib/badminton-themes";
 import { readStrokeTap, strokeScoutOf } from "@/lib/badminton-strokes";
 import { MAX_LAYER, SCOUT_PICK_MAX, readCourt, readRally, readScoutConfig, readStrokeSheet, scoutUnlocked, undoneRallies } from "@/lib/badminton-scout";
@@ -83,7 +83,8 @@ function done(sessionId: string | null) {
 // Tournoi par equipes (24/11) : le match doit etre un match d'une rencontre encore a jouer ; au temps, pas d'objectif
 // (le score au coup de sifflet) et la fin du chrono en cours.
 // guest (30/11) : le match est celui d'un MERCENAIRE (ronde, joueur en trop) : une ligne GUEST est ajoutee au match.
-async function tournamentFor(c: Ctx, a: string, b: string): Promise<{ id: string; start: BmSet | null; points: number; deuce: boolean; cap: number; sets: 1 | 2 | 3; endsAt?: number; pair?: PairRule | null; eloPerPoint?: number; guest?: { round: number; extra: string; readyAt?: number } | null } | null> {
+// Equipes de 2 (06/12) : HANDICAP a chaque match (sauf si le prof l'a retire pour ce match), bareme du tournoi (duo).
+async function tournamentFor(c: Ctx, a: string, b: string): Promise<{ id: string; start: BmSet | null; points: number; deuce: boolean; cap: number; sets: 1 | 2 | 3; endsAt?: number; pair?: PairRule | null; eloPerPoint?: number; guest?: { round: number; extra: string; readyAt?: number } | null; duo?: boolean } | null> {
   if (!c.session) return null;
   const t = activeTournament(await loadTournaments(c.session.id));
   const tm = t ? await loadTournamentMatches(t.id) : [];
@@ -92,9 +93,11 @@ async function tournamentFor(c: Ctx, a: string, b: string): Promise<{ id: string
     const st = teamsOf(t.players, tm, t.settings);
     if (!pendingTeamPairing(st, a, b)) return null;
     const guest = pendingTeamGuest(st, a, b);
-    const pair = t.settings.pairRules[pairKey(a, b)] ?? null; // contraintes de CE match (26/11 soir)
+    const pair0 = t.settings.pairRules[pairKey(a, b)] ?? null; // contraintes de CE match (26/11 soir)
+    const duo = !!t.settings.team?.duo;
+    const pair: PairRule | null = duo ? { ...(pair0 ?? {}), handicap: pair0?.handicap ?? true } : pair0;
     if (t.settings.team?.mode === "TIME") { const run = runningTimer(t.settings.team); return { id: t.id, start: null, points: 0, deuce: false, cap: 0, sets: 1, pair, eloPerPoint: t.settings.eloPerPoint, guest, ...(run ? { endsAt: run.endsAt } : {}) }; }
-    return { id: t.id, start: null, pair, eloPerPoint: t.settings.eloPerPoint, guest, ...ruleFor(t.settings, t.players, a, b) };
+    return { id: t.id, start: null, pair, eloPerPoint: t.settings.eloPerPoint, guest, duo, ...ruleFor(t.settings, t.players, a, b) };
   }
   if (!pendingPairing(t.kind, t.players, tm, a, b, t.settings.poolLegs)) return null;
   const rule = ruleFor(t.settings, t.players, a, b); // objectif du match (match, poule ou tournoi), 2 points d'ecart, plafond
@@ -113,12 +116,21 @@ async function askWitnesses(c: Ctx, matchId: string, a: string, b: string, role:
   return null;
 }
 
+// Scouting permis (06/12) : le prof l'a deverrouille (pour la classe ou pour cet eleve), ou un tournoi « equipes de 2 » est
+// en cours dans la seance (chaque joueur y scoute a son tour ; les dispenses scoutent ce qu'ils veulent).
+async function scoutAllowed(c: Ctx): Promise<boolean> {
+  if (c.staff) return true;
+  if (!c.session) return false;
+  if (scoutUnlocked(readScoutConfig(c.session.settings), c.userId)) return true;
+  return !!activeTournament(await loadTournaments(c.session.id))?.settings.team?.duo;
+}
+
 // Contraintes de la lecon (26/11 soir, src/lib/badminton-constraints.ts) pour un nouveau match entre a et b : les points
 // d'avance du handicap (ELO actuel, bareme de la lecon ; pas pour le championnat a handicap, qui a deja les siens) et les
 // mises posees AVANT (depuis le dernier match entre eux). Recopiees dans le match : la mise n'est plus secrete.
 // La regle d'un match de tournoi (tour.pair) passe avant celle de la lecon. Match LIBRE (26/11 soir : « en match libre, ils
 // peuvent cocher le handicap et le coef s'ils veulent ») : `free` = les options cochees par celui qui lance le direct.
-async function constraintsFor(c: Ctx, a: string, b: string, tour: { points: number; start: BmSet | null; pair?: PairRule | null; eloPerPoint?: number } | null, all: BmMatch[], free?: { handicap?: boolean; bets?: [unknown, unknown] } | null): Promise<{ head: BmSet | null; handicap: { head: BmSet; eloPerPoint: number; gap: number } | null; bets: BmBets | null }> {
+async function constraintsFor(c: Ctx, a: string, b: string, tour: { points: number; start: BmSet | null; pair?: PairRule | null; eloPerPoint?: number; duo?: boolean } | null, all: BmMatch[], free?: { handicap?: boolean; bets?: [unknown, unknown] } | null): Promise<{ head: BmSet | null; handicap: { head: BmSet; eloPerPoint: number; gap: number } | null; bets: BmBets | null }> {
   if (!c.session && !(c.free && free)) return { head: null, handicap: null, bets: null };
   const k = c.session ? readSessionConstraints(c.session.settings) : { handicap: null, bet: false };
   const handicapOn = c.free ? !!free?.handicap : tour?.pair?.handicap ?? !!k.handicap;
@@ -127,7 +139,7 @@ async function constraintsFor(c: Ctx, a: string, b: string, tour: { points: numb
   if (handicapOn && !tour?.start) {
     const board = await loadEloBoard(await sessionSport(c.session)); // pickleball (03/12) : son propre ELO
     const ra = board.entries.get(a)?.rating ?? ELO_START, rb = board.entries.get(b)?.rating ?? ELO_START;
-    const epp = k.handicap?.eloPerPoint ?? tour?.eloPerPoint ?? HANDICAP_ELO_PER_POINT;
+    const epp = (tour?.duo ? tour.eloPerPoint : undefined) ?? k.handicap?.eloPerPoint ?? tour?.eloPerPoint ?? HANDICAP_ELO_PER_POINT; // equipes de 2 : le bareme du tournoi
     handicap = { head: headStartOf(ra, rb, epp, tour?.points ?? 15), eloPerPoint: epp, gap: Math.round(ra - rb) };
   }
   let bets: BmBets | null = null;
@@ -340,7 +352,7 @@ export async function attestMatchAction(matchId: string, saw: boolean): Promise<
 // poules calculees par l'ELO. Poules et championnat seulement (pas le grand tableau).
 // Tournoi par equipes (24/11) : `teams` = les joueurs de chaque equipe (dans l'ordre A, B…) tels que le prof les a vus ou
 // modifies, `coaches` = le coach de chaque equipe (null : sa tete de serie), `team` = format, jeu au score ou au temps, etc.
-export async function createTournamentAction(sessionId: string, input: { kind: string; playerIds: string[]; poolSize: number; poolCount?: number; sets: number; points: number; eloPerPoint?: number; deuce?: boolean; cap?: number; pools?: string[][]; teams?: string[][]; coaches?: (string | null)[]; compose?: string; team?: { count?: number; format?: string; groups?: number; mode?: string; minutes?: number; draw?: string; moneyTime?: boolean } }): Promise<BmResult> {
+export async function createTournamentAction(sessionId: string, input: { kind: string; playerIds: string[]; poolSize: number; poolCount?: number; sets: number; points: number; eloPerPoint?: number; deuce?: boolean; cap?: number; pools?: string[][]; teams?: string[][]; coaches?: (string | null)[]; compose?: string; team?: { count?: number; format?: string; groups?: number; mode?: string; minutes?: number; draw?: string; moneyTime?: boolean }; duo?: { poolSize?: number; mix?: string; final?: boolean } }): Promise<BmResult> {
   const c = await context(sessionId);
   if ("error" in c) return c;
   if (!c.staff) return { error: "Réservé aux profs." };
@@ -352,6 +364,7 @@ export async function createTournamentAction(sessionId: string, input: { kind: s
   const ids = [...new Set((input.playerIds ?? []).map(String))].filter((id) => roster.has(id));
   if (ids.length < 2) return { error: "Choisis au moins 2 participants." };
   const board = await loadEloBoard(await sessionSport(c.session));
+  if (kind === "TEAMS" && input.duo) return createDuoTournament(c, sessionId, ids, input, board, roster);
   if (kind === "TEAMS") return createTeamTournament(c, sessionId, ids, input, (id) => board.entries.get(id)?.rating ?? ELO_START, (id) => board.entries.get(id)?.games ?? 0, (id) => formElo(board.entries.get(id), ELO_START));
   // Championnat a handicap, bareme « automatique » (eloPerPoint absent ou 0) : calcule MAINTENANT sur les matchs joues.
   const auto = kind === "HANDICAP" && !(Number(input.eloPerPoint) > 0);
@@ -403,6 +416,44 @@ async function createTeamTournament(c: Ctx, sessionId: string, ids: string[], in
   const t = await db.transaction(async (tx) => {
     const launchGames = Object.fromEntries(ids.map((id) => [id, gamesOf(id)]));
     const t = await tx.orm.public.BadmintonTournament.create({ sessionId, kind: "TEAMS", label: `Tournoi par équipes du ${day}`, settings: JSON.parse(JSON.stringify({ ...settings, fairCourts: true, seedCourts: true, renfortFirst: true, candidatesFirst: true, teamCompose: compose, launchGames })), createdById: c.userId });
+    for (const p of players) await tx.orm.public.BadmintonTournamentPlayer.create({ tournamentId: t.id, studentId: p.studentId, pool: p.pool, seed: p.seed, elo: p.elo });
+    return t;
+  });
+  done(sessionId);
+  return { ok: true, matchId: t.id };
+}
+
+// EQUIPES DE 2 (Sartay 06/12, regles : badminton-teams.ts makeDuoTeams). Nombre impair de joueurs : le prof titulaire de la
+// seance complete (« en cas de nombre impair d'eleves, il faut rajouter le prof titulaire »). Equipes de 2 faites dans chaque
+// poule ; points = ce que le vainqueur gagne a l'ELO (defaite 0) ; handicap a chaque match, bareme calcule sur les matchs
+// joues (comme le championnat a handicap) ; pas de money time, pas de renfort.
+async function createDuoTournament(c: Ctx, sessionId: string, chosen: string[], input: Parameters<typeof createTournamentAction>[1], board: EloBoard, roster: Set<string>): Promise<BmResult> {
+  const ids = [...chosen];
+  if (ids.length % 2) {
+    const tid = c.session?.teacherId ?? null;
+    if (tid && roster.has(tid) && !ids.includes(tid)) ids.push(tid);
+    else return { error: tid && ids.includes(tid) ? "Nombre impair de joueurs, prof titulaire compris : ajoutez ou retirez un joueur." : "Nombre impair de joueurs et pas de prof titulaire pour compléter : ajoutez ou retirez un joueur." };
+  }
+  if (ids.length < 4) return { error: "Il faut au moins 4 joueurs (2 équipes de 2)." };
+  const eloOf = (id: string) => board.entries.get(id)?.rating ?? ELO_START;
+  const gamesOf = (id: string) => board.entries.get(id)?.games ?? 0;
+  const d = input.duo ?? {};
+  const poolSize = (DUO_POOL_SIZES as readonly number[]).includes(Number(d.poolSize)) ? Number(d.poolSize) : DUO_POOL_SIZE;
+  const mix = d.mix === "WORLD" ? "WORLD" : "LEVEL";
+  const { teams, groups } = makeDuoTeams(ids.map((id) => ({ id, elo: eloOf(id), form: formElo(board.entries.get(id), ELO_START), unsure: eloUnsure(gamesOf(id)) })), poolSize, mix);
+  if (teams.length < 2) return { error: "Il faut au moins 2 équipes." };
+  if (teams.length > POOL_NAMES.length) return { error: `${POOL_NAMES.length} équipes au maximum.` };
+  const players = teamPlayers(teams, eloOf);
+  const nGroups = Math.max(...groups) + 1;
+  const duoGroup = Object.fromEntries(teams.map((_, i) => [POOL_NAMES[i], groups[i]]));
+  const points = readTourSettings({ points: input.points ?? DUO_POINTS }, "TEAMS").points;
+  const cal = calibrateHandicap(handicapSamples(board), points);
+  const team = readTeamSettings({ count: teams.length, format: "LEAGUE", groups: nGroups, mode: "POINTS", scoring: "ELO", draw: "HALF", duo: true, duoGroup, duoMix: mix, duoFinal: d.final === true && nGroups > 1 });
+  const settings = readTourSettings({ sets: input.sets, points, deuce: input.deuce, cap: input.cap, eloPerPoint: cal?.eloPerPoint ?? HANDICAP_ELO_PER_POINT, calibration: cal, team }, "TEAMS");
+  const day = new Date().toLocaleDateString("fr-BE", { day: "2-digit", month: "2-digit", timeZone: "Europe/Brussels" });
+  const t = await db.transaction(async (tx) => {
+    const launchGames = Object.fromEntries(ids.map((id) => [id, gamesOf(id)]));
+    const t = await tx.orm.public.BadmintonTournament.create({ sessionId, kind: "TEAMS", label: `Équipes de 2 du ${day}`, settings: JSON.parse(JSON.stringify({ ...settings, fairCourts: true, seedCourts: true, launchGames })), createdById: c.userId });
     for (const p of players) await tx.orm.public.BadmintonTournamentPlayer.create({ tournamentId: t.id, studentId: p.studentId, pool: p.pool, seed: p.seed, elo: p.elo });
     return t;
   });
@@ -561,7 +612,7 @@ export async function setTeamSubAction(tournamentId: string, outId: string, inId
 export async function liveRallyAction(matchId: string, raw: unknown): Promise<BmResult> {
   const x = await liveCtx(matchId);
   if ("error" in x) return x;
-  if (!x.c.staff && !scoutUnlocked(readScoutConfig(x.c.session?.settings), x.c.userId)) return { error: "Le scouting n'est pas déverrouillé pour toi pendant ce cours." };
+  if (!(await scoutAllowed(x.c))) return { error: "Le scouting n'est pas déverrouillé pour toi pendant ce cours." };
   const rally = readRally(raw);
   if (!rally) return { error: "Échange illisible." };
   const eventId = await addEventData(x.m.id, x.m.sessionId, "RALLY", x.c.userId, x.c.staff ? "STAFF" : "REFEREE", rally);
@@ -597,7 +648,7 @@ export async function scoutStrokesAction(matchId: string, playerId: string, raw:
   if ("error" in x) return x;
   if (playerId !== x.m.playerAId && playerId !== x.m.playerBId) return { error: "Ce joueur ne joue pas ce match." };
   if (!x.c.staff && playerId === x.c.userId) return { error: "On ne remplit pas sa propre fiche : c'est un autre élève qui t'observe." };
-  if (!x.c.staff && !scoutUnlocked(readScoutConfig(x.c.session?.settings), x.c.userId)) return { error: "Le scouting n'est pas déverrouillé pour toi pendant ce cours." };
+  if (!(await scoutAllowed(x.c))) return { error: "Le scouting n'est pas déverrouillé pour toi pendant ce cours." };
   if (x.st.status === "CANCELLED") return { error: "Ce match a été annulé." };
   const sheet = readStrokeSheet(raw);
   if (!sheet) return { error: "Coche au moins un coup observé." };
@@ -787,6 +838,7 @@ export async function addLatePlayerAction(tournamentId: string, studentId: strin
   const id = String(studentId ?? "");
   if (t.players.some((p) => p.studentId === id)) return { error: "Ce joueur participe déjà au tournoi." };
   if (!(await badmintonRoster(c.session)).some((p) => p.id === id)) return { error: "Ce joueur n'est pas dans cette séance." }; // eleve ou prof (16/11)
+  if (t.settings.team?.duo) return { error: "Équipes de 2 : un retardataire ne rejoint pas une équipe (elles sont de 2). Il peut arbitrer et scouter les matchs qu'il veut." };
   const entry = (await loadEloBoard(await sessionSport(c.session))).entries.get(id);
   const elo = Math.round(entry?.rating ?? ELO_START);
   if (t.kind === "TEAMS") {
@@ -997,7 +1049,7 @@ export async function startScoutingAction(sessionId: string, input: { playerAId:
   const c = await context(sessionId);
   if ("error" in c) return c;
   if (c.free || !c.session) return { error: "Le scouting se fait pendant un cours." };
-  if (!c.staff && !scoutUnlocked(readScoutConfig(c.session.settings), c.userId)) return { error: "Le scouting n'est pas déverrouillé pour toi pendant ce cours." };
+  if (!(await scoutAllowed(c))) return { error: "Le scouting n'est pas déverrouillé pour toi pendant ce cours." };
   const a = String(input.playerAId ?? ""), b = String(input.playerBId ?? "");
   if (!a || !b || a === b) return { error: "Choisis les deux joueurs observés." };
   if (!c.staff && (a === c.userId || b === c.userId)) return { error: "Tu joues ce match : un autre élève doit te scouter." };
@@ -1025,7 +1077,7 @@ export async function startStrokeScoutAction(sessionId: string, input: { playerA
   const c = await context(sessionId);
   if ("error" in c) return c;
   if (c.free || !c.session) return { error: "Le scouting se fait pendant un cours." };
-  if (!c.staff && !scoutUnlocked(readScoutConfig(c.session.settings), c.userId)) return { error: "Le scouting n'est pas déverrouillé pour toi pendant ce cours." };
+  if (!(await scoutAllowed(c))) return { error: "Le scouting n'est pas déverrouillé pour toi pendant ce cours." };
   if (!c.staff && !readScoutConfig(c.session.settings).strokes) return { error: "Aujourd'hui, on scoute où tombe le volant et pourquoi (pas les coups)." };
   const a = String(input.playerAId ?? ""), b = String(input.playerBId ?? ""), p = String(input.playerId ?? "");
   if (!a || !b || a === b || (p !== a && p !== b)) return { error: "Choisis le match et le joueur à observer." };

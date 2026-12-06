@@ -14,7 +14,7 @@
 //   repos que de matchs, les derniers ne recoivent rien. Un match qu'un arbitre ouvre en direct n'est plus « a jouer » : au
 //   rafraichissement suivant, il n'est plus propose a personne.
 import type { BmMatch } from "@/lib/badminton";
-import { teamsOf } from "@/lib/badminton-teams";
+import { duoCurrent, teamsOf } from "@/lib/badminton-teams";
 import { pairKey, poolsOf, type PairingStatus, type TourKind, type TourPlayer, type TourSettings } from "@/lib/badminton-tournament";
 
 export type RefInvite = { a: string; b: string; label: string };
@@ -38,6 +38,21 @@ export function refereeInvites(t: { kind: TourKind; players: TourPlayer[]; setti
     }
   };
   if (t.kind === "BRACKET") return out;
+  // EQUIPES DE 2 (06/12, Sartay : « il faut au moins proposer le scout et l'arbitrage a ceux qui ne jouent pas ») : l'arbitre
+  // DESIGNE du match en cours de chaque rencontre jouable (elle a un terrain ou en attend un), s'il n'est ni parti ni deja
+  // occupe en direct. Pas de condition de presence : son role est connu des le lancement. Les autres eleves (dispenses
+  // compris) peuvent toujours arbitrer le match qu'ils veulent.
+  if (t.kind === "TEAMS" && t.settings.team?.duo) {
+    const st = teamsOf(t.players, matches, t.settings);
+    for (const r of st.rounds) for (const x of r.rencontres) {
+      const p = duoCurrent(x);
+      if (!p || p.status !== "todo" || !p.duo || gone.has(p.a) || gone.has(p.b) || !courts.has(pairKey(p.a, p.b))) continue;
+      const id = p.duo.ref;
+      if (gone.has(id) || busy.has(id) || out.has(id)) continue;
+      out.set(id, { a: p.a, b: p.b, label: `Équipes de 2 · ${r.label} · rencontre équipe ${x.x} – équipe ${x.y} · match ${p.duo.n}/4 : tu es l'arbitre désigné` });
+    }
+    return out;
+  }
   if (t.kind === "TEAMS") {
     const st = teamsOf(t.players, matches, t.settings);
     if (!st.next) return out;

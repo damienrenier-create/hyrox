@@ -250,7 +250,8 @@ export default async function AdminBadmintonPage({ searchParams }: { searchParam
   const guests = new Set(readSessionGuests(session.settings));
   // form / unsure (30/11) : ELO de forme et ELO incertain, pour composer les equipes « chaque duel serre ».
   const formOf = (id: string) => ({ form: Math.round(formElo(board.entries.get(id), ELO_START)), unsure: eloUnsure(board.entries.get(id)?.games ?? 0) });
-  const teacherRow = (p: BmPerson) => ({ id: p.id, name: p.name, className: "prof", elo: Math.round(board.entries.get(p.id)?.rating ?? ELO_START), ...formOf(p.id), present: present.has(p.id), staff: true });
+  // titular (06/12) : le prof titulaire, qui complete les equipes de 2 quand le nombre de joueurs est impair.
+  const teacherRow = (p: BmPerson) => ({ id: p.id, name: p.name, className: "prof", elo: Math.round(board.entries.get(p.id)?.rating ?? ELO_START), ...formOf(p.id), present: present.has(p.id), staff: true, titular: p.id === session.teacherId });
   // Regle de chaque match du tournoi en cours (le prof qui reprend un arbitrage en direct garde l'objectif du match).
   const activeNow = active && active.kind === "HANDICAP" ? { ...active, players: playersNow(active.players, await loadTournamentMatches(active.id), active.settings) } : active;
   const liveRules = Object.fromEntries(activeNow ? matches.filter((m) => m.tournamentId === activeNow.id).map((m) => [m.id, liveRuleOf(activeNow, m)]) : []);

@@ -40,7 +40,7 @@ import { isOfficial, matchState, themeOf, type BmMatch, type BmSet } from "@/lib
 import { THEME_ELO_WEIGHT } from "@/lib/badminton-themes";
 import { K_NEW_GAMES, expectedScore, kFactor, marginFactor } from "@/lib/badminton-elo";
 import { handicapOfMatch } from "@/lib/badminton-constraints";
-import { POOL_NAMES, bracketSize, pairingOf, readTeamSettings, roundRobin, seedOrder, type PairingStatus, TEAM_WIN_BONUS, type TeamSettings, type TeamSub, type TeamTimer, type TourEntrant, type TourPlayer, type TourSettings , pairKey } from "@/lib/badminton-tournament";
+import { POOL_NAMES, bracketSize, pairingOf, readTeamSettings, roundRobin, seedOrder, type PairingStatus, TEAM_WIN_BONUS, type TeamSettings, type TeamSub, type TeamTimer, type TourEntrant, type TourPlayer, type TourSettings , pairKey, type DuoMix } from "@/lib/badminton-tournament";
 
 const byElo = (a: TourEntrant, b: TourEntrant) => b.elo - a.elo || a.id.localeCompare(b.id);
 const mean = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
@@ -155,6 +155,61 @@ export function makeTeams(entrants: TourEntrant[], count: number, compose: TeamC
     move();
   }
   return teams.map((t) => [t[0], ...t.slice(1).sort(byElo)].map((e) => e.id));
+}
+// ===== EQUIPES DE 2 (Sartay 06/12 : « nouvelle formule en badminton : les equipes de 2 ») =====
+// « A. creer autant de poules que necessaire ; B. au sein d'une poule faire des equipes equitables ; C. le joueur 1 de
+// l'equipe 1 rencontre le joueur 1 de l'equipe 2 pendant que le joueur 2 de l'equipe 1 scoute et que le joueur 2 de l'equipe
+// 2 encode les points d'arbitrage ; D. les joueurs 2 s'affrontent pendant que les joueurs 1 scoutent et arbitrent ; E. joueur
+// 1 de l'equipe 1 contre joueur 2 de l'equipe 2 ; F. joueur 2 de l'equipe 1 contre joueur 1 de l'equipe 2. Chacun joue 2
+// matchs, scoute 1 fois et arbitre 1 fois ; chaque joueur ramene des points a son equipe ; l'equipe qui a ramene le plus de
+// points gagne (pas de money time). » Reponses du 06/12 : scout et arbitre selon le tableau ; points = ce que le vainqueur
+// gagne a l'ELO, defaite 0 (comme le tournoi par equipes « ELO ») ; HANDICAP a chaque match (le match compte alors comme
+// entre egaux) ; 1 set de 13 points par defaut ; poules de 8 joueurs par defaut, par niveau sauf « coupe du monde » ; fin :
+// la poule terminee, ou une finale, avec le classement de chaque equipe ; nombre impair d'eleves : le prof titulaire
+// complete ; classement de la poule au total des points ; l'arbitre est le coequipier d'un des deux joueurs (inevitable a 4) ;
+// « ok tant que les attributions d'arbitrage et de scouting suivent ; les dispenses peuvent toujours arbitrer et scouter ce
+// qu'ils veulent, il peut y avoir des renforts par d'autres eleves, mais il faut au moins proposer le scout et l'arbitrage a
+// ceux qui ne jouent pas » ; 8 demi-terrains en general.
+//   Match | Joueurs | Scout (observe le joueur adverse) | Arbitre
+//   1 (C) | X1 – Y1 | X2 (observe Y1)                   | Y2
+//   2 (D) | X2 – Y2 | X1 (observe Y2)                   | Y1
+//   3 (E) | X1 – Y2 | Y1 (observe X1)                   | X2
+//   4 (F) | X2 – Y1 | Y2 (observe X2)                   | X1
+// X1 = le meilleur ELO de l'equipe X. Une rencontre se joue sur UN terrain, match apres match (badminton-courts.ts duoCourts).
+export type DuoRoles = { n: 1 | 2 | 3 | 4; scout: string; target: string; ref: string };
+// Poules puis equipes : participants ranges par ELO de forme ; autant de poules que necessaire (poolSize joueurs par poule,
+// 0 = une seule poule ; jamais une poule d'une seule equipe ; poules de tailles equilibrees). LEVEL : poule 1 = les meilleurs,
+// poule 2 les suivants… ; WORLD (« coupe du monde ») : les joueurs sont distribues en serpent entre les poules, chaque poule
+// recoit des joueurs de tous les niveaux. Dans chaque poule : equipes « chaque duel serre » (makeTeams DUELS : les meilleurs
+// sont les joueurs 1, le joueur 1 le plus fort recoit le joueur 2 le plus faible, puis echanges pour egaliser les equipes).
+export function makeDuoTeams(entrants: TourEntrant[], poolSize: number, mix: DuoMix): { teams: string[][]; groups: number[] } {
+  const str = (e: TourEntrant) => e.form ?? e.elo;
+  const sorted = [...entrants].sort((a, b) => str(b) - str(a) || a.id.localeCompare(b.id));
+  const T = Math.floor(sorted.length / 2);
+  if (T < 2) return { teams: [], groups: [] };
+  const per = poolSize > 0 ? Math.max(2, Math.floor(poolSize / 2)) : T;
+  let k = Math.max(1, Math.ceil(T / per));
+  while (k > 1 && Math.floor(T / k) < 2) k--;
+  const sizes = Array.from({ length: k }, (_, i) => Math.floor(T / k) + (i < T % k ? 1 : 0)); // equipes par poule
+  const pools: TourEntrant[][] = sizes.map(() => []);
+  const list = sorted.slice(0, 2 * T);
+  if (mix === "LEVEL") {
+    let i = 0;
+    sizes.forEach((n, p) => { pools[p] = list.slice(i, i + 2 * n); i += 2 * n; });
+  } else {
+    // Serpent : poules 1 → k, puis k → 1…, en sautant une poule deja pleine.
+    const room = sizes.map((n) => 2 * n);
+    const seq: number[] = [];
+    for (let r = 0; seq.length < list.length; r++) {
+      const order = r % 2 ? [...sizes.keys()].reverse() : [...sizes.keys()];
+      for (const p of order) if (room[p] > 0 && seq.length < list.length) { seq.push(p); room[p]--; }
+    }
+    list.forEach((e, i) => pools[seq[i]].push(e));
+  }
+  const teams: string[][] = [];
+  const groups: number[] = [];
+  pools.forEach((pool, g) => { for (const t of makeTeams(pool, sizes[g], "DUELS")) { teams.push(t); groups.push(g); } });
+  return { teams, groups };
 }
 // Equipes modifiees a la main, puis participants coches ou decoches : un decoche quitte son equipe ; un nouveau coche
 // rejoint l'equipe qui a le moins de joueurs (puis le plus petit total d'ELO).
@@ -318,7 +373,7 @@ export function marginFor(st: TeamStakes, need: number): number | null {
 // « wait »). money (30/11) : MONEY TIME, le dernier match de la rencontre, ses points comptent double (deja doubles dans pts).
 // call (30/11) : l'APPEL AUX RENFORTS en cours (les 3 invites, jusqu'a quand) ; renfort : comment il a ete trouve (il a
 // repondu present, ou l'app l'a designe faute de reponse : son equipe d'accueil va le chercher).
-export type TeamPairing = { a: string; b: string; wave: 1 | 2; status: PairingStatus; matchId: string | null; sets: BmSet[] | null; winner: "A" | "B" | "DRAW" | null; pts: [number, number]; guest?: boolean; money?: boolean; moneyX?: number; moneyWin?: number; mpts?: [number, number]; call?: { ids: string[]; until: number }; renfort?: "accepted" | "designated"; readyAt?: number };
+export type TeamPairing = { a: string; b: string; wave: 1 | 2; status: PairingStatus; matchId: string | null; sets: BmSet[] | null; winner: "A" | "B" | "DRAW" | null; pts: [number, number]; guest?: boolean; money?: boolean; moneyX?: number; moneyWin?: number; mpts?: [number, number]; call?: { ids: string[]; until: number }; renfort?: "accepted" | "designated"; readyAt?: number; duo?: DuoRoles };
 // APPEL AUX RENFORTS (Sartay 30/11 : « envoyer l'invitation aux 3 meilleurs candidats ; le premier qui repond present prend
 // la place ; si personne n'a valide a temps, l'app designe le joueur et c'est l'equipe qui va le demarcher » ; « ok pour 30 s »).
 export const RENFORT_CALL_MS = 30_000;
@@ -338,6 +393,9 @@ export const moneyLabel = (p: { moneyX?: number; moneyWin?: number }) => (p.mone
 export type RencontreStatus = "todo" | "live" | "done" | "bye" | "wait";
 // scaled (01/12) : points comptes au classement quand la rencontre a plus de duels que `base` (pts x base / duels).
 export type Rencontre = { key: string; round: number; x: string | null | undefined; y: string | null | undefined; stage: string; matches: TeamPairing[]; pts: [number, number]; wins: [number, number]; status: RencontreStatus; winner: "X" | "Y" | "DRAW" | null; begun: number | null; scaled?: { pts: [number, number]; duels: number; base: number } };
+// Equipes de 2 (06/12) : les matchs d'une rencontre se jouent dans l'ordre (1 → 4) ; le match en cours = le premier ni joue, ni
+// en direct conteste (duoCurrent).
+export const duoCurrent = (x: Rencontre): TeamPairing | null => x.matches.find((p) => p.status === "todo" || p.status === "live") ?? null;
 export const scaledText = (sc: { duels: number; base: number }) => `ramené à ${sc.base} duels (×${sc.base}/${sc.duels})`;
 export type TeamRound = { n: number; label: string; rencontres: Rencontre[] };
 export type TeamMember = { id: string; seed: number; elo: number; pts: number; played: number; won: number; drawn: number; lost: number; late: boolean; away: boolean };
@@ -520,7 +578,17 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
       return { a, b, wave, status, matchId: raw.matchId, sets: raw.sets, winner: status === "played" ? raw.winner : null, pts, ...(mpts ? { mpts } : {}), ...(guest ? { guest: true } : {}) };
     };
     const guestPool = ts.guestHoles ? matches.filter((m) => guestOf(m)?.round === round) : [];
-    const list: TeamPairing[] = planned.map(({ a, b, wave }) => {
+    // EQUIPES DE 2 (06/12) : les 4 matchs de la rencontre, dans l'ordre, avec le scout et l'arbitre de chacun (voir DuoRoles).
+    // Toute l'equipe (un joueur parti : ses matchs « parti » ; un remplacant prend sa place).
+    const bySeed = (l: string, subs: { out: TourPlayer; by: string }[]) => [...withSubs(l, members(l), subs)].sort((p, q) => p.seed - q.seed || q.elo - p.elo || p.studentId.localeCompare(q.studentId)).map((p) => p.studentId);
+    const dx = ts.duo ? bySeed(x, sx) : [], dy = ts.duo ? bySeed(y, sy) : [];
+    const duoPlan: { a: string; b: string; r: DuoRoles }[] = dx.length >= 2 && dy.length >= 2 ? [
+      { a: dx[0], b: dy[0], r: { n: 1, scout: dx[1], target: dy[0], ref: dy[1] } },
+      { a: dx[1], b: dy[1], r: { n: 2, scout: dx[0], target: dy[1], ref: dy[0] } },
+      { a: dx[0], b: dy[1], r: { n: 3, scout: dy[0], target: dx[0], ref: dx[1] } },
+      { a: dx[1], b: dy[0], r: { n: 4, scout: dy[1], target: dx[1], ref: dx[0] } },
+    ] : [];
+    const list: TeamPairing[] = duoPlan.length ? duoPlan.map(({ a, b, r }) => ({ ...pairing(a, b, 1, regular, false), duo: r })) : planned.map(({ a, b, wave }) => {
       if (ts.guestHoles && wave === 2 && guests) {
         const e = bigX ? a : b;
         const g = guests.get(e);
@@ -645,14 +713,32 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
     }
     for (const g of blocks) if (g.slots[0]) places.set(g.slots[0], { lo: g.lo, hi: g.lo });
   } else {
-    // Championnat : chacune contre chacune, dans `groups` poules d'equipes (equipe 1 → poule 1, 2 → 2…).
-    groups = Math.max(1, Math.min(ts.groups, Math.floor(letters.length / 2)));
-    letters.forEach((l, i) => groupOf.set(l, i % groups));
+    // Championnat : chacune contre chacune, dans `groups` poules d'equipes (equipe 1 → poule 1, 2 → 2…). Equipes de 2 (06/12) :
+    // les poules fixees au lancement (ts.duoGroup).
+    if (ts.duo) {
+      groups = Math.max(1, ...letters.map((l) => (ts.duoGroup[l] ?? 0) + 1));
+      letters.forEach((l) => groupOf.set(l, ts.duoGroup[l] ?? 0));
+    } else {
+      groups = Math.max(1, Math.min(ts.groups, Math.floor(letters.length / 2)));
+      letters.forEach((l, i) => groupOf.set(l, i % groups));
+    }
     const per = Array.from({ length: groups }, (_, g) => roundRobin(letters.filter((l) => groupOf.get(l) === g)));
     const count = Math.max(0, ...per.map((r) => r.length));
     for (let n = 1; n <= count; n++) {
       const list = buildRound(per.flatMap((r, g) => (r[n - 1] ?? []).map(([x, y]) => ({ x, y, stage: groups > 1 ? `Poule ${g + 1}` : "", need: false }))), n);
       rounds.push({ n, label: `Ronde ${n}`, rencontres: list });
+    }
+    // FINALE des equipes de 2 (06/12, Sartay : « soit la poule est terminee, soit c'est la finale ») : quand toutes les poules
+    // sont finies, les deux meilleurs premiers de poule (points, puis rencontres gagnees, puis matchs gagnes) se rencontrent.
+    if (ts.duo && ts.duoFinal && groups > 1) {
+      const league = rounds.flatMap((r) => r.rencontres);
+      const n = count + 1;
+      if (league.length && league.every((r) => r.status === "done" || r.status === "bye")) {
+        const sc = (l: string) => { const mine = league.filter((r) => (r.x === l || r.y === l) && r.status === "done"); const sd = (r: Rencontre) => (r.x === l ? 0 : 1); return { l, pts: mine.reduce((t, r) => t + r.pts[sd(r)], 0), won: mine.filter((r) => r.winner === (sd(r) === 0 ? "X" : "Y")).length, mw: mine.reduce((t, r) => t + r.wins[sd(r)], 0) }; };
+        const best = (xs: ReturnType<typeof sc>[]) => [...xs].sort((p, q) => q.pts - p.pts || q.won - p.won || q.mw - p.mw || p.l.localeCompare(q.l));
+        const winners = best(Array.from({ length: groups }, (_, g) => best(letters.filter((l) => groupOf.get(l) === g).map(sc))[0]).filter(Boolean));
+        if (winners.length >= 2) rounds.push({ n, label: "Finale", rencontres: buildRound([{ x: winners[0].l, y: winners[1].l, stage: "Finale", need: true }], n) });
+      } else rounds.push({ n, label: "Finale", rencontres: [rencontre(undefined, undefined, n, "Finale", true)] });
     }
   }
 
@@ -661,11 +747,13 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
   const teams: TeamRow[] = letters.map((l) => {
     const ms = members(l);
     const here = ms.filter((p) => !isAwayNow(p.studentId));
-    const mine = all.filter((r) => (r.x === l || r.y === l) && r.status !== "bye" && r.status !== "wait");
+    const mineAll = all.filter((r) => (r.x === l || r.y === l) && r.status !== "bye" && r.status !== "wait");
+    // Equipes de 2 (06/12) : le classement de la poule ne compte pas la finale (elle decide des deux premieres places).
+    const mine = ts.duo ? mineAll.filter((r) => r.stage !== "Finale") : mineAll;
     const side = (r: Rencontre) => (r.x === l ? 0 : 1);
     const done = mine.filter((r) => r.status === "done");
     const memberRows: TeamMember[] = sortByElo(ms).map((p) => {
-      const mm = mine.flatMap((r) => r.matches.filter((x) => (side(r) === 0 ? x.a : x.b) === p.studentId).map((x) => ({ x, me: side(r) })));
+      const mm = mineAll.flatMap((r) => r.matches.filter((x) => (side(r) === 0 ? x.a : x.b) === p.studentId).map((x) => ({ x, me: side(r) })));
       const played = mm.filter(({ x }) => x.status === "played");
       return {
         id: p.studentId, seed: p.seed, elo: p.elo,
@@ -700,6 +788,15 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
     for (let g = 0; g < groups; g++) {
       const list = teams.filter((t) => t.group === g).sort((p, q) => q.pts - p.pts || q.won + q.drawn / 2 - (p.won + p.drawn / 2) || q.matchesWon - p.matchesWon || p.letter.localeCompare(q.letter));
       list.forEach((t, i) => (t.rank = i + 1));
+    }
+    // Equipes de 2 (06/12) : classement de CHAQUE equipe a la fin. La finale d'abord (vainqueur 1er, finaliste 2e), puis
+    // poules par niveau : poule apres poule, dans l'ordre du classement de la poule ; coupe du monde : les 1ers de poule, puis
+    // les 2es…, departages par les points.
+    if (ts.duo && done) {
+      const fin = rounds.find((r) => r.label === "Finale")?.rencontres[0];
+      const top = fin && fin.status === "done" && fin.x && fin.y && fin.winner ? (fin.winner === "Y" ? [fin.y, fin.x] : [fin.x, fin.y]) : [];
+      const rest = teams.filter((t) => !top.includes(t.letter)).sort((p, q) => (ts.duoMix === "LEVEL" ? p.group - q.group : 0) || (p.rank ?? 99) - (q.rank ?? 99) || q.pts - p.pts || p.letter.localeCompare(q.letter));
+      [...top.map((l) => teams.find((t) => t.letter === l)!), ...rest].forEach((t, i) => { t.lo = i + 1; t.hi = i + 1; });
     }
   }
   // Prochain coup de sifflet (au temps) : la 1re ronde pas finie, sa vague 1 puis sa vague 2.
@@ -792,10 +889,42 @@ export function teamMineOf(st: TeamsState, studentId: string, early?: (a: string
   return { team, round: cur, rencontre: here, pairing: null, side: here?.y === team.letter ? 1 : 0, waiting: false, resting: !!cur && (!here || here.status === "bye"), finished: !st.next };
 }
 
+// EQUIPES DE 2 (06/12) : ce que voit un joueur. La rencontre de son equipe en cours (la premiere pas finie dans l'ordre des
+// rondes ; une rencontre d'une ronde suivante attend la fin de la ronde en cours, sauf si elle a deja commence ou recu un
+// terrain : early), le match en cours de cette rencontre et SON role dans ce match (jouer, scouter, arbitrer), et son prochain
+// match a jouer dans la rencontre.
+export type DuoRole = "play" | "scout" | "ref" | null;
+export type DuoMine = { team: TeamRow; round: TeamRound | null; rencontre: Rencontre | null; side: 0 | 1; current: TeamPairing | null; role: DuoRole; next: TeamPairing | null; waiting: boolean; resting: boolean; held: boolean; finished: boolean };
+export function duoMineOf(st: TeamsState, id: string, early?: (a: string, b: string) => boolean): DuoMine | null {
+  const team = st.teams.find((t) => t.members.some((m) => m.id === id));
+  if (!team) return null;
+  const base = { team, current: null, role: null, next: null, waiting: false, resting: false, held: false, finished: false } as const;
+  for (const r of st.rounds) for (const x of r.rencontres) {
+    if (x.x !== team.letter && x.y !== team.letter) continue;
+    const side: 0 | 1 = x.x === team.letter ? 0 : 1;
+    if (x.status === "wait") return { ...base, round: r, rencontre: x, side, waiting: true };
+    if (x.status === "bye") { if (r.rencontres.some((y) => y.status === "todo" || y.status === "live")) return { ...base, round: r, rencontre: x, side, resting: true }; continue; }
+    if (x.status === "done") continue;
+    const current = duoCurrent(x);
+    const next = x.matches.find((p) => (p.status === "todo" || p.status === "live") && (side === 0 ? p.a : p.b) === id) ?? null;
+    const begun = x.matches.some((p) => p.status !== "todo" && p.status !== "gone");
+    if (st.next && r.n > st.next.round && !begun && !(current && early?.(current.a, current.b))) return { ...base, round: r, rencontre: x, side, next, held: true };
+    const role: DuoRole = !current ? null : current.a === id || current.b === id ? "play" : current.duo?.scout === id ? "scout" : current.duo?.ref === id ? "ref" : null;
+    return { ...base, round: r, rencontre: x, side, current, role, next };
+  }
+  const cur = st.next ? st.rounds.find((r) => r.n === st.next!.round) ?? null : null;
+  const here = cur?.rencontres.find((x) => x.x === team.letter || x.y === team.letter) ?? null;
+  return { ...base, round: cur, rencontre: here, side: here?.y === team.letter ? 1 : 0, resting: !!cur && (!here || here.status === "bye"), finished: !st.next };
+}
+
 // Chrono en cours (au temps) : fin prevue, s'il tourne.
 export const runningTimer = (ts: TeamSettings | null | undefined, now = Date.now()): TeamTimer | null => (ts?.timer && !ts.timer.stoppedAt && ts.timer.endsAt > now - 10 * 60_000 ? ts.timer : null);
 export const teamFormatText = (s: TourSettings, teams: number) => {
   const ts = s.team ?? readTeamSettings(null);
+  if (ts.duo) {
+    const g = Math.max(1, ...Object.values(ts.duoGroup).map((v) => v + 1));
+    return `${teams} équipes de 2 · ${g > 1 ? `${g} poules ${ts.duoMix === "WORLD" ? "« coupe du monde »" : "par niveau"}${ts.duoFinal ? " + finale" : ""}` : "une poule"} · ${s.sets === 1 ? "1 set" : s.sets === 2 ? "2 sets" : "2 sets gagnants"} de ${s.points} points${s.deuce ? ", 2 points d'écart" : ""} · handicap`;
+  }
   const fmt = ts.format === "BRACKET" ? "tableau" : ts.groups > 1 && teams >= 4 ? `championnat en ${Math.min(ts.groups, Math.floor(teams / 2))} poules` : "championnat";
   const play = ts.mode === "TIME" ? `matchs de ${ts.minutes} min au chrono` : `${s.sets === 1 ? "1 set" : s.sets === 2 ? "2 sets" : "2 sets gagnants"} de ${s.points} points${s.deuce ? ", 2 points d'écart" : ""}`;
   return `${teams} équipes · ${fmt} · ${play}`;

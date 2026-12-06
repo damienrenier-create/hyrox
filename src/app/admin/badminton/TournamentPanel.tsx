@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { COURT_COUNTS } from "@/lib/badminton-courts";
-import { HANDICAP_ELO_PER_POINT, POOL_NAMES, autoHandicap, TEAM_COUNTS, TEAM_GROUPS, TEAM_MINUTES, TOUR_CAPS, TOUR_ELO_PER_POINT, TOUR_KINDS, TOUR_POINTS, TOUR_POOL_COUNTS, TOUR_POOL_SIZES, bracketSize, calibrationText, groupsOfPlayers, handicapOf, makePlayers, pairKey, readTourSettings, reconcileGroups, seedOrder, type Bracket, type BracketPairing, type HandicapCalibration, type TeamDraw, type TeamFormat, type TeamMode, type TourKind, type TourPairing, type TourPlayer, type TourPool, type TourSettings } from "@/lib/badminton-tournament";
-import { MONEY_CLOSE_GAP, MONEY_WIN_BONUS, makeTeams, moneyLabel, readyState, reconcileTeams, scaledText, subCandidates, type Rencontre, type TeamCompose, type TeamPairing, type TeamsState } from "@/lib/badminton-teams";
+import { DUO_POINTS, DUO_POOL_SIZE, DUO_POOL_SIZES, type DuoMix, HANDICAP_ELO_PER_POINT, POOL_NAMES, autoHandicap, TEAM_COUNTS, TEAM_GROUPS, TEAM_MINUTES, TOUR_CAPS, TOUR_ELO_PER_POINT, TOUR_KINDS, TOUR_POINTS, TOUR_POOL_COUNTS, TOUR_POOL_SIZES, bracketSize, calibrationText, groupsOfPlayers, handicapOf, makePlayers, pairKey, readTourSettings, reconcileGroups, seedOrder, type Bracket, type BracketPairing, type HandicapCalibration, type TeamDraw, type TeamFormat, type TeamMode, type TourKind, type TourPairing, type TourPlayer, type TourPool, type TourSettings } from "@/lib/badminton-tournament";
+import { MONEY_CLOSE_GAP, MONEY_WIN_BONUS, makeDuoTeams, makeTeams, moneyLabel, readyState, reconcileTeams, scaledText, subCandidates, type Rencontre, type TeamCompose, type TeamPairing, type TeamsState } from "@/lib/badminton-teams";
 import { addLatePlayerAction, closeTournamentAction, createTournamentAction, moveTournamentAction, setPlayerGoneAction, setPlayersGoneAction, setTeamSubAction, setTournamentRuleAction, teamTimerAction } from "@/app/eleve/badminton-actions";
 import { btn, cx, ui } from "@/lib/ui";
 import { StudentName } from "../../_components/StudentName";
@@ -16,7 +16,7 @@ import { fold } from "@/lib/staff-names";
 // le tournoi avant de lancer ; puis le suivre et le clore. Regles : src/lib/badminton-tournament.ts.
 
 // staff : un prof de la seance (16/11), propose en tete de liste mais pas coche d'office.
-export type TourEntrantRow = { id: string; name: string; className: string | null; elo: number; form?: number; unsure?: boolean; present: boolean; staff?: boolean };
+export type TourEntrantRow = { id: string; name: string; className: string | null; elo: number; form?: number; unsure?: boolean; present: boolean; staff?: boolean; titular?: boolean };
 // teams : tournoi par equipes (24/11) ; now : heure du serveur a l'affichage (chrono).
 export type TourView = { id: string; kind: TourKind; label: string; format: string; pools: TourPool[] | null; bracket: Bracket | null; teams: TeamsState | null; now: number; names: Record<string, { name: string; className: string | null }>; gone: string[]; settings: TourSettings; players: TourPlayer[]; lesson?: { handicap: boolean; bet: boolean; theme: boolean }; courts?: Record<string, string | null> };
 export type TourElsewhere = { id: string; label: string; players: number; when: string };
@@ -71,6 +71,12 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
   // au score ou au temps (duree des matchs), regle de l'egalite ; equipes modifiees a la main (null = automatiques) et
   // coachs choisis a la main (sinon la tete de serie de chaque equipe).
   const [teamCount, setTeamCount] = useState(4);
+  // EQUIPES DE 2 (06/12) : un tournoi par equipes (kind TEAMS) a part ; joueurs par poule (8 par defaut), poules par niveau ou
+  // « coupe du monde », finale ou pas.
+  const [duo, setDuo] = useState(false);
+  const [duoPool, setDuoPool] = useState<number>(DUO_POOL_SIZE);
+  const [duoMix, setDuoMix] = useState<DuoMix>("LEVEL");
+  const [duoFinal, setDuoFinal] = useState(false);
   // Composition (30/11) : « chaque duel serre » (tranches en serpent + ELO de forme + inconnus repartis) par defaut.
   const [teamCompose, setTeamCompose] = useState<TeamCompose>("DUELS");
   const [teamFormat, setTeamFormat] = useState<TeamFormat>("LEAGUE");
@@ -96,19 +102,26 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
   const poolSize = poolSizes[kind];
   const poolCount = poolCounts[kind];
   const cal = calibrations[points] ?? null;
-  const isTeams = kind === "TEAMS";
+  const isDuo = kind === "TEAMS" && duo;
+  const isTeams = kind === "TEAMS" && !duo;
   const timed = isTeams && teamMode === "TIME";
   const settings = readTourSettings({ sets, points, poolSize, poolCount, eloPerPoint: eloPerPoint || cal?.eloPerPoint || HANDICAP_ELO_PER_POINT, deuce, cap, team: { mode: teamMode } }, kind);
   const hc = (gap: number) => handicapOf(1000 + gap, 1000, settings)[1];
   const byId = useMemo(() => new Map(entrants.map((e) => [e.id, e])), [entrants]);
   const chosen = useMemo(() => entrants.filter((e) => selected.has(e.id)).map((e) => ({ id: e.id, elo: e.elo, form: e.form, unsure: e.unsure })), [entrants, selected]);
   const preview = makePlayers(kind, chosen, settings);
-  const groups = kind === "BRACKET" || isTeams ? [] : layout ? reconcileGroups(layout, chosen) : groupsOfPlayers(preview);
+  const groups = kind === "BRACKET" || isTeams || isDuo ? [] : layout ? reconcileGroups(layout, chosen) : groupsOfPlayers(preview);
   const tooSmall = kind !== "BRACKET" && !isTeams && groups.some((p) => p.length === 1);
   // Equipes : automatiques (les meilleurs ELO = les coachs, totaux equilibres), ou arrangees a la main.
   const autoTeams = useMemo(() => (isTeams ? makeTeams(chosen, teamCount, teamCompose) : []), [isTeams, chosen, teamCount, teamCompose]);
   const teamGroupsList = isTeams ? (teamLayout ? reconcileTeams(teamLayout, chosen) : autoTeams) : [];
   const nTeams = teamGroupsList.filter((g) => g.length).length;
+  // Equipes de 2 : apercu (le serveur refait le meme calcul au lancement). Nombre impair : le prof titulaire complete.
+  const titular = entrants.find((e) => e.titular) ?? null;
+  const duoOdd = isDuo && chosen.length % 2 === 1;
+  const duoAdd = duoOdd && titular && !selected.has(titular.id) ? titular : null;
+  const duoPlan = isDuo ? makeDuoTeams(duoAdd ? [...chosen, { id: duoAdd.id, elo: duoAdd.elo, form: duoAdd.form, unsure: duoAdd.unsure }] : chosen, duoPool, duoMix) : { teams: [], groups: [] };
+  const duoPools = isDuo ? Math.max(0, ...duoPlan.groups.map((g) => g + 1)) : 0;
   const eloOfId = (id: string) => byId.get(id)?.elo ?? 1000;
   const coachOfGroup = (g: string[]) => g.find((id) => coachPicks.includes(id)) ?? [...g].sort((x, y) => eloOfId(y) - eloOfId(x) || x.localeCompare(y))[0] ?? "";
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -128,9 +141,9 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
   function launch() {
     setError("");
     start(async () => {
-      const pools = kind !== "BRACKET" && !isTeams && layout ? groups.filter((p) => p.length) : undefined;
+      const pools = kind !== "BRACKET" && !isTeams && !isDuo && layout ? groups.filter((p) => p.length) : undefined;
       const teams = isTeams ? teamGroupsList.filter((g) => g.length) : undefined;
-      const res = await createTournamentAction(sessionId, { kind, playerIds: [...selected], poolSize, poolCount, sets: settings.sets, points, eloPerPoint, deuce, cap: settings.cap, pools, ...(teams ? { teams, coaches: teams.map(coachOfGroup), compose: teamLayout ? "MANUAL" : teamCompose, team: { count: teams.length, format: teamFormat, groups: teamGroups, mode: teamMode, minutes, draw, moneyTime } } : {}) });
+      const res = await createTournamentAction(sessionId, { kind, playerIds: [...selected], poolSize, poolCount, sets: settings.sets, points, eloPerPoint, deuce, cap: settings.cap, pools, ...(teams ? { teams, coaches: teams.map(coachOfGroup), compose: teamLayout ? "MANUAL" : teamCompose, team: { count: teams.length, format: teamFormat, groups: teamGroups, mode: teamMode, minutes, draw, moneyTime } } : {}), ...(isDuo ? { duo: { poolSize: duoPool, mix: duoMix, final: duoFinal } } : {}) });
       if ("error" in res) { setError(res.error); return; }
       router.refresh();
     });
@@ -140,11 +153,13 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
     <section className={`${ui.cardPad} space-y-4`}>
       <h3 className={ui.h3}>🏆 Nouveau tournoi</h3>
       <div className={cx(ui.segmented, "flex-wrap")}>
-        {TOUR_KINDS.map((k) => <button key={k.id} type="button" onClick={() => setKind(k.id)} className={seg(kind === k.id)}>{k.name}</button>)}
+        {TOUR_KINDS.map((k) => <button key={k.id} type="button" onClick={() => { setKind(k.id); setDuo(false); }} className={seg(kind === k.id && !duo)}>{k.name}</button>)}
+        <button type="button" onClick={() => { setKind("TEAMS"); setDuo(true); setPoints(DUO_POINTS); setSets(1); }} className={seg(isDuo)}>👥 Équipes de 2</button>
       </div>
       <p className={ui.hint}>
         {kind === "POOLS" && "Poules par niveau (A = les meilleurs ELO) : chacun contre chacun dans sa poule, ronde par ronde."}
         {kind === "BRACKET" && "Tableau à têtes de série (selon l'ELO) : à chaque tour, les gagnants jouent les places du haut, les perdants celles du bas. Chacun joue tous les tours : classement final de 1 à N."}
+        {isDuo && "Poules de niveau (ou « coupe du monde » : toutes les poules de même force), puis des équipes de 2 équitables dans chaque poule. Une rencontre = 4 matchs l'un après l'autre sur un même terrain : 1. J1 – J1, 2. J2 – J2, 3. J1 – J2, 4. J2 – J1 (J1 = le meilleur ELO de l'équipe). Pendant chaque match, les deux autres joueurs scoutent et arbitrent : l'app le leur propose (chacun scoute une fois et arbitre une fois par rencontre). Chaque match se joue avec handicap ; le vainqueur rapporte à son équipe les points ELO gagnés, une défaite ne rapporte rien. Classement de la poule au total des points, pas de money time. Nombre impair de joueurs : le prof titulaire complète."}
         {kind === "HANDICAP" && "Chacun contre chacun ; le moins bien classé commence chaque set avec des points d'avance pour rendre les matchs serrés. À l'ELO, ces matchs comptent comme entre deux joueurs de même niveau. L'avance se recalcule après chaque match joué, avec l'ELO du moment."}
         {isTeams && (teamCompose === "DUELS" ? "Les meilleurs sont les coachs (un par équipe), puis les équipes sont faites par tranches, en serpent : chaque duel oppose deux joueurs de même niveau (l'équipe du coach le plus fort reçoit le n°2 le plus faible). Les joueurs sont rangés par ELO de forme (l'ELO + la moitié de ses 5 derniers matchs) et ceux qui ont moins de 10 matchs au classement sont répartis entre les équipes." : "Les meilleurs ELO sont les coachs (un par équipe) ; les équipes ont le même nombre de joueurs (à un près) et des totaux d'ELO les plus proches possible.")}{isTeams && " À chaque rencontre, les têtes de série s'affrontent (1er contre 1er, 2e contre 2e…). Une équipe a un joueur de moins ? Son « trou » se joue en fin de ronde : le joueur en trop affronte un renfort, le joueur d'une autre équipe le plus proche de son ELO qui a déjà joué son match (ses points vont à l'équipe incomplète ; s'il gagne, il reçoit +25 % de points ELO en bonus ; les 3 meilleurs candidats sont appelés, le premier qui répond présent dans les 30 secondes prend la place, sinon l'app désigne le meilleur et c'est l'équipe incomplète qui va le chercher). Chaque victoire rapporte à l'équipe les points ELO gagnés ; une défaite ne rapporte rien."}
       </p>
@@ -210,13 +225,35 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
             <span className={ui.hint}>{draw === "HALF" ? "Chacun rapporte la moitié de ce qu'une victoire lui aurait rapporté." : "Ce que l'ELO donne : le moins bien classé gagne un peu, l'autre rien."}</span>
           </div>
         )}
-        {kind !== "BRACKET" && !isTeams && (
+        {isDuo && (
+          <div>
+            <span className={ui.label}>Joueurs par poule</span>
+            <div className={ui.segmented}>{DUO_POOL_SIZES.map((n) => <button key={n} type="button" onClick={() => setDuoPool(n)} className={seg(duoPool === n)}>{n || "Tous"}</button>)}</div>
+          </div>
+        )}
+        {isDuo && duoPools > 1 && (
+          <div>
+            <span className={ui.label}>Poules</span>
+            <div className={ui.segmented}>
+              <button type="button" onClick={() => setDuoMix("LEVEL")} className={seg(duoMix === "LEVEL")}>Par niveau</button>
+              <button type="button" onClick={() => setDuoMix("WORLD")} className={seg(duoMix === "WORLD")}>🌍 Coupe du monde</button>
+            </div>
+            <span className={ui.hint}>{duoMix === "LEVEL" ? "Poule 1 = les meilleurs, poule 2 les suivants…" : "Toutes les poules de même force : chacune reçoit des joueurs de tous les niveaux."}</span>
+          </div>
+        )}
+        {isDuo && duoPools > 1 && (
+          <label className="flex items-start gap-2 max-w-md">
+            <input type="checkbox" className={cx(ui.check, "mt-0.5")} checked={duoFinal} onChange={(e) => setDuoFinal(e.target.checked)} />
+            <span className="text-sm"><b>🏆 Finale</b> : quand toutes les poules sont finies, les deux meilleurs premiers de poule se rencontrent. Sans finale, le tournoi s&apos;arrête à la fin des poules. Dans les deux cas, chaque équipe a son classement.</span>
+          </label>
+        )}
+        {kind !== "BRACKET" && !isTeams && !isDuo && (
           <div>
             <span className={ui.label}>Joueurs par poule</span>
             <div className={ui.segmented}>{TOUR_POOL_SIZES.map((n) => <button key={n} type="button" onClick={() => { setPoolSizes((s) => ({ ...s, [kind]: n })); setPoolCounts((s) => ({ ...s, [kind]: 0 })); setLayout(null); }} className={seg(!poolCount && poolSize === n)}>{n || "Tous"}</button>)}</div>
           </div>
         )}
-        {kind !== "BRACKET" && !isTeams && (
+        {kind !== "BRACKET" && !isTeams && !isDuo && (
           <div>
             <span className={ui.label}>… ou nombre de poules</span>
             <div className={ui.segmented}>{TOUR_POOL_COUNTS.map((n) => <button key={n} type="button" onClick={() => { setPoolCounts((s) => ({ ...s, [kind]: s[kind] === n ? 0 : n })); setLayout(null); }} className={seg(poolCount === n)}>{n}</button>)}</div>
@@ -288,7 +325,24 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
         </div>
       </div>
 
-      {preview.length > 1 && kind !== "BRACKET" && !isTeams && (
+      {isDuo && chosen.length >= 2 && (
+        <div className="space-y-2">
+          <span className={ui.label}>Aperçu : {duoPlan.teams.length} équipes de 2 en {duoPools} poule{duoPools > 1 ? "s" : ""}{duoAdd ? <> · nombre impair : <b>{duoAdd.name}</b> (prof titulaire) complète</> : null}</span>
+          {duoOdd && !duoAdd && <p className={ui.alertWarn}>Nombre impair de joueurs{titular ? " (prof titulaire compris)" : " et pas de prof titulaire pour compléter"} : cochez ou décochez un joueur.</p>}
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {Array.from({ length: duoPools }, (_, g) => (
+              <div key={g} className="rounded-xl border border-line p-2 text-sm">
+                <p className="font-bold">Poule {g + 1}</p>
+                {duoPlan.teams.map((tm, i) => (duoPlan.groups[i] !== g ? null : (
+                  <p key={i} className="flex justify-between gap-2"><span className="min-w-0 truncate"><b>{POOL_NAMES[i]}</b> {tm.map((id) => nm(id) || (id === duoAdd?.id ? duoAdd.name : "?")).join(" + ")}</span><span className="tabular-nums text-xs text-ink-2">{tm.reduce((x, id) => x + (byId.get(id)?.elo ?? 1000), 0)}</span></p>
+                )))}
+              </div>
+            ))}
+          </div>
+          <p className={ui.hint}>Total d&apos;ELO de chaque équipe à droite. Le handicap de chaque match est calculé au lancement sur les matchs déjà joués (comme le championnat à handicap).</p>
+        </div>
+      )}
+      {preview.length > 1 && kind !== "BRACKET" && !isTeams && !isDuo && (
         <PoolEditor groups={groups} manual={!!layout} onChange={setLayout} onReset={() => setLayout(null)} nm={nm} eloOf={(id) => byId.get(id)?.elo ?? 1000} handicap={kind === "HANDICAP" ? (top, me) => handicapOf(top, me, settings)[1] : null} />
       )}
       {isTeams && chosen.length >= 2 && (
@@ -318,7 +372,8 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
       {error && <p className={ui.alertErr}>{error}</p>}
       {tooSmall && <p className={ui.alertWarn}>Une poule n&apos;a qu&apos;un joueur : ajoutez-lui un adversaire, ou mettez ce joueur dans une autre poule.</p>}
       {isTeams && chosen.length >= 2 && nTeams < 2 && <p className={ui.alertWarn}>Il faut au moins 2 équipes.</p>}
-      <button type="button" disabled={pending || selected.size < 2 || tooSmall || (isTeams && nTeams < 2)} onClick={launch} className={btn.primary}>{pending ? "Lancement…" : "🏆 Lancer le tournoi"}</button>
+      {isDuo && chosen.length >= 2 && duoPlan.teams.length < 2 && <p className={ui.alertWarn}>Il faut au moins 4 joueurs (2 équipes de 2).</p>}
+      <button type="button" disabled={pending || selected.size < 2 || tooSmall || (isTeams && nTeams < 2) || (isDuo && (duoPlan.teams.length < 2 || (duoOdd && !duoAdd)))} onClick={launch} className={btn.primary}>{pending ? "Lancement…" : "🏆 Lancer le tournoi"}</button>
       <p className={ui.hint}>Chaque élève voit son prochain adversaire sur son téléphone{isTeams ? " (et son équipe, son coach, le chrono)" : ""}. Les élèves encodent leurs matchs comme d&apos;habitude (ou un arbitre) ; ils comptent aussi au classement ELO.</p>
     </section>
   );
@@ -500,6 +555,7 @@ function TournamentBoard({ t, closed = false, candidates = [] }: { t: TourView; 
             {t.format}
             {t.teams ? ` · ${t.teams.done ? "terminé" : "en cours"}` : t.bracket ? ` · tableau de ${t.bracket.size} places · ${t.bracket.done ? "terminé" : "en cours"}` : ` · ${pools.filter((p) => p.done).length}/${pools.length} poule${pools.length > 1 ? "s" : ""} terminée${pools.length > 1 ? "s" : ""}`}
           </p>
+          {t.settings.team?.duo && <p className={ui.hint}>⚖️ Handicap à chaque match : 1 point d&apos;avance pour {t.settings.eloPerPoint} d&apos;ELO d&apos;écart (pour un set de 15){t.settings.calibration ? `, calculé ${calibrationText(t.settings.calibration, t.settings.points)}` : ""} · au plus le set moins 3 points</p>}
           {t.kind === "HANDICAP" && (
             <p className={ui.hint}>
               ⚖️ Handicap : 1 point d&apos;avance pour {t.settings.eloPerPoint} d&apos;ELO d&apos;écart (pour un set de 15)
@@ -598,7 +654,7 @@ function TournamentBoard({ t, closed = false, candidates = [] }: { t: TourView; 
           <p className={ui.hint}>{t.teams ? "Pour un élève qui doit partir avant la fin : il sort des rencontres pas encore commencées (les matchs sont refaits sans lui) ; dans la rencontre en cours, ses matchs pas encore joués ne rapportent rien. « 🔁 Remplaçant » : un joueur d'une autre partie du tableau (ou d'une autre poule), de préférence qui a déjà joué son match et du même niveau, joue à sa place ; ses points vont à l'équipe du joueur parti. Rien n'est effacé." : <>Pour un élève qui doit partir avant la fin (blessé, rendez-vous…) : ses matchs pas encore joués sortent de l&apos;ordre, plus personne ne l&apos;attend{t.bracket ? " (au tableau, son adversaire passe)" : ""}. Rien n&apos;est effacé.</>}</p>
         </div>
       )}
-      {!closed && candidates.length > 0 && (
+      {!closed && candidates.length > 0 && !t.settings.team?.duo && (
         <div className={`${ui.cardPad} space-y-1`}>
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-bold text-sm">＋ Retardataire :</span>
@@ -954,6 +1010,10 @@ function TeamsBoard({ st, t, onRule }: { st: TeamsState; t: TourView; onRule?: O
   const nm = (id: string | null | undefined) => (id ? names[id]?.name ?? "?" : "");
   const who = (id: string) => (names[id] && names[id].className !== "prof" ? <StudentName id={id} name={names[id].name} /> : nm(id));
   const coach = (l: string | null | undefined) => nm(st.teams.find((x) => x.letter === l)?.coach);
+  // Equipes de 2 (06/12) : une equipe = ses deux joueurs (pas de coach).
+  const duo = !!t.settings.team?.duo;
+  const first = (s: string) => s.split(" ")[0];
+  const teamTag = (l: string | null | undefined) => (duo ? st.teams.find((x) => x.letter === l)?.members.map((m) => first(nm(m.id))).join(" + ") ?? "" : `👑 ${coach(l)}`);
   const bracket = st.format === "BRACKET";
   const draw = t.settings.team?.draw === "ELO" ? "ce que l'ELO donne (le moins bien classé gagne un peu)" : "chacun rapporte la moitié de ce qu'une victoire lui aurait rapporté";
   const tableOf = (rows: TeamsState["teams"]) => (
@@ -965,7 +1025,7 @@ function TeamsBoard({ st, t, onRule }: { st: TeamsState; t: TourView; onRule?: O
         {rows.map((r) => (
           <tr key={r.letter} className="border-t border-line">
             <td className="p-1.5 tabular-nums text-ink-3">{r.rank ?? `${r.lo}-${r.hi}`}</td>
-            <td className="p-1.5 font-bold">Équipe {r.letter} <span className="text-ink-3 text-xs font-normal">👑 {coach(r.letter)}</span></td>
+            <td className="p-1.5 font-bold">Équipe {r.letter} <span className="text-ink-3 text-xs font-normal">{teamTag(r.letter)}</span></td>
             <td className="p-1.5 text-right tabular-nums font-bold">{r.pts}{r.raw !== r.pts ? <span className="block text-xs font-normal text-ink-3">{r.raw} joués</span> : null}</td>
             {!bracket && <td className="p-1.5 text-right tabular-nums">{r.won}-{r.drawn}-{r.lost}</td>}
             <td className="p-1.5 text-right tabular-nums">{r.matchesWon}</td>
@@ -981,6 +1041,7 @@ function TeamsBoard({ st, t, onRule }: { st: TeamsState; t: TourView; onRule?: O
     const score = p.sets ? p.sets.map(([x, y]) => `${x}-${y}`).join(" ") : "–";
     return (
       <p className="flex flex-wrap items-baseline gap-x-1">
+        {p.duo && <span className="text-xs text-ink-3 tabular-nums">{p.duo.n}.</span>}
         {p.wave === 2 && <span className="text-xs text-accent-ink">{p.guest ? "🦸 renfort ·" : "en plus ·"}</span>}
         {p.money && <span className="text-xs font-black text-accent-ink" title="Money time : bonus de victoire plus grand">💰 {moneyLabel(p)}</span>}
         <span className={cx(p.winner === "A" && "font-bold")}>{p.a ? who(p.a) : <span className="text-ink-3">{p.call ? `🦸 appel en cours (${p.call.ids.map((id) => nm(id).split(" ")[0]).join(", ")})` : "renfort en fin de ronde"}</span>}</span>
@@ -992,6 +1053,7 @@ function TeamsBoard({ st, t, onRule }: { st: TeamsState; t: TourView; onRule?: O
         {onRule && p.a && p.b && (p.status === "todo" || p.status === "disputed") && <MatchPoints t={t} a={p.a} b={p.b} onRule={onRule} />}
         {onRule && p.a && p.b && p.status === "todo" && <PairRulePick t={t} a={p.a} b={p.b} onRule={onRule} />}
         {p.a && p.b && <CourtTag t={t} a={p.a} b={p.b} />}
+        {p.duo && <span className="text-xs text-ink-3">🔭 {first(nm(p.duo.scout))} → {first(nm(p.duo.target))} · 🧑‍⚖️ {first(nm(p.duo.ref))}</span>}
       </p>
     );
   };
@@ -1002,7 +1064,7 @@ function TeamsBoard({ st, t, onRule }: { st: TeamsState; t: TourView; onRule?: O
     return (
       <div key={x.key} className={cx("rounded-lg px-2 py-1.5 text-sm space-y-0.5", x.status === "done" ? "bg-paper" : "bg-accent-soft/40 border border-accent/40")}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p><b className={cx(x.winner === "X" && "text-success-ink")}>Équipe {x.x}</b> <span className="text-ink-3 text-xs">👑 {coach(x.x)}</span> <span className="font-display text-lg font-extrabold tabular-nums">{x.pts[0]} – {x.pts[1]}</span> <b className={cx(x.winner === "Y" && "text-success-ink")}>Équipe {x.y}</b> <span className="text-ink-3 text-xs">👑 {coach(x.y)}</span>{x.scaled && <span className="text-ink-3 text-xs"> · au classement {x.scaled.pts[0]} – {x.scaled.pts[1]}, {scaledText(x.scaled)}</span>}</p>
+          <p><b className={cx(x.winner === "X" && "text-success-ink")}>Équipe {x.x}</b> <span className="text-ink-3 text-xs">{teamTag(x.x)}</span> <span className="font-display text-lg font-extrabold tabular-nums">{x.pts[0]} – {x.pts[1]}</span> <b className={cx(x.winner === "Y" && "text-success-ink")}>Équipe {x.y}</b> <span className="text-ink-3 text-xs">{teamTag(x.y)}</span>{x.scaled && <span className="text-ink-3 text-xs"> · au classement {x.scaled.pts[0]} – {x.scaled.pts[1]}, {scaledText(x.scaled)}</span>}</p>
           <span className={cx(ui.chip, x.status === "done" ? ui.chipOk : ui.chipWarn)}>{x.stage ? `${x.stage} · ` : ""}{chip}</span>
         </div>
         {x.matches.map((p, i) => <div key={i}>{line(p)}</div>)}
@@ -1016,12 +1078,15 @@ function TeamsBoard({ st, t, onRule }: { st: TeamsState; t: TourView; onRule?: O
         {bracket ? (
           <><p className="font-display text-lg font-extrabold">{st.done ? "Classement final" : "Classement (places encore en jeu)"}</p>{tableOf([...st.teams].sort((x, y) => x.lo - y.lo || (x.rank ?? 99) - (y.rank ?? 99)))}</>
         ) : (
-          Array.from({ length: st.groups }, (_, g) => (
+          <>
+            {duo && st.done && <div><p className="font-display text-lg font-extrabold">Classement final</p>{tableOf([...st.teams].sort((x, y) => x.lo - y.lo))}</div>}
+            {Array.from({ length: st.groups }, (_, g) => (
             <div key={g}>
               <p className="font-display text-lg font-extrabold">{st.groups > 1 ? `Poule ${g + 1}` : "Classement des équipes"}</p>
               {tableOf(st.teams.filter((x) => x.group === g).sort((x, y) => (x.rank ?? 99) - (y.rank ?? 99)))}
             </div>
-          ))
+          ))}
+          </>
         )}
       </div>
       {st.rounds.map((r) => {
@@ -1042,7 +1107,7 @@ function TeamsBoard({ st, t, onRule }: { st: TeamsState; t: TourView; onRule?: O
               <ol>
                 {tr.members.map((m) => (
                   <li key={m.id} className={cx("flex justify-between gap-2", m.away && "text-ink-3")}>
-                    <span className="truncate">{tr.coach === m.id ? "👑 " : ""}{who(m.id)} <span className="text-ink-3 text-xs">{m.elo}{m.late ? " · arrivé en retard" : ""}{m.away ? " · parti" : ""}</span></span>
+                    <span className="truncate">{!duo && tr.coach === m.id ? "👑 " : ""}{who(m.id)} <span className="text-ink-3 text-xs">{m.elo}{m.late ? " · arrivé en retard" : ""}{m.away ? " · parti" : ""}</span></span>
                     <span className="tabular-nums whitespace-nowrap">+{m.pts} <span className="text-ink-3 text-xs">({m.won}-{m.drawn}-{m.lost})</span></span>
                   </li>
                 ))}
@@ -1051,7 +1116,8 @@ function TeamsBoard({ st, t, onRule }: { st: TeamsState; t: TourView; onRule?: O
           ))}
         </div>
       </details>
-      <p className={ui.hint}>Points : une victoire rapporte à l&apos;équipe les points ELO gagnés par le joueur (ELO du moment dans le tournoi) ; une défaite ne rapporte rien ; égalité : {draw}. {bracket ? "Une rencontre se gagne aux points, puis aux matchs gagnés ; à égalité parfaite, la plus grande différence de points joués, puis l'équipe la moins bien classée." : "Classement : points, puis rencontres gagnées, puis matchs gagnés."}</p>
+      {duo && <p className={ui.hint}>Équipes de 2 : chaque match se joue avec handicap ; le vainqueur rapporte à son équipe les points ELO gagnés (avec le handicap, le match compte comme entre égaux : plus l&apos;écart au score est grand, plus il rapporte) ; une défaite ne rapporte rien. Classement de la poule au total des points (la finale départage les deux premières places). 🔭 = le scout proposé (→ le joueur qu&apos;il observe), 🧑‍⚖️ = l&apos;arbitre proposé ; n&apos;importe quel autre élève peut aussi arbitrer ou scouter.</p>}
+      {!duo && <p className={ui.hint}>Points : une victoire rapporte à l&apos;équipe les points ELO gagnés par le joueur (ELO du moment dans le tournoi) ; une défaite ne rapporte rien ; égalité : {draw}. {bracket ? "Une rencontre se gagne aux points, puis aux matchs gagnés ; à égalité parfaite, la plus grande différence de points joués, puis l'équipe la moins bien classée." : "Classement : points, puis rencontres gagnées, puis matchs gagnés."}</p>}
     </div>
   );
 }

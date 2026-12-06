@@ -76,7 +76,15 @@ export type TeamReady = { round: number; wave: number; ids: string[] };
 // ELO = l'ancien calcul (ce que le vainqueur gagne a l'ELO, defaite 0), garde par les tournois lances avant le 26/11.
 export type TeamScoring = "ELO" | "POINTS";
 export const TEAM_WIN_BONUS = 10;
-export type TeamSettings = { count: number; format: TeamFormat; groups: number; mode: TeamMode; minutes: number; draw: TeamDraw; coaches: Record<string, string>; timer: TeamTimer | null; roundStarts: Record<string, number>; lateAt: Record<string, number>; away: Record<string, [number, number | null][]>; subs: TeamSub[]; ready: TeamReady | null; scoring: TeamScoring; guestHoles: boolean; moneyTime: boolean; moneyClose: boolean; moneyBonus: boolean; perDuel: boolean; rotateFrom: number; renfortCalls: Record<string, { accepted: string; at: number }> };
+export type TeamSettings = { count: number; format: TeamFormat; groups: number; mode: TeamMode; minutes: number; draw: TeamDraw; coaches: Record<string, string>; timer: TeamTimer | null; roundStarts: Record<string, number>; lateAt: Record<string, number>; away: Record<string, [number, number | null][]>; subs: TeamSub[]; ready: TeamReady | null; scoring: TeamScoring; guestHoles: boolean; moneyTime: boolean; moneyClose: boolean; moneyBonus: boolean; perDuel: boolean; rotateFrom: number; renfortCalls: Record<string, { accepted: string; at: number }>; duo: boolean; duoGroup: Record<string, number>; duoMix: DuoMix; duoFinal: boolean };
+// EQUIPES DE 2 (Sartay 06/12 : « nouvelle formule en badminton : les equipes de 2 ») — un tournoi par equipes (kind TEAMS)
+// avec team.duo. Regles dans src/lib/badminton-teams.ts (makeDuoTeams, rencontre a 4 matchs). duoGroup : lettre d'equipe →
+// poule (0, 1…), fixee au lancement ; duoMix : LEVEL = poules par niveau (poule 1 = les meilleurs), WORLD = « coupe du monde »
+// (toutes les poules de meme force) ; duoFinal : apres les poules, finale entre les deux meilleurs premiers de poule.
+export type DuoMix = "LEVEL" | "WORLD";
+export const DUO_POOL_SIZES = [4, 6, 8, 10, 12, 0] as const; // joueurs par poule (0 = une seule poule) ; 8 par defaut
+export const DUO_POOL_SIZE = 8;
+export const DUO_POINTS = 13; // 1 set de 13 points par defaut (Sartay 06/12)
 export const TEAM_COUNTS = [2, 3, 4, 5, 6, 8] as const;
 export const TEAM_GROUPS = [1, 2, 3, 4] as const;
 export const TEAM_MINUTES = [3, 4, 5, 6, 7, 8, 10, 12, 15] as const;
@@ -98,7 +106,7 @@ export function readTeamSettings(raw: unknown): TeamSettings {
   });
   const rd = o.ready && typeof o.ready === "object" ? (o.ready as Record<string, unknown>) : null;
   const ready = rd && Number(rd.round) >= 1 ? { round: Number(rd.round), wave: Number(rd.wave) === 2 ? 2 : 1, ids: Array.isArray(rd.ids) ? [...new Set(rd.ids.filter((x): x is string => typeof x === "string"))] : [] } : null;
-  return { count, format: o.format === "BRACKET" ? "BRACKET" : "LEAGUE", groups, mode: o.mode === "TIME" ? "TIME" : "POINTS", minutes, draw: o.draw === "ELO" ? "ELO" : "HALF", coaches, timer, roundStarts: numMap(o.roundStarts), lateAt: numMap(o.lateAt), away, subs, ready, scoring: o.scoring === "POINTS" ? "POINTS" : "ELO", guestHoles: o.guestHoles === true, moneyTime: o.moneyTime === true, moneyClose: o.moneyClose === true, moneyBonus: o.moneyBonus === true, perDuel: o.perDuel === true, rotateFrom: Number.isInteger(Number(o.rotateFrom)) && Number(o.rotateFrom) >= 1 ? Number(o.rotateFrom) : 0, renfortCalls: Object.fromEntries(Object.entries(o.renfortCalls && typeof o.renfortCalls === "object" ? (o.renfortCalls as Record<string, unknown>) : {}).flatMap(([k, v]) => { const r = v && typeof v === "object" ? (v as Record<string, unknown>) : null; return r && typeof r.accepted === "string" ? [[k, { accepted: r.accepted, at: Number(r.at) || 0 }]] : []; })) };
+  return { count, format: o.format === "BRACKET" ? "BRACKET" : "LEAGUE", groups, mode: o.mode === "TIME" ? "TIME" : "POINTS", minutes, draw: o.draw === "ELO" ? "ELO" : "HALF", coaches, timer, roundStarts: numMap(o.roundStarts), lateAt: numMap(o.lateAt), away, subs, ready, scoring: o.scoring === "POINTS" ? "POINTS" : "ELO", guestHoles: o.guestHoles === true, moneyTime: o.moneyTime === true, moneyClose: o.moneyClose === true, moneyBonus: o.moneyBonus === true, perDuel: o.perDuel === true, rotateFrom: Number.isInteger(Number(o.rotateFrom)) && Number(o.rotateFrom) >= 1 ? Number(o.rotateFrom) : 0, renfortCalls: Object.fromEntries(Object.entries(o.renfortCalls && typeof o.renfortCalls === "object" ? (o.renfortCalls as Record<string, unknown>) : {}).flatMap(([k, v]) => { const r = v && typeof v === "object" ? (v as Record<string, unknown>) : null; return r && typeof r.accepted === "string" ? [[k, { accepted: r.accepted, at: Number(r.at) || 0 }]] : []; })), duo: o.duo === true, duoGroup: numMap(o.duoGroup), duoMix: o.duoMix === "WORLD" ? "WORLD" : "LEVEL", duoFinal: o.duoFinal === true };
 }
 // Retardataires d'un tournoi de poules (settings.late : leurs identifiants).
 // Joueurs partis avant la fin du tournoi (settings.gone, 12/11 : « il part seulement avant la fin du tournoi ») : leurs

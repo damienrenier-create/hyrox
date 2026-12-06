@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import type { BmPersonRef, BmSet, BmView } from "@/lib/badminton";
 import { THEME_KINDS, themeText, type BmTheme } from "@/lib/badminton-themes";
@@ -50,7 +50,16 @@ export type TeamCardData = {
   renfortRefresh?: { at: number; now: number } | null;
   renfortCall?: RenfortCallData | null;
   renfortNews?: { kind: "calling"; until: number; now: number } | { kind: "accepted" | "designated"; name: string; from: string } | null;
-  table: { letter: string; coach: string; pts: number; rank: number | null; lo: number; hi: number; group: number; record: string; me: boolean }[]; groups: number;
+  table: { letter: string; coach: string; names?: string; pts: number; rank: number | null; lo: number; hi: number; group: number; record: string; me: boolean }[]; groups: number;
+  duo?: DuoCardData; // equipes de 2 (06/12)
+};
+// EQUIPES DE 2 (06/12) : mon coequipier, mon role dans le match en cours de ma rencontre (jouer, scouter, arbitrer), les 4 matchs
+// de la rencontre (vus de mon cote : nous, puis eux) avec le scout et l'arbitre de chacun.
+export type DuoStep = { n: number; ours: string; theirs: string; status: PairingStatus; score: string | null; pts: [number, number]; scout: string; ref: string; mine: "play" | "scout" | "ref" | null; now: boolean };
+export type DuoCardData = {
+  partner: string; role: "play" | "scout" | "ref" | null; oppTeam: { letter: string; names: string } | null;
+  now: { n: number; a: BmPersonRef; b: BmPersonRef; target: BmPersonRef; scout: string; ref: string; status: PairingStatus; court?: string | null; liveId: string | null; myLive: boolean } | null;
+  steps: DuoStep[]; scoutObs: { id: string; sets: BmSet[]; focus: 0 | 1 | null } | null;
 };
 // scout (24/11) : le terrain et les couches de cet eleve quand il arbitre en direct ; scoutable (null = scouting verrouille pour lui, 26/11) : les matchs de la seance
 // qu'il peut observer pour remplir la fiche technique d'un joueur.
@@ -72,6 +81,32 @@ export function BadmintonClient({ sessionId, meId, writable, roster, toSign, min
   const toForm = () => setTimeout(() => document.getElementById("encoder")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
   const refereeFrom = (a: string, b: string) => { setPresetA(a); setPreset(b); setOpenAs("referee"); setOpen(true); toForm(); };
   const playFrom = (id: string) => { setPresetA(null); setPreset(id); setOpenAs("player"); setOpen(true); setTimeout(() => document.getElementById("encoder")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80); };
+  // Equipes de 2 (06/12) : lancer mon scouting designe (ou reprendre celui deja ouvert) ; arbitrer le match designe en direct
+  // (ou reprendre mon arbitrage).
+  const [duoPending, startDuo] = useTransition();
+  const [duoErr, setDuoErr] = useState("");
+  const duoAct: DuoAct = {
+    pending: duoPending,
+    err: duoErr,
+    scout: (d) => {
+      const n = d.now;
+      if (!n) return;
+      if (d.scoutObs) { setLive({ id: d.scoutObs.id, aName: n.a.name, bName: n.b.name, sets: d.scoutObs.sets, focus: d.scoutObs.focus, scouting: true }); window.scrollTo({ top: 0 }); return; }
+      setDuoErr("");
+      startDuo(async () => {
+        const res = await startScoutingAction(sessionId, { playerAId: n.a.id, playerBId: n.b.id, playerId: n.target.id });
+        if ("error" in res) { setDuoErr(res.error); router.refresh(); return; }
+        if ("matchId" in res && res.matchId) { setLive({ id: res.matchId, aName: n.a.name, bName: n.b.name, sets: res.sets ?? [[0, 0]], focus: n.target.id === n.a.id ? 0 : 1, scouting: true }); window.scrollTo({ top: 0 }); }
+      });
+    },
+    referee: (d) => {
+      const n = d.now;
+      if (!n) return;
+      const v = n.liveId && n.myLive ? refereed.find((x) => x.id === n.liveId) : undefined;
+      if (v) { resume(v); window.scrollTo({ top: 0 }); return; }
+      refereeFrom(n.a.id, n.b.id);
+    },
+  };
   return (
     <main className="max-w-xl mx-auto p-4 space-y-5">
       {live && <LiveBoard key={live.id} matchId={live.id} aName={live.aName} bName={live.bName} initialSets={live.sets} initialTarget={live.target} rule={live.rule} theme={live.theme} headStart={live.head ?? null} bets={live.bets ?? null} scout={live.scouting ? scout : null} scouting={!!live.scouting} focus={live.focus ?? null} onClose={() => setLive(null)} />}
@@ -90,7 +125,7 @@ export function BadmintonClient({ sessionId, meId, writable, roster, toSign, min
           {toSign.map((v) => <MatchCard key={v.id} v={v} viewerId={meId} roster={witnessRoster} />)}
         </section>
       )}
-      {tour && (tour.team ? <TeamTabs t={tour} team={tour.team} canPlay={writable} onPlay={playFrom} /> : <TourCard t={tour} canPlay={writable} onPlay={playFrom} />)}
+      {tour && (tour.team ? <TeamTabs t={tour} team={tour.team} canPlay={writable} onPlay={playFrom} duoAct={duoAct} /> : <TourCard t={tour} canPlay={writable} onPlay={playFrom} />)}
       {refInvite && writable && <RefereeInvite sessionId={sessionId} invite={refInvite} hidden={!!live || !!strokes || tipsDue.length > 0 || (open && openAs === "referee" && presetA === refInvite.a.id && preset === refInvite.b.id)} onAccept={() => refereeFrom(refInvite.a.id, refInvite.b.id)} />}
       {/* Mise de certitude (26/11 soir) : sur mon prochain match de tournoi, sinon contre l'adversaire que je choisis. */}
       {bet && writable && (tour && tour.opponent && tour.status === "todo" ? (betTour && <BetBox key={tour.opponent.id} sessionId={sessionId} data={bet} opponent={tour.opponent} />) : (betLesson && <BetBox sessionId={sessionId} data={bet} roster={roster} />))}
@@ -349,7 +384,7 @@ function ReadyBox({ tourId, ready }: { tourId: string; ready: { me: boolean; cou
 
 // Tournoi par equipes : deux onglets (Sartay 30/11 : « un onglet recap des matchs et enjeu de la poule, uniquement lors
 // d'un tournoi par equipes ») : mon prochain match (la carte), ou le recap de toutes les rencontres de mon equipe.
-function TeamTabs({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCardData; canPlay: boolean; onPlay: (opponentId: string) => void }) {
+function TeamTabs({ t, team, canPlay, onPlay, duoAct }: { t: TourCardData; team: TeamCardData; canPlay: boolean; onPlay: (opponentId: string) => void; duoAct?: DuoAct }) {
   const [tab, setTab] = useState<"now" | "recap">("now");
   return (
     <div className="space-y-2">
@@ -357,7 +392,7 @@ function TeamTabs({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCar
         <button type="button" role="tab" aria-selected={tab === "now"} onClick={() => setTab("now")} className={cx("py-2 rounded-lg text-sm font-bold", tab === "now" ? ui.segOn : ui.segOff)}>🏸 Mon match</button>
         <button type="button" role="tab" aria-selected={tab === "recap"} onClick={() => setTab("recap")} className={cx("py-2 rounded-lg text-sm font-bold", tab === "recap" ? ui.segOn : ui.segOff)}>📋 Récap de l&apos;équipe {team.letter}</button>
       </div>
-      {tab === "recap" ? <TeamRecap letter={team.letter} coach={team.coach} recap={team.recap ?? []} table={team.table} groups={team.groups} bracket={team.bracket} /> : <TeamCard t={t} team={team} canPlay={canPlay} onPlay={onPlay} />}
+      {tab === "recap" ? <TeamRecap letter={team.letter} coach={team.coach} recap={team.recap ?? []} table={team.table} groups={team.groups} bracket={team.bracket} /> : <TeamCard t={t} team={team} canPlay={canPlay} onPlay={onPlay} duoAct={duoAct} />}
     </div>
   );
 }
@@ -371,7 +406,72 @@ function RefreshAt({ at, now }: { at: number; now: number }) {
 
 // Carte du tournoi PAR EQUIPES (Sartay 24/11) : mon equipe et son coach, mon prochain match (contre qui, dans quelle
 // rencontre), le chrono quand on joue au temps, les matchs de la rencontre en cours et le classement des equipes.
-function TeamCard({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCardData; canPlay: boolean; onPlay: (opponentId: string) => void }) {
+// EQUIPES DE 2 (06/12, Sartay : « il faut au moins proposer le scout et l'arbitrage a ceux qui ne jouent pas ») : ce que je fais
+// MAINTENANT dans ma rencontre (jouer, scouter, arbitrer), avec le bouton qui le lance, puis les 4 matchs de la rencontre.
+type DuoAct = { pending: boolean; err: string; scout: (d: DuoCardData) => void; referee: (d: DuoCardData) => void };
+function DuoNow({ t, team, duo, canPlay, onPlay, act }: { t: TourCardData; team: TeamCardData; duo: DuoCardData; canPlay: boolean; onPlay: (opponentId: string) => void; act?: DuoAct }) {
+  const first = (s: string) => s.split(" ")[0];
+  const nth = (n: number) => `${n}${n === 1 ? "re" : "e"}`;
+  const n = duo.now;
+  const where = (c: string | null | undefined) => (c === undefined ? null : c ? <> · <b>terrain {c}</b></> : <> · ⏳ attend qu&apos;un terrain se libère</>);
+  const icon = (m: DuoStep["mine"]) => (m === "play" ? "🏸" : m === "scout" ? "🔭" : m === "ref" ? "🧑‍⚖️" : "");
+  const nextPlay = duo.steps.find((s) => s.mine === "play" && !s.now && (s.status === "todo" || s.status === "live"));
+  let head: ReactNode = null;
+  if (team.held) head = <p className="text-sm">{team.roundLabel}{duo.oppTeam ? <> · contre l&apos;équipe {duo.oppTeam.letter} ({duo.oppTeam.names})</> : null} : <b>ta rencontre commence dès que les équipes ont fini la ronde {team.held.round ?? ""}</b>, ou plus tôt si un terrain se libère : il s&apos;affichera ici. En attendant : encourage, arbitre ou scoute !</p>;
+  else if (t.status === "wait" && !n) head = <p className="text-sm">{team.roundLabel || "Finale"} : <b>en attente</b> de la fin des poules.</p>;
+  else if (t.status === "bye" && !n) head = <p className="text-sm">{team.roundLabel} : <b>ton équipe est au repos.</b> Profites-en pour arbitrer ou scouter un match !</p>;
+  else if (!n) head = <p className="text-sm"><b>{t.poolDone ? "Tournoi terminé !" : "Ta rencontre est finie."}</b>{t.poolDone && t.rank ? <> Ton équipe finit <b>{nth(t.rank)}</b> de sa poule.</> : " Encourage les autres équipes, ou arbitre et scoute un autre match."}</p>;
+  else if (duo.role === "play") {
+    const opp = t.opponent; // mon match en cours = mon prochain match (dm.next)
+    head = (
+      <div className="space-y-1.5">
+        <p className="text-sm">🏸 <b>À toi de jouer !</b> Match {n.n}/4 contre <b className="text-base">{opp?.name ?? "?"}</b>{where(n.court)}.</p>
+        <p className={ui.hint}>🔭 {first(n.scout)} te scoute · 🧑‍⚖️ {first(n.ref)} arbitre en direct : l&apos;arbitre compte les points.</p>
+        {t.headStart && t.status === "todo" && <p className="text-sm rounded-lg bg-card px-2 py-1">⚖️ Handicap : {t.headStart.mine > 0 ? <b>tu commences le set avec <span className={BM_ADVANCE}>{t.headStart.mine} point{t.headStart.mine > 1 ? "s" : ""} d&apos;avance ({t.headStart.mine}-0)</span></b> : t.headStart.theirs > 0 ? <b>{first(opp?.name ?? "?")} commence le set avec <span className={BM_ADVANCE}>{t.headStart.theirs} point{t.headStart.theirs > 1 ? "s" : ""} d&apos;avance (0-{t.headStart.theirs})</span></b> : <b className={BM_ADVANCE}>aucun point d&apos;avance (0-0)</b>}.</p>}
+        {t.status === "live" ? <p className="text-sm">Ton match est arbitré en direct.</p> : t.status === "disputed" ? <p className="text-sm">Ton match est contesté : ton prof va trancher.</p> : canPlay && opp && <button type="button" onClick={() => onPlay(opp.id)} className={cx(btn.ghost, "w-full text-sm")}>Pas d&apos;arbitre ? Encoder mon match contre {first(opp.name)}</button>}
+      </div>
+    );
+  } else if (duo.role === "scout") {
+    head = (
+      <div className="space-y-1.5">
+        <p className="text-sm">🔭 <b>À toi de scouter !</b> Match {n.n}/4 : {n.a.name} – {n.b.name}{where(n.court)}. Observe <b>{n.target.name}</b> : où tombe chaque volant, et comment le point se gagne ou se perd.</p>
+        {canPlay && act && <button type="button" disabled={act.pending} onClick={() => act.scout(duo)} className={cx(btn.primary, "w-full")}>{duo.scoutObs ? `↩ Reprendre mon scouting de ${first(n.target.name)}` : `🔭 Scouter ${first(n.target.name)}`}</button>}
+      </div>
+    );
+  } else if (duo.role === "ref") {
+    head = (
+      <div className="space-y-1.5">
+        <p className="text-sm">🧑‍⚖️ <b>À toi d&apos;arbitrer !</b> Match {n.n}/4 : {n.a.name} – {n.b.name}{where(n.court)}. Compte les points en direct (+1 à chaque point) : le score compte pour les deux équipes.</p>
+        {canPlay && act && (n.liveId && !n.myLive ? <p className={ui.hint}>🔴 Ce match est déjà arbitré en direct par quelqu&apos;un d&apos;autre.</p> : <button type="button" disabled={act.pending} onClick={() => act.referee(duo)} className={cx(btn.primary, "w-full")}>{n.liveId ? "↩ Reprendre mon arbitrage" : `🧑‍⚖️ Arbitrer ${first(n.a.name)} – ${first(n.b.name)} en direct`}</button>)}
+      </div>
+    );
+  } else head = <p className="text-sm">Match {n.n}/4 en cours : {n.a.name} – {n.b.name}{where(n.court)}.</p>;
+  return (
+    <div className="space-y-2">
+      {duo.oppTeam && !team.held && <p className="text-sm">{team.roundLabel} · contre l&apos;équipe <b>{duo.oppTeam.letter}</b> ({duo.oppTeam.names})</p>}
+      <div className="rounded-xl border-2 border-brand bg-card px-3 py-2">{head}</div>
+      {act?.err && <p className={ui.alertErr}>{act.err}</p>}
+      {nextPlay && duo.role !== "play" && <p className={ui.hint}>Ensuite, ton match : n°{nextPlay.n} contre <b>{nextPlay.theirs}</b>.</p>}
+      {duo.steps.length > 0 && (
+        <details open>
+          <summary className="cursor-pointer text-xs font-bold text-ink-2">Les 4 matchs de la rencontre : <span className={OURS}>équipe {team.letter} <b>{team.current?.pts[0] ?? duo.steps.reduce((x, s) => x + s.pts[0], 0)}</b></span> – <span className={THEIRS}><b>{team.current?.pts[1] ?? duo.steps.reduce((x, s) => x + s.pts[1], 0)}</b> équipe {duo.oppTeam?.letter ?? "?"}</span></summary>
+          <ol className="mt-1 text-sm space-y-0.5">
+            {duo.steps.map((s) => (
+              <li key={s.n} className={cx("px-1 rounded", s.now && "bg-brand-soft", s.status === "played" && "text-ink-2")}>
+                <span className="flex justify-between gap-2">
+                  <span className="min-w-0 truncate">{s.n}. <span className={OURS}>{s.ours}</span> – <span className={THEIRS}>{s.theirs}</span>{s.mine ? <b className="ml-1" title="ton rôle">{icon(s.mine)}</b> : null}</span>
+                  <span className="whitespace-nowrap text-xs tabular-nums">{s.status === "played" ? `${s.score ?? ""} · ${s.pts[0] ? `+${s.pts[0]} nous` : s.pts[1] ? `+${s.pts[1]} eux` : "0"}` : s.status === "live" ? "🔴 en cours" : s.status === "disputed" ? "⚠️ contesté" : s.status === "gone" ? "🚪 parti" : s.now ? "▶ maintenant" : "⏳"}</span>
+                </span>
+                <span className="block text-xs text-ink-3">🔭 {s.scout} · 🧑‍⚖️ {s.ref}</span>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+    </div>
+  );
+}
+function TeamCard({ t, team, canPlay, onPlay, duoAct }: { t: TourCardData; team: TeamCardData; canPlay: boolean; onPlay: (opponentId: string) => void; duoAct?: DuoAct }) {
   const nth = (n: number) => `${n}${n === 1 ? "re" : "e"}`;
   const tm = team.timer;
   const timerHere = team.time && tm && t.round === tm.round;
@@ -386,11 +486,11 @@ function TeamCard({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCar
       {team.sub && (team.iAmMercenary && team.renfortHow === "designated" ? <p className={ui.alertWarn}>🦸 <b>Tu es désigné renfort</b> de l&apos;équipe <b>{team.letter}</b> : personne n&apos;a répondu à temps, et tu es le joueur le plus proche du niveau de ton adversaire. Ses joueurs vont venir te chercher. Les points de ce match iront à l&apos;équipe {team.letter}, et <b>si tu gagnes, tu reçois {RENFORT_BONUS_TEXT} de points ELO en bonus</b>.</p> : team.iAmMercenary ? <p className={ui.alertInfo}>🦸 <b>Tu viens en renfort !</b> Il manque un joueur à l&apos;équipe <b>{team.letter}</b> : tu as joué ton match, elle compte sur toi contre un joueur de ton niveau. Les points de ce match iront à l&apos;équipe {team.letter}, et <b>si tu gagnes, tu reçois {RENFORT_BONUS_TEXT} de points ELO en bonus</b>.</p> : <p className={ui.alertInfo}>🔁 Tu remplaces un joueur parti de l&apos;équipe <b>{team.letter}</b> : les points de ce match iront à l&apos;équipe {team.letter}.</p>)}
       {team.money && <p className="rounded-xl border-2 border-amber-400 bg-amber-50 text-amber-950 px-3 py-2 text-sm font-bold text-center">💰 MONEY TIME ! C&apos;est le dernier match d&apos;une rencontre serrée : {team.moneyX?.startsWith("victoire") ? <>la victoire y rapporte un bonus de {team.moneyX.replace("victoire ", "")} au lieu de +10 à ton équipe.</> : <>ses points comptent {team.moneyX === "×2" ? "DOUBLE" : team.moneyX} pour ton équipe.</>}</p>}
       <div className="flex items-center justify-between gap-2">
-        <p className="font-display font-extrabold text-ink">🏆 Tournoi par équipes · Équipe {team.letter}</p>
+        <p className="font-display font-extrabold text-ink">🏆 {team.duo ? "Équipes de 2" : "Tournoi par équipes"} · Équipe {team.letter}</p>
         <span className={ui.hint}>{t.format}</span>
       </div>
       <p className="text-sm">
-        {team.meCoach ? <><b>👑 Tu es le coach de l&apos;équipe {team.letter}.</b> Encourage et conseille tes joueurs : chaque victoire rapporte des points à l&apos;équipe.</> : <>Ton coach : <b>👑 {team.coach}</b>.</>}
+        {team.duo ? <>Ton coéquipier : <b>{team.duo.partner}</b>.</> : team.meCoach ? <><b>👑 Tu es le coach de l&apos;équipe {team.letter}.</b> Encourage et conseille tes joueurs : chaque victoire rapporte des points à l&apos;équipe.</> : <>Ton coach : <b>👑 {team.coach}</b>.</>}
         {" "}Ton équipe : <b>{team.pts} pts</b>{t.rank ? <> · {nth(t.rank)} sur {t.of}</> : null} · toi : <b>{sign(team.myPts)}</b>.
       </p>
       {team.members && team.members.length > 0 && (
@@ -412,7 +512,7 @@ function TeamCard({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCar
           <p className={ui.hint}>Ronde {tm.round}{tm.wave === 2 ? " · matchs en plus" : ""} : tous les matchs commencent et s&apos;arrêtent ensemble. Le score au coup de sifflet compte (égalité possible).</p>
         </div>
       )}
-      {t.status === "done" ? (
+      {team.duo ? <DuoNow t={t} team={team} duo={team.duo} canPlay={canPlay} onPlay={onPlay} act={duoAct} /> : t.status === "done" ? (
         <p className="text-sm"><b>{team.table.length && t.poolDone ? "Tournoi terminé !" : "Tu as joué tous tes matchs !"}</b>{t.poolDone && t.rank ? <> Ton équipe finit <b>{nth(t.rank)}</b> sur {t.of}.</> : " Encourage tes coéquipiers, ou arbitre un match."}</p>
       ) : team.held ? (
         <p className="text-sm">{team.roundLabel}{team.oppTeam ? <> · contre l&apos;équipe {team.oppTeam.letter} (👑 {team.oppTeam.coach})</> : null} : <b>ta rencontre commence dès que toutes les équipes ont fini la ronde {team.held.round ?? ""}</b> (les équipes avancent ensemble, ronde par ronde), ou plus tôt si un terrain se libère quand ton adversaire et toi avez fini vos matchs : ton terrain s&apos;affichera ici. En attendant : encourage, arbitre ou scoute !</p>
@@ -432,7 +532,7 @@ function TeamCard({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCar
           {t.status === "live" ? <p className="text-sm">Ton match est arbitré en direct.</p> : t.status === "disputed" ? <p className="text-sm">Ton match est contesté : ton prof va trancher.</p> : canPlay && <button type="button" onClick={() => onPlay(t.opponent!.id)} className={cx(btn.primary, "w-full")}>Encoder mon match contre {t.opponent!.name.split(" ")[0]}</button>}
         </div>
       ) : null}
-      {team.current && (
+      {team.current && !team.duo && (
         <details open>
           <summary className="cursor-pointer text-xs font-bold text-ink-2">Rencontre en cours : <span className={OURS}>équipe {team.letter} <b>{team.current.pts[0]}</b></span> – <span className={THEIRS}><b>{team.current.pts[1]}</b> équipe {team.oppTeam?.letter ?? "?"}</span> <span className="font-normal">(en noir : ton équipe, en rouge : l&apos;adversaire)</span></summary>
           <ol className="mt-1 text-sm space-y-0.5">
@@ -450,7 +550,7 @@ function TeamCard({ t, team, canPlay, onPlay }: { t: TourCardData; team: TeamCar
         <ol className="mt-1 text-sm">
           {team.table.map((r) => (
             <li key={r.letter} className={cx("flex justify-between gap-2 px-1 rounded", r.me && "bg-brand-soft font-bold")}>
-              <span>{team.groups > 1 ? <span className="text-ink-3 text-xs">P{r.group + 1} </span> : null}{place(r)} Équipe {r.letter} <span className="text-ink-3 text-xs">👑 {r.coach}</span></span>
+              <span>{team.groups > 1 ? <span className="text-ink-3 text-xs">P{r.group + 1} </span> : null}{place(r)} Équipe {r.letter} <span className="text-ink-3 text-xs">{r.names ?? <>👑 {r.coach}</>}</span></span>
               <span className="tabular-nums">{r.pts} pts{team.bracket ? "" : ` · ${r.record}`}</span>
             </li>
           ))}
