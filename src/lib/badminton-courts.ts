@@ -306,7 +306,9 @@ function duoCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSet
     const final = r.label === "Finale";
     // Rattrapages (06/12 soir) : une equipe arrivee en cours de tournoi joue des qu'elle et son adversaire sont libres (pas dans
     // l'enchainement des rondes) ; jamais avant son arrivee.
-    const floating = r.label === "Rattrapages";
+    // Suite (07/12) : pareil, a partir du moment ou le prof l'a lancee.
+    const floating = r.label === "Rattrapages" || r.label.startsWith("Suite");
+    const suiteAt = (x: Rencontre) => t.settings.team?.duoNext.find((e) => (e.x === x.x && e.y === x.y) || (e.x === x.y && e.y === x.x))?.at ?? 0;
     const joined = (l: string) => t.settings.team?.duoLate[l] ?? 0;
     const ends = new Map<number, number[]>();
     const open = new Set<number>();
@@ -316,7 +318,7 @@ function duoCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSet
       const fx = teamFree.has(x.x) ? teamFree.get(x.x)! : 0, fy = teamFree.has(x.y) ? teamFree.get(x.y)! : 0;
       const gate = r.n <= 2 || final ? 0 : roundEnd.has(`${g}:${r.n - 2}`) ? roundEnd.get(`${g}:${r.n - 2}`)! : 0;
       const all = final ? (league.every((q) => q.done > 0) ? Math.max(0, ...league.map((q) => q.done)) : null) : 0;
-      const avail = floating ? Math.max(joined(x.x), joined(x.y)) : fx === null || fy === null || gate === null || all === null ? null : Math.max(fx, fy, gate, all);
+      const avail = floating ? Math.max(joined(x.x), joined(x.y), suiteAt(x)) : fx === null || fy === null || gate === null || all === null ? null : Math.max(fx, fy, gate, all);
       const done = endOf(x);
       const d: R = { id: x.key, x, round: r.n, group: g, order: i, avail, done };
       list.push(d);

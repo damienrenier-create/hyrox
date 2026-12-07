@@ -231,6 +231,24 @@ export function duoSlots(players: TourPlayer[], ts: TeamSettings) {
   const now = (l: string, t: number) => orig(l).map((id) => holder(l, id, t));
   return { orig, chain, holder, now };
 }
+// SUITE (07/12) : les equipes qui ont fini toutes leurs rencontres (et ne sont pas arretees) se rencontrent deux a deux, chacune
+// avec l'equipe libre la plus proche de son niveau (moyenne d'ELO) qu'elle n'a pas encore rencontree ; une equipe sans adversaire
+// possible attend la suite suivante.
+export function planDuoNext(st: TeamsState, ts: TeamSettings): { pairs: { x: string; y: string }[]; waiting: string[] } {
+  const all = st.rounds.flatMap((r) => r.rencontres).filter((x) => x.x && x.y && x.status !== "bye" && x.status !== "wait");
+  const met = new Set(all.map((x) => pairKey(x.x!, x.y!)));
+  const free = st.teams.filter((t) => ts.duoOut[t.letter] === undefined && t.members.some((m) => !m.away) && all.some((x) => x.x === t.letter || x.y === t.letter) && all.filter((x) => x.x === t.letter || x.y === t.letter).every((x) => x.status === "done")).sort((p, q) => q.avg - p.avg || p.letter.localeCompare(q.letter));
+  const left = new Set(free.map((t) => t.letter));
+  const pairs: { x: string; y: string }[] = [];
+  for (const t of free) {
+    if (!left.has(t.letter)) continue;
+    const o = free.filter((u) => u.letter !== t.letter && left.has(u.letter) && !met.has(pairKey(t.letter, u.letter))).sort((p, q) => Math.abs(p.avg - t.avg) - Math.abs(q.avg - t.avg))[0];
+    if (!o) continue;
+    left.delete(t.letter); left.delete(o.letter);
+    pairs.push({ x: t.letter, y: o.letter });
+  }
+  return { pairs, waiting: [...left] };
+}
 // Ce que l'app fait quand un joueur part ou arrive (calcule ici, ecrit par badminton-actions.ts) : remplacements, equipe arretee,
 // equipe ajoutee (lettre → moment, poule), joueurs a inscrire au tournoi, et la phrase pour le prof.
 export type DuoChange = { swaps: DuoSwap[]; out: Record<string, number>; late: Record<string, number>; group: Record<string, number>; rows: { studentId: string; pool: string; seed: number }[]; text: string };
@@ -836,6 +854,12 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
       const pairs: RoundPair[] = [];
       lateL.forEach((l, i) => { const g = groupOf.get(l) ?? 0; for (const o of letters.filter((k) => groupOf.get(k) === g && k !== l && (!lateL.includes(k) || lateL.indexOf(k) < i))) pairs.push({ x: o, y: l, stage: `${groups > 1 ? `Poule ${g + 1} · ` : ""}rattrapage`, need: false }); });
       rounds.push({ n, label: "Rattrapages", rencontres: buildRound(pairs, n) });
+    }
+    // SUITE (07/12, Sartay : « quand les matchs sont termines, il faut que je puisse relancer la suite ») : les rencontres ajoutees
+    // par le prof entre equipes qui ont fini (planDuoNext), ronde « Suite n », jouees des qu'un terrain se libere (duoCourts).
+    if (ts.duo) for (const k of [...new Set(ts.duoNext.map((e) => e.n))].sort((a, b) => a - b)) {
+      const n = (rounds[rounds.length - 1]?.n ?? 0) + 1;
+      rounds.push({ n, label: `Suite ${k}`, rencontres: buildRound(ts.duoNext.filter((e) => e.n === k).map((e) => ({ x: e.x, y: e.y, stage: `suite ${k}`, need: false })), n) });
     }
     // FINALE des equipes de 2 (06/12, Sartay : « soit la poule est terminee, soit c'est la finale ») : quand toutes les poules
     // sont finies, les deux meilleurs premiers de poule (points, puis rencontres gagnees, puis matchs gagnes) se rencontrent.

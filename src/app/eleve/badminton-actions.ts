@@ -7,7 +7,7 @@ import { inPreview, PREVIEW_READ_ONLY } from "@/lib/preview";
 import { BM_FREE, BM_WITNESSES_NEEDED, mustSign, recentDuel, recentTwin, checkLiveSets, checkSets, isOfficial, matchState, readSets, sameSets, setsText, trimLiveSets, type BmKind, type BmMatch, type BmRole, type BmSet } from "@/lib/badminton";
 import { BM_RESULT_KINDS, BM_STAFF_ROLES, sessionSport, sessionEndMs, activeTournament, handicapSamples, loadTournamentMatches, badmintonRoster, freeRoster, loadEloBoard, loadMatch, loadMatches, loadScoutingMatches, loadTournaments, peopleOf, pupilWindowOpen, studentInSession, type EloBoard } from "@/lib/badminton-server";
 import { type PairRule, HANDICAP_ELO_PER_POINT, TOUR_KINDS, calibrateHandicap, checkManualPools, makeManualPools, handicapFor, playersNow, lateBracketSeat, latePool, makePlayers, pairKey, pendingPairing, readGone, readLate, readTeamSettings, readTourKind, readTourSettings, ruleFor, POOL_NAMES, DUO_POINTS, DUO_POOL_SIZE, DUO_POOL_SIZES } from "@/lib/badminton-tournament";
-import { checkTeams, coachOf, makeDuoTeams, makeTeams, planDuoLate, planDuoLeave, pendingTeamGuest, pendingTeamPairing, readyState, renfortCallFor, runningTimer, subCandidates, teamPlayers, teamsOf } from "@/lib/badminton-teams";
+import { checkTeams, coachOf, makeDuoTeams, makeTeams, planDuoLate, planDuoLeave, planDuoNext, pendingTeamGuest, pendingTeamPairing, readyState, renfortCallFor, runningTimer, subCandidates, teamPlayers, teamsOf } from "@/lib/badminton-teams";
 import { readTheme, sessionTheme, type BmTheme } from "@/lib/badminton-themes";
 import { readStrokeTap, strokeScoutOf } from "@/lib/badminton-strokes";
 import { MAX_LAYER, SCOUT_PICK_MAX, readCourt, readRally, readScoutConfig, readStrokeSheet, scoutUnlocked, undoneRallies } from "@/lib/badminton-scout";
@@ -473,6 +473,30 @@ async function createDuoTournament(c: Ctx, sessionId: string, chosen: string[], 
   });
   done(sessionId);
   return { ok: true, matchId: t.id };
+}
+
+// SUITE des equipes de 2 (Sartay 07/12 : « quand les matchs sont termines, il faut que je puisse relancer la suite, ou mettre les
+// eleves qui ont termine dans un nouveau tournoi ») : nouvelles rencontres entre les equipes qui ont fini (badminton-teams.ts
+// planDuoNext), ronde « Suite n ». Le prof peut relancer autant de fois qu'il veut.
+export async function duoNextAction(tournamentId: string): Promise<BmResult> {
+  const row = await db.orm.public.BadmintonTournament.where({ id: tournamentId }).first();
+  if (!row || !row.sessionId || row.cancelledAt) return { error: "Ce tournoi est introuvable ou clos." };
+  const c = await context(row.sessionId);
+  if ("error" in c) return c;
+  if (!c.staff) return { error: "Réservé aux profs." };
+  const t = (await loadTournaments(row.sessionId)).find((x) => x.id === row.id)!;
+  const ts0 = t.settings.team;
+  if (!ts0?.duo) return { error: "Ce n'est pas un tournoi « Équipes de 2 »." };
+  const st = teamsOf(t.players, await loadTournamentMatches(t.id), t.settings);
+  const plan = planDuoNext(st, ts0);
+  if (!plan.pairs.length) return { error: plan.waiting.length ? "Les équipes qui ont fini se sont déjà toutes rencontrées : attendez que d'autres équipes finissent." : "Aucune équipe n'a encore fini ses rencontres." };
+  const n = Math.max(0, ...ts0.duoNext.map((e) => e.n)) + 1;
+  const at = Date.now();
+  const cur = (row.settings ?? {}) as Record<string, unknown>;
+  const team = { ...((cur.team ?? {}) as Record<string, unknown>), duoNext: [...ts0.duoNext, ...plan.pairs.map((p) => ({ ...p, n, at }))] };
+  await db.orm.public.BadmintonTournament.where({ id: t.id }).update({ settings: JSON.parse(JSON.stringify({ ...cur, team })) });
+  done(row.sessionId);
+  return { ok: true, info: `Suite ${n} : ${plan.pairs.map((p) => `équipe ${p.x} – équipe ${p.y}`).join(", ")}.${plan.waiting.length ? ` En attente : équipe${plan.waiting.length > 1 ? "s" : ""} ${plan.waiting.join(", ")}.` : ""}` };
 }
 
 // Chrono du tournoi par equipes au temps (24/11, Sartay : « tous les matchs commencent en meme temps et finissent en meme

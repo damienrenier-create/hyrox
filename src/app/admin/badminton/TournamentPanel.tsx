@@ -4,8 +4,8 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { COURT_COUNTS } from "@/lib/badminton-courts";
 import { DUO_POINTS, DUO_POOL_SIZE, DUO_POOL_SIZES, type DuoMix, HANDICAP_ELO_PER_POINT, POOL_NAMES, autoHandicap, TEAM_COUNTS, TEAM_GROUPS, TEAM_MINUTES, TOUR_CAPS, TOUR_ELO_PER_POINT, TOUR_KINDS, TOUR_POINTS, TOUR_POOL_COUNTS, TOUR_POOL_SIZES, bracketSize, calibrationText, groupsOfPlayers, handicapOf, makePlayers, pairKey, readTourSettings, reconcileGroups, seedOrder, type Bracket, type BracketPairing, type HandicapCalibration, type TeamDraw, type TeamFormat, type TeamMode, type TourKind, type TourPairing, type TourPlayer, type TourPool, type TourSettings } from "@/lib/badminton-tournament";
-import { MONEY_CLOSE_GAP, MONEY_WIN_BONUS, makeDuoTeams, makeTeams, moneyLabel, readyState, reconcileTeams, scaledText, subCandidates, type Rencontre, type TeamCompose, type TeamPairing, type TeamsState } from "@/lib/badminton-teams";
-import { addLatePlayerAction, closeTournamentAction, createTournamentAction, moveTournamentAction, setPlayerGoneAction, setPlayersGoneAction, setTeamSubAction, setTournamentRuleAction, teamTimerAction } from "@/app/eleve/badminton-actions";
+import { MONEY_CLOSE_GAP, MONEY_WIN_BONUS, makeDuoTeams, makeTeams, planDuoNext, moneyLabel, readyState, reconcileTeams, scaledText, subCandidates, type Rencontre, type TeamCompose, type TeamPairing, type TeamsState } from "@/lib/badminton-teams";
+import { addLatePlayerAction, closeTournamentAction, createTournamentAction, duoNextAction, moveTournamentAction, setPlayerGoneAction, setPlayersGoneAction, setTeamSubAction, setTournamentRuleAction, teamTimerAction } from "@/app/eleve/badminton-actions";
 import { btn, cx, ui } from "@/lib/ui";
 import { StudentName } from "../../_components/StudentName";
 import { Countdown } from "../../_components/BadmintonParts";
@@ -608,6 +608,7 @@ function TournamentBoard({ t, closed = false, candidates = [] }: { t: TourView; 
         {!closed && <button type="button" disabled={pending} onClick={close} className={btn.smGhost}>Clore le tournoi</button>}
       </div>
       {!closed && timed && t.teams && <TeamTimerPanel t={t} />}
+      {!closed && duo && t.teams && <DuoNextButton t={t} st={t.teams} />}
       {!closed && (
         <div className={`${ui.cardPad} space-y-1`}>
           <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -714,6 +715,29 @@ function TournamentBoard({ t, closed = false, candidates = [] }: { t: TourView; 
       <PlayerSearch t={t} />
       {t.teams ? <TeamsBoard st={t.teams} t={t} onRule={closed || timed ? undefined : setRule} /> : t.bracket ? <BracketBoard b={t.bracket} names={t.names} t={t} onRule={closed ? undefined : setRule} /> : <PoolsBoard pools={pools} names={t.names} t={t} onRule={closed ? undefined : setRule} />}
     </section>
+  );
+}
+
+// SUITE des equipes de 2 (Sartay 07/12 : « quand les matchs sont termines, il faut que je puisse relancer la suite ») : les equipes
+// qui ont fini se rencontrent (chacune avec l'equipe libre la plus proche de son niveau, jamais deux fois la meme rencontre).
+function DuoNextButton({ t, st }: { t: TourView; st: TeamsState }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const ts = t.settings.team;
+  if (!ts) return null;
+  const plan = planDuoNext(st, ts);
+  const ready = plan.pairs.length * 2 + plan.waiting.length;
+  const go = () => start(async () => { const r = await duoNextAction(t.id); setMsg("error" in r ? { ok: false, text: r.error } : { ok: true, text: "ok" in r && r.info ? r.info : "Suite lancée." }); router.refresh(); });
+  return (
+    <div className={`${ui.cardPad} space-y-1`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" disabled={pending || !plan.pairs.length} onClick={go} className={btn.smPrimary}>{pending ? "…" : `▶ Lancer la suite (${plan.pairs.length} rencontre${plan.pairs.length > 1 ? "s" : ""})`}</button>
+        <span className={ui.hint}>{ready ? `${ready} équipe${ready > 1 ? "s ont" : " a"} fini ses rencontres : ${plan.pairs.map((p) => `${p.x}–${p.y}`).join(", ") || "elles se sont déjà rencontrées"}${plan.waiting.length ? ` · en attente : ${plan.waiting.join(", ")}` : ""}.` : "Aucune équipe n'a encore fini ses rencontres."}</span>
+      </div>
+      {msg && <p className={msg.ok ? ui.alertOk : ui.alertErr}>{msg.text}</p>}
+      <p className={ui.hint}>Les équipes qui ont fini se rencontrent tout de suite, chacune avec l&apos;équipe libre la plus proche de son niveau qu&apos;elle n&apos;a pas encore rencontrée, sans attendre les autres. Mêmes règles (4 matchs, scout, arbitre, handicap) ; les points s&apos;ajoutent au classement. Vous pouvez relancer à chaque fois que des équipes ont fini.</p>
+    </div>
   );
 }
 
