@@ -353,7 +353,7 @@ export async function attestMatchAction(matchId: string, saw: boolean): Promise<
 // poules calculees par l'ELO. Poules et championnat seulement (pas le grand tableau).
 // Tournoi par equipes (24/11) : `teams` = les joueurs de chaque equipe (dans l'ordre A, B…) tels que le prof les a vus ou
 // modifies, `coaches` = le coach de chaque equipe (null : sa tete de serie), `team` = format, jeu au score ou au temps, etc.
-export async function createTournamentAction(sessionId: string, input: { kind: string; playerIds: string[]; poolSize: number; poolCount?: number; sets: number; points: number; eloPerPoint?: number; deuce?: boolean; cap?: number; pools?: string[][]; teams?: string[][]; coaches?: (string | null)[]; compose?: string; team?: { count?: number; format?: string; groups?: number; mode?: string; minutes?: number; draw?: string; moneyTime?: boolean }; duo?: { poolSize?: number; mix?: string; final?: boolean } }): Promise<BmResult> {
+export async function createTournamentAction(sessionId: string, input: { kind: string; playerIds: string[]; poolSize: number; poolCount?: number; sets: number; points: number; eloPerPoint?: number; deuce?: boolean; cap?: number; pools?: string[][]; teams?: string[][]; coaches?: (string | null)[]; compose?: string; team?: { count?: number; format?: string; groups?: number; mode?: string; minutes?: number; draw?: string; moneyTime?: boolean }; duo?: { poolSize?: number; mix?: string; final?: boolean; teams?: string[][]; groups?: number[] } }): Promise<BmResult> {
   const c = await context(sessionId);
   if ("error" in c) return c;
   if (!c.staff) return { error: "Réservé aux profs." };
@@ -441,7 +441,20 @@ async function createDuoTournament(c: Ctx, sessionId: string, chosen: string[], 
   const d = input.duo ?? {};
   const poolSize = (DUO_POOL_SIZES as readonly number[]).includes(Number(d.poolSize)) ? Number(d.poolSize) : DUO_POOL_SIZE;
   const mix = d.mix === "WORLD" ? "WORLD" : "LEVEL";
-  const { teams, groups } = makeDuoTeams(ids.map((id) => ({ id, elo: eloOf(id), form: formElo(board.entries.get(id), ELO_START), unsure: eloUnsure(gamesOf(id)) })), poolSize, mix);
+  // Equipes et poules modifiees a la main par le prof (07/12) : exactement les participants (prof titulaire compris s il complete),
+  // des equipes de 2, au moins 2 equipes par poule ; poules renumerotees 1, 2… et equipes rangees poule par poule (lettres).
+  let teams: string[][], groups: number[];
+  if (Array.isArray(d.teams) && Array.isArray(d.groups)) {
+    const t0 = d.teams.map((t) => (Array.isArray(t) ? t.map(String) : [])), g0 = d.groups.map((g) => Math.round(Number(g)));
+    const flat = t0.flat();
+    if (t0.length !== g0.length || t0.some((t) => t.length !== 2) || new Set(flat).size !== flat.length || flat.length !== ids.length || flat.some((id) => !ids.includes(id))) return { error: "Les équipes ne correspondent pas aux participants cochés : rechargez la page." };
+    const used = [...new Set(g0)].sort((a, b) => a - b);
+    const gN = g0.map((g) => used.indexOf(g));
+    if (used.some((_, k) => gN.filter((g) => g === k).length < 2)) return { error: "Chaque poule doit avoir au moins 2 équipes." };
+    const order = t0.map((_, i) => i).sort((a, b) => gN[a] - gN[b] || a - b);
+    teams = order.map((i) => t0[i]);
+    groups = order.map((i) => gN[i]);
+  } else ({ teams, groups } = makeDuoTeams(ids.map((id) => ({ id, elo: eloOf(id), form: formElo(board.entries.get(id), ELO_START), unsure: eloUnsure(gamesOf(id)) })), poolSize, mix));
   if (teams.length < 2) return { error: "Il faut au moins 2 équipes." };
   if (teams.length > POOL_NAMES.length) return { error: `${POOL_NAMES.length} équipes au maximum.` };
   const players = teamPlayers(teams, eloOf);

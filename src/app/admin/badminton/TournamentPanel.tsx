@@ -77,6 +77,7 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
   const [duoPool, setDuoPool] = useState<number>(DUO_POOL_SIZE);
   const [duoMix, setDuoMix] = useState<DuoMix>("LEVEL");
   const [duoFinal, setDuoFinal] = useState(false);
+  const [duoLayout, setDuoLayout] = useState<{ key: string; teams: string[][]; groups: number[] } | null>(null);
   // Composition (30/11) : « chaque duel serre » (tranches en serpent + ELO de forme + inconnus repartis) par defaut.
   const [teamCompose, setTeamCompose] = useState<TeamCompose>("DUELS");
   const [teamFormat, setTeamFormat] = useState<TeamFormat>("LEAGUE");
@@ -120,8 +121,14 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
   const titular = entrants.find((e) => e.titular) ?? null;
   const duoOdd = isDuo && chosen.length % 2 === 1;
   const duoAdd = duoOdd && titular && !selected.has(titular.id) ? titular : null;
-  const duoPlan = isDuo ? makeDuoTeams(duoAdd ? [...chosen, { id: duoAdd.id, elo: duoAdd.elo, form: duoAdd.form, unsure: duoAdd.unsure }] : chosen, duoPool, duoMix) : { teams: [], groups: [] };
+  const duoAuto = isDuo ? makeDuoTeams(duoAdd ? [...chosen, { id: duoAdd.id, elo: duoAdd.elo, form: duoAdd.form, unsure: duoAdd.unsure }] : chosen, duoPool, duoMix) : { teams: [], groups: [] };
+  // Equipes et poules modifiees a la main (Sartay 07/12 : « pouvoir modifier les equipes et les poules, drag and drop, si des
+  // eleves ne me plaisent pas ») : valables tant que les participants, la taille des poules et leur mode ne changent pas.
+  const duoKey = `${[...selected].sort().join(",")}|${duoAdd?.id ?? ""}|${duoPool}|${duoMix}`;
+  const duoManual = !!duoLayout && duoLayout.key === duoKey;
+  const duoPlan = duoManual ? duoLayout! : duoAuto;
   const duoPools = isDuo ? Math.max(0, ...duoPlan.groups.map((g) => g + 1)) : 0;
+  const duoThin = isDuo && Array.from({ length: duoPools }, (_, g) => duoPlan.groups.filter((x) => x === g).length).some((n) => n < 2);
   const eloOfId = (id: string) => byId.get(id)?.elo ?? 1000;
   const coachOfGroup = (g: string[]) => g.find((id) => coachPicks.includes(id)) ?? [...g].sort((x, y) => eloOfId(y) - eloOfId(x) || x.localeCompare(y))[0] ?? "";
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -143,7 +150,7 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
     start(async () => {
       const pools = kind !== "BRACKET" && !isTeams && !isDuo && layout ? groups.filter((p) => p.length) : undefined;
       const teams = isTeams ? teamGroupsList.filter((g) => g.length) : undefined;
-      const res = await createTournamentAction(sessionId, { kind, playerIds: [...selected], poolSize, poolCount, sets: settings.sets, points, eloPerPoint, deuce, cap: settings.cap, pools, ...(teams ? { teams, coaches: teams.map(coachOfGroup), compose: teamLayout ? "MANUAL" : teamCompose, team: { count: teams.length, format: teamFormat, groups: teamGroups, mode: teamMode, minutes, draw, moneyTime } } : {}), ...(isDuo ? { duo: { poolSize: duoPool, mix: duoMix, final: duoFinal } } : {}) });
+      const res = await createTournamentAction(sessionId, { kind, playerIds: [...selected], poolSize, poolCount, sets: settings.sets, points, eloPerPoint, deuce, cap: settings.cap, pools, ...(teams ? { teams, coaches: teams.map(coachOfGroup), compose: teamLayout ? "MANUAL" : teamCompose, team: { count: teams.length, format: teamFormat, groups: teamGroups, mode: teamMode, minutes, draw, moneyTime } } : {}), ...(isDuo ? { duo: { poolSize: duoPool, mix: duoMix, final: duoFinal, ...(duoManual ? { teams: duoPlan.teams, groups: duoPlan.groups } : {}) } } : {}) });
       if ("error" in res) { setError(res.error); return; }
       router.refresh();
     });
@@ -329,17 +336,9 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
         <div className="space-y-2">
           <span className={ui.label}>Aperçu : {duoPlan.teams.length} équipes de 2 en {duoPools} poule{duoPools > 1 ? "s" : ""}{duoAdd ? <> · nombre impair : <b>{duoAdd.name}</b> (prof titulaire) complète</> : null}</span>
           {duoOdd && !duoAdd && <p className={ui.alertWarn}>Nombre impair de joueurs{titular ? " (prof titulaire compris)" : " et pas de prof titulaire pour compléter"} : cochez ou décochez un joueur.</p>}
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {Array.from({ length: duoPools }, (_, g) => (
-              <div key={g} className="rounded-xl border border-line p-2 text-sm">
-                <p className="font-bold">Poule {g + 1}</p>
-                {duoPlan.teams.map((tm, i) => (duoPlan.groups[i] !== g ? null : (
-                  <p key={i} className="flex justify-between gap-2"><span className="min-w-0 truncate"><b>{POOL_NAMES[i]}</b> {tm.map((id) => nm(id) || (id === duoAdd?.id ? duoAdd.name : "?")).join(" + ")}</span><span className="tabular-nums text-xs text-ink-2">{tm.reduce((x, id) => x + (byId.get(id)?.elo ?? 1000), 0)}</span></p>
-                )))}
-              </div>
-            ))}
-          </div>
-          <p className={ui.hint}>Total d&apos;ELO de chaque équipe à droite. Le handicap de chaque match est calculé au lancement sur les matchs déjà joués (comme le championnat à handicap).</p>
+          <DuoEditor plan={duoPlan} pools={duoPools} manual={duoManual} nm={(id) => nm(id) || (id === duoAdd?.id ? duoAdd.name : "?")} eloOf={eloOfId} onChange={(p) => setDuoLayout({ key: duoKey, ...p })} onReset={() => setDuoLayout(null)} />
+          {duoThin && <p className={ui.alertWarn}>Une poule a moins de 2 équipes : déplacez une équipe dans cette poule, ou revenez aux équipes automatiques.</p>}
+          <p className={ui.hint}>Total d&apos;ELO de chaque équipe à droite. Le handicap de chaque match est calculé au lancement sur les matchs déjà joués (comme le championnat à handicap). Changer les participants, la taille ou le mode des poules refait les équipes automatiques.</p>
         </div>
       )}
       {preview.length > 1 && kind !== "BRACKET" && !isTeams && !isDuo && (
@@ -373,9 +372,46 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
       {tooSmall && <p className={ui.alertWarn}>Une poule n&apos;a qu&apos;un joueur : ajoutez-lui un adversaire, ou mettez ce joueur dans une autre poule.</p>}
       {isTeams && chosen.length >= 2 && nTeams < 2 && <p className={ui.alertWarn}>Il faut au moins 2 équipes.</p>}
       {isDuo && chosen.length >= 2 && duoPlan.teams.length < 2 && <p className={ui.alertWarn}>Il faut au moins 4 joueurs (2 équipes de 2).</p>}
-      <button type="button" disabled={pending || selected.size < 2 || tooSmall || (isTeams && nTeams < 2) || (isDuo && (duoPlan.teams.length < 2 || (duoOdd && !duoAdd)))} onClick={launch} className={btn.primary}>{pending ? "Lancement…" : "🏆 Lancer le tournoi"}</button>
+      <button type="button" disabled={pending || selected.size < 2 || tooSmall || (isTeams && nTeams < 2) || (isDuo && (duoPlan.teams.length < 2 || (duoOdd && !duoAdd) || duoThin))} onClick={launch} className={btn.primary}>{pending ? "Lancement…" : "🏆 Lancer le tournoi"}</button>
       <p className={ui.hint}>Chaque élève voit son prochain adversaire sur son téléphone{isTeams ? " (et son équipe, son coach, le chrono)" : ""}. Les élèves encodent leurs matchs comme d&apos;habitude (ou un arbitre) ; ils comptent aussi au classement ELO.</p>
     </section>
+  );
+}
+
+// EQUIPES DE 2 modifiables avant le lancement (Sartay 07/12 : « pouvoir modifier les equipes et les poules, drag and drop, si
+// des eleves ne me plaisent pas ») : ECHANGER deux joueurs (les equipes restent de 2) en glissant un nom sur un autre, ou au doigt
+// en touchant un nom puis un autre ; DEPLACER une equipe dans une autre poule en la glissant sur la poule, ou par son menu.
+function DuoEditor({ plan, pools, manual, nm, eloOf, onChange, onReset }: { plan: { teams: string[][]; groups: number[] }; pools: number; manual: boolean; nm: (id: string) => string; eloOf: (id: string) => number; onChange: (p: { teams: string[][]; groups: number[] }) => void; onReset: () => void }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const swap = (a: string, b: string) => { if (a !== b) onChange({ teams: plan.teams.map((t) => t.map((id) => (id === a ? b : id === b ? a : id))), groups: plan.groups }); };
+  const tap = (id: string) => { if (!picked) setPicked(id); else { swap(picked, id); setPicked(null); } };
+  const moveTeam = (i: number, g: number) => onChange({ teams: plan.teams, groups: plan.groups.map((x, k) => (k === i ? g : x)) });
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className={ui.hint}>✋ Échanger deux joueurs : glissez un nom sur un autre, ou touchez un nom puis un autre. Changer une équipe de poule : glissez-la (par sa lettre) sur la poule, ou son menu « P ».{picked ? <b> · {nm(picked)} choisi : touchez le joueur avec qui l&apos;échanger.</b> : null}</p>
+        {manual && <button type="button" onClick={() => { setPicked(null); onReset(); }} className={btn.smGhost}>↺ Équipes automatiques</button>}
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {Array.from({ length: pools }, (_, g) => (
+          <div key={g} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { const t = e.dataTransfer.getData("text/duo-team"); if (t !== "") { e.preventDefault(); moveTeam(Number(t), g); } }} className="rounded-xl border border-line p-2 text-sm space-y-1">
+            <p className="font-bold">Poule {g + 1} <span className="font-normal text-xs text-ink-3">· {plan.groups.filter((x) => x === g).length} équipes</span></p>
+            {plan.teams.map((tm, i) => (plan.groups[i] !== g ? null : (
+              <div key={i} className="flex items-center gap-1 rounded-lg bg-paper px-1.5 py-1">
+                <b draggable onDragStart={(e) => e.dataTransfer.setData("text/duo-team", String(i))} className="w-5 cursor-grab" title="Glisser l’équipe sur une autre poule">{POOL_NAMES[i]}</b>
+                <span className="flex flex-wrap gap-1 min-w-0">
+                  {tm.map((id) => (
+                    <button key={id} type="button" draggable onDragStart={(e) => e.dataTransfer.setData("text/duo-player", id)} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { const p = e.dataTransfer.getData("text/duo-player"); if (p) { e.preventDefault(); e.stopPropagation(); swap(p, id); } }} onClick={() => tap(id)} className={cx("rounded px-1.5 py-0.5 text-left", picked === id ? "bg-brand text-white" : "bg-card hover:bg-brand-soft")}>{nm(id)} <span className="text-xs opacity-70 tabular-nums">{eloOf(id)}</span></button>
+                  ))}
+                </span>
+                <span className="ml-auto tabular-nums text-xs text-ink-2">{tm.reduce((x, id) => x + eloOf(id), 0)}</span>
+                {pools > 1 && <select value={g} onChange={(e) => moveTeam(i, Number(e.target.value))} aria-label={`Poule de l’équipe ${POOL_NAMES[i]}`} className="text-xs rounded border border-line px-0.5">{Array.from({ length: pools }, (_, k) => <option key={k} value={k}>P{k + 1}</option>)}</select>}
+              </div>
+            )))}
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
