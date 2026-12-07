@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/session-server";
 import { inPreview, PREVIEW_READ_ONLY } from "@/lib/preview";
 import { BM_FREE, BM_WITNESSES_NEEDED, mustSign, recentDuel, recentTwin, checkLiveSets, checkSets, isOfficial, matchState, readSets, sameSets, setsText, trimLiveSets, type BmKind, type BmMatch, type BmRole, type BmSet } from "@/lib/badminton";
-import { BM_RESULT_KINDS, BM_STAFF_ROLES, sessionSport, sessionEndMs, activeTournament, handicapSamples, loadTournamentMatches, badmintonRoster, freeRoster, loadEloBoard, loadMatch, loadMatches, loadTournaments, peopleOf, pupilWindowOpen, studentInSession, type EloBoard } from "@/lib/badminton-server";
+import { BM_RESULT_KINDS, BM_STAFF_ROLES, sessionSport, sessionEndMs, activeTournament, handicapSamples, loadTournamentMatches, badmintonRoster, freeRoster, loadEloBoard, loadMatch, loadMatches, loadScoutingMatches, loadTournaments, peopleOf, pupilWindowOpen, studentInSession, type EloBoard } from "@/lib/badminton-server";
 import { type PairRule, HANDICAP_ELO_PER_POINT, TOUR_KINDS, calibrateHandicap, checkManualPools, makeManualPools, handicapFor, playersNow, lateBracketSeat, latePool, makePlayers, pairKey, pendingPairing, readGone, readLate, readTeamSettings, readTourKind, readTourSettings, ruleFor, POOL_NAMES, DUO_POINTS, DUO_POOL_SIZE, DUO_POOL_SIZES } from "@/lib/badminton-tournament";
 import { checkTeams, coachOf, makeDuoTeams, makeTeams, planDuoLate, planDuoLeave, pendingTeamGuest, pendingTeamPairing, readyState, renfortCallFor, runningTimer, subCandidates, teamPlayers, teamsOf } from "@/lib/badminton-teams";
 import { readTheme, sessionTheme, type BmTheme } from "@/lib/badminton-themes";
@@ -215,6 +215,7 @@ export async function recordMatchAction(sessionId: string, input: { playerAId?: 
     if (repeat) await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "REMATCH", authorId: c.userId, role, sets: null, at: Temporal.Now.instant().add({ milliseconds: 1 }) });
     return m;
   });
+  await closeObservations(sid, a, b); // fin automatique du scouting de ce match (07/12)
   const err = await askWitnesses(c, match.id, a, b, role, input.witnessIds);
   done(sid);
   return err ? { error: `Match enregistré, mais : ${err}` } : { ok: true, matchId: match.id };
@@ -1269,15 +1270,28 @@ export async function giveTipsAction(matchId: string, raw: { playerId: string; i
   return { ok: true };
 }
 
+// Scouting (07/12, Sartay : « le scout doit pouvoir mettre fin a son scouting ») : une OBSERVATION se termine toujours, quel que
+// soit son score (indicatif, meme 0-0 : arrive en cours de match, match arrete). Un VRAI match qui recoit son score termine les
+// observations en cours sur ces deux joueurs (closeObservations).
 export async function finishLiveMatchAction(matchId: string, rawSets: BmSet[]): Promise<BmResult> {
   const x = await liveCtx(matchId);
   if ("error" in x) return x;
   const raw = readSets(rawSets);
   if (!raw) return { error: "Score illisible." };
+  const obs = x.m.events.some((e) => e.kind === "SCOUTING");
   const sets = trimLiveSets(raw);
-  const bad = checkSets(sets);
+  const bad = obs ? checkLiveSets(sets) : checkSets(sets);
   if (bad) return { error: bad };
   await addEvent(x.m.id, x.m.sessionId, "SCORE", x.c.userId, x.c.staff ? "STAFF" : "REFEREE", sets);
+  if (!obs) await closeObservations(x.m.sessionId, x.m.playerAId, x.m.playerBId);
   done(x.m.sessionId);
   return { ok: true };
+}
+// Fin automatique du scouting (Sartay 07/12 : « si le match est cloture par l'arbitre, il faut y mettre fin logiquement ») :
+// les observations EN COURS de la seance sur ces deux joueurs sont terminees avec le score qu'elles avaient (leurs impacts et
+// fiches restent ; une ligne SCORE au nom du scout, comme s'il avait touche « Fin »).
+async function closeObservations(sessionId: string | null, a: string, b: string) {
+  if (!sessionId || sessionId === BM_FREE) return;
+  const open = (await loadScoutingMatches(sessionId)).filter((m) => ((m.playerAId === a && m.playerBId === b) || (m.playerAId === b && m.playerBId === a)) && matchState(m).status === "LIVE");
+  for (const m of open) await addEvent(m.id, sessionId, "SCORE", m.createdById, m.events.find((e) => e.kind === "SCOUTING")?.role ?? "REFEREE", trimLiveSets(matchState(m).sets ?? [[0, 0]]));
 }

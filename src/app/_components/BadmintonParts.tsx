@@ -281,6 +281,14 @@ export function LiveBoard({ matchId, aName, bName, initialSets, initialTarget, r
   // 0 (« sans limite ») est un objectif de tournoi valable : match au temps (24/11).
   const [target, setTarget] = useState<number>(() => { if (initialTarget !== undefined && BM_TARGETS.includes(initialTarget as never)) return initialTarget; try { const raw = localStorage.getItem("reps_bm_target"); const t = raw === null ? NaN : Number(raw); return BM_TARGETS.includes(t as never) ? t : 21; } catch { return 21; } });
   const [error, setError] = useState("");
+  // Fin du scouting (Sartay 07/12 : « certains eleves se plaignent de ne pas pouvoir mettre fin a leur scouting ; si le match est
+  // cloture par l'arbitre, il faut y mettre fin ») : l'observation a ete terminee (le vrai match a recu son score) ou annulee →
+  // on le dit au scout et on ferme son tableau (ses impacts sont enregistres).
+  useEffect(() => {
+    if (!scouting || !/plus en direct|a été annulé/.test(error)) return;
+    alert(/annulé/.test(error) ? "Ce scouting a été annulé." : "Le match est terminé : ton scouting est enregistré.");
+    onClose();
+  }, [error, scouting, onClose]);
   const [saving, setSaving] = useState(false);
   const [finishing, startFinish] = useTransition();
   const latest = useRef(sets);
@@ -479,7 +487,7 @@ Ton observation est enregistrée telle quelle (score noté : ${score}). C'est no
       </div>
       <div className="grid grid-cols-2 gap-2">
         <button type="button" onClick={nextSet} disabled={finishing || sets.length >= BM_MAX_SETS || fresh} className={btn.ghost}>Set suivant ›</button>
-        <button type="button" onClick={finish} disabled={finishing || sets.every(([a, b]) => a + b === 0)} className={btn.success}>{finishing ? "Enregistrement…" : scouting ? "🏁 Fin du scouting" : "🏁 Fin du match"}</button>
+        <button type="button" onClick={finish} disabled={finishing || (!scouting && sets.every(([a, b]) => a + b === 0))} className={btn.success}>{finishing ? "Enregistrement…" : scouting ? "🏁 Fin du scouting" : "🏁 Fin du match"}</button>
       </div>
       <div className="flex flex-wrap gap-1.5">
         {sets.length > 1 && <button type="button" onClick={dropSet} disabled={finishing} className={btn.smGhost}>← Retirer ce set</button>}
@@ -673,7 +681,7 @@ Ton observation est enregistrée telle quelle (score noté : ${score}). C'est no
         <div className="shrink-0 bg-card border-t border-line px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-stretch gap-1.5">
           <button type="button" disabled={finishing || !impacts.length} onClick={undoLast} className={cx(btn.ghost, "flex-1 min-w-0 px-2 whitespace-normal leading-tight border-2 border-accent font-extrabold")}>↶ Annuler le dernier impact</button>
           <button type="button" onClick={() => setMore(true)} className={cx(btn.ghost, "shrink-0 font-black")} aria-label="Plus : sets, point sans impact, corrections, aide">⋯</button>
-          <button type="button" onClick={finish} disabled={finishing || sets.every(([a, b]) => a + b === 0)} className={cx(btn.success, "shrink-0")}>{finishing ? "…" : "🏁 Fin"}</button>
+          <button type="button" onClick={finish} disabled={finishing || (!scouting && sets.every(([a, b]) => a + b === 0))} className={cx(btn.success, "shrink-0")}>{finishing ? "…" : "🏁 Fin"}</button>
         </div>
       </>
     );
