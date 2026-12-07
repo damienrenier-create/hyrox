@@ -60,6 +60,7 @@ export type DuoCardData = {
   partner: string; role: "play" | "scout" | "ref" | null; left: boolean; oppTeam: { letter: string; names: string } | null;
   now: { n: number; a: BmPersonRef; b: BmPersonRef; target: BmPersonRef; scout: string; ref: string; status: PairingStatus; court?: string | null; liveId: string | null; myLive: boolean } | null;
   steps: DuoStep[]; scoutObs: { id: string; sets: BmSet[]; focus: 0 | 1 | null } | null;
+  then?: number | null; // ensuite, grand tableau individuel en `then` points (07/12)
 };
 // scout (24/11) : le terrain et les couches de cet eleve quand il arbitre en direct ; scoutable (null = scouting verrouille pour lui, 26/11) : les matchs de la seance
 // qu'il peut observer pour remplir la fiche technique d'un joueur.
@@ -454,6 +455,7 @@ function DuoNow({ t, team, duo, canPlay, onPlay, act }: { t: TourCardData; team:
       {duo.oppTeam && !team.held && <p className="text-sm">{team.roundLabel} · contre l&apos;équipe <b>{duo.oppTeam.letter}</b> ({duo.oppTeam.names})</p>}
       <div className="rounded-xl border-2 border-brand bg-card px-3 py-2">{head}</div>
       {act?.err && <p className={ui.alertErr}>{act.err}</p>}
+      {duo.then && !duo.left && !n && <p className={ui.hint}>🏸 <b>Ensuite : grand tableau individuel en {duo.then} points.</b> Il commencera tout seul quand toutes les rencontres seront jouées.</p>}
       {nextPlay && duo.role !== "play" && !duo.left && <p className={ui.hint}>Ensuite, ton match : n°{nextPlay.n} contre <b>{nextPlay.theirs}</b>.</p>}
       {duo.steps.length > 0 && (
         <details open>

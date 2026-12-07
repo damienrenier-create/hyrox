@@ -84,7 +84,7 @@ function renfortSide(m: BmMatch): "A" | "B" | null {
 }
 
 // ===== Tournois (Sartay 09/11, regles dans src/lib/badminton-tournament.ts) =====
-export type BmTournament = { id: string; sessionId: string | null; kind: TourKind; label: string; settings: TourSettings; createdAt: number; closedAt: number | null; players: TourPlayer[] };
+export type BmTournament = { id: string; sessionId: string | null; kind: TourKind; label: string; settings: TourSettings; createdAt: number; closedAt: number | null; players: TourPlayer[]; createdById?: string };
 // Les tournois d'une seance (`sessionId`), ou tous ceux qui ne sont pas clos (`null`, pour les continuer ailleurs).
 export async function loadTournaments(sessionId: string | null): Promise<BmTournament[]> {
   const rows = sessionId ? await db.orm.public.BadmintonTournament.where({ sessionId }).all() : await db.orm.public.BadmintonTournament.where((t) => t.cancelledAt.isNull()).all();
@@ -99,6 +99,7 @@ export async function loadTournaments(sessionId: string | null): Promise<BmTourn
       settings: readTourSettings(r.settings, readTourKind(r.kind)),
       createdAt: toMs(r.createdAt),
       closedAt: r.cancelledAt ? toMs(r.cancelledAt) : null,
+      createdById: r.createdById,
       players: players.filter((p) => p.tournamentId === r.id).map((p) => ({ studentId: p.studentId, pool: p.pool, seed: p.seed, elo: p.elo, ...(readLate(r.settings).includes(p.studentId) ? { late: true } : {}), ...(readGone(r.settings).includes(p.studentId) ? { gone: true } : {}) })),
     }))
     .sort((a, b) => b.createdAt - a.createdAt);

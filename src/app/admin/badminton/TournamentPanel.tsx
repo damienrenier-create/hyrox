@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { COURT_COUNTS } from "@/lib/badminton-courts";
-import { DUO_POINTS, DUO_POOL_SIZE, DUO_POOL_SIZES, type DuoMix, HANDICAP_ELO_PER_POINT, POOL_NAMES, autoHandicap, TEAM_COUNTS, TEAM_GROUPS, TEAM_MINUTES, TOUR_CAPS, TOUR_ELO_PER_POINT, TOUR_KINDS, TOUR_POINTS, TOUR_POOL_COUNTS, TOUR_POOL_SIZES, bracketSize, calibrationText, groupsOfPlayers, handicapOf, makePlayers, pairKey, readTourSettings, reconcileGroups, seedOrder, type Bracket, type BracketPairing, type HandicapCalibration, type TeamDraw, type TeamFormat, type TeamMode, type TourKind, type TourPairing, type TourPlayer, type TourPool, type TourSettings } from "@/lib/badminton-tournament";
+import { DUO_POINTS, DUO_THEN_POINTS, DUO_POOL_SIZE, DUO_POOL_SIZES, type DuoMix, HANDICAP_ELO_PER_POINT, POOL_NAMES, autoHandicap, TEAM_COUNTS, TEAM_GROUPS, TEAM_MINUTES, TOUR_CAPS, TOUR_ELO_PER_POINT, TOUR_KINDS, TOUR_POINTS, TOUR_POOL_COUNTS, TOUR_POOL_SIZES, bracketSize, calibrationText, groupsOfPlayers, handicapOf, makePlayers, pairKey, readTourSettings, reconcileGroups, seedOrder, type Bracket, type BracketPairing, type HandicapCalibration, type TeamDraw, type TeamFormat, type TeamMode, type TourKind, type TourPairing, type TourPlayer, type TourPool, type TourSettings } from "@/lib/badminton-tournament";
 import { MONEY_CLOSE_GAP, MONEY_WIN_BONUS, makeDuoTeams, makeTeams, planDuoNext, moneyLabel, readyState, reconcileTeams, scaledText, subCandidates, type Rencontre, type TeamCompose, type TeamPairing, type TeamsState } from "@/lib/badminton-teams";
-import { addLatePlayerAction, closeTournamentAction, createTournamentAction, duoNextAction, moveTournamentAction, setPlayerGoneAction, setPlayersGoneAction, setTeamSubAction, setTournamentRuleAction, teamTimerAction } from "@/app/eleve/badminton-actions";
+import { addLatePlayerAction, closeTournamentAction, createTournamentAction, duoNextAction, moveTournamentAction, setDuoThenAction, setPlayerGoneAction, setPlayersGoneAction, setTeamSubAction, setTournamentRuleAction, teamTimerAction } from "@/app/eleve/badminton-actions";
 import { btn, cx, ui } from "@/lib/ui";
 import { StudentName } from "../../_components/StudentName";
 import { Countdown } from "../../_components/BadmintonParts";
@@ -77,6 +77,8 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
   const [duoPool, setDuoPool] = useState<number>(DUO_POOL_SIZE);
   const [duoMix, setDuoMix] = useState<DuoMix>("LEVEL");
   const [duoFinal, setDuoFinal] = useState(false);
+  // Ensuite (07/12) : grand tableau individuel lance tout seul a la fin des rencontres (0 = rien) ; 11 points par defaut.
+  const [duoThen, setDuoThen] = useState<number>(DUO_THEN_POINTS);
   const [duoLayout, setDuoLayout] = useState<{ key: string; teams: string[][]; groups: number[] } | null>(null);
   // Composition (30/11) : « chaque duel serre » (tranches en serpent + ELO de forme + inconnus repartis) par defaut.
   const [teamCompose, setTeamCompose] = useState<TeamCompose>("DUELS");
@@ -150,7 +152,7 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
     start(async () => {
       const pools = kind !== "BRACKET" && !isTeams && !isDuo && layout ? groups.filter((p) => p.length) : undefined;
       const teams = isTeams ? teamGroupsList.filter((g) => g.length) : undefined;
-      const res = await createTournamentAction(sessionId, { kind, playerIds: [...selected], poolSize, poolCount, sets: settings.sets, points, eloPerPoint, deuce, cap: settings.cap, pools, ...(teams ? { teams, coaches: teams.map(coachOfGroup), compose: teamLayout ? "MANUAL" : teamCompose, team: { count: teams.length, format: teamFormat, groups: teamGroups, mode: teamMode, minutes, draw, moneyTime } } : {}), ...(isDuo ? { duo: { poolSize: duoPool, mix: duoMix, final: duoFinal, ...(duoManual ? { teams: duoPlan.teams, groups: duoPlan.groups } : {}) } } : {}) });
+      const res = await createTournamentAction(sessionId, { kind, playerIds: [...selected], poolSize, poolCount, sets: settings.sets, points, eloPerPoint, deuce, cap: settings.cap, pools, ...(teams ? { teams, coaches: teams.map(coachOfGroup), compose: teamLayout ? "MANUAL" : teamCompose, team: { count: teams.length, format: teamFormat, groups: teamGroups, mode: teamMode, minutes, draw, moneyTime } } : {}), ...(isDuo ? { duo: { poolSize: duoPool, mix: duoMix, final: duoFinal, then: duoThen, ...(duoManual ? { teams: duoPlan.teams, groups: duoPlan.groups } : {}) } } : {}) });
       if ("error" in res) { setError(res.error); return; }
       router.refresh();
     });
@@ -253,6 +255,16 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
             <input type="checkbox" className={cx(ui.check, "mt-0.5")} checked={duoFinal} onChange={(e) => setDuoFinal(e.target.checked)} />
             <span className="text-sm"><b>🏆 Finale</b> : quand toutes les poules sont finies, les deux meilleurs premiers de poule se rencontrent. Sans finale, le tournoi s&apos;arrête à la fin des poules. Dans les deux cas, chaque équipe a son classement.</span>
           </label>
+        )}
+        {isDuo && (
+          <div className="flex items-start gap-2 max-w-md">
+            <input type="checkbox" id="duo-then" className={cx(ui.check, "mt-0.5")} checked={duoThen > 0} onChange={(e) => setDuoThen(e.target.checked ? DUO_THEN_POINTS : 0)} />
+            <span className="text-sm">
+              <label htmlFor="duo-then"><b>🏸 Ensuite, grand tableau individuel</b></label>
+              {duoThen > 0 && <> en <select value={duoThen} onChange={(e) => setDuoThen(Number(e.target.value))} className="text-sm rounded border border-line px-1 py-0.5 bg-white" aria-label="Points du grand tableau">{TOUR_POINTS.map((n) => <option key={n} value={n}>{n} points</option>)}</select></>}
+              {" "}: quand toutes les rencontres sont jouées, le tournoi se clôt (il reste consultable) et un grand tableau se lance tout seul avec les mêmes élèves (têtes de série selon l&apos;ELO, 1 set, classement de tout le monde).
+            </span>
+          </div>
         )}
         {kind !== "BRACKET" && !isTeams && !isDuo && (
           <div>
@@ -609,6 +621,7 @@ function TournamentBoard({ t, closed = false, candidates = [] }: { t: TourView; 
       </div>
       {!closed && timed && t.teams && <TeamTimerPanel t={t} />}
       {!closed && duo && t.teams && <DuoNextButton t={t} st={t.teams} />}
+      {!closed && duo && <DuoThenToggle t={t} />}
       {!closed && (
         <div className={`${ui.cardPad} space-y-1`}>
           <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -737,6 +750,35 @@ function DuoNextButton({ t, st }: { t: TourView; st: TeamsState }) {
       </div>
       {msg && <p className={msg.ok ? ui.alertOk : ui.alertErr}>{msg.text}</p>}
       <p className={ui.hint}>Les équipes qui ont fini se rencontrent tout de suite, chacune avec l&apos;équipe libre la plus proche de son niveau qu&apos;elle n&apos;a pas encore rencontrée, sans attendre les autres. Mêmes règles (4 matchs, scout, arbitre, handicap) ; les points s&apos;ajoutent au classement. Vous pouvez relancer à chaque fois que des équipes ont fini.</p>
+    </div>
+  );
+}
+
+// ENSUITE, un grand tableau (07/12) : demande au lancement, modifiable pendant le tournoi (src/lib/badminton-chain.ts).
+function DuoThenToggle({ t }: { t: TourView }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [error, setError] = useState("");
+  const then = t.settings.team?.duoThen ?? null;
+  const set = (points: number | null) => { setError(""); start(async () => { const r = await setDuoThenAction(t.id, points); if ("error" in r) setError(r.error); else router.refresh(); }); };
+  return (
+    <div className={`${ui.cardPad} space-y-1`}>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        {then ? (
+          <>
+            <span>🏸 <b>Ensuite : grand tableau individuel</b> en</span>
+            <select value={then.points} disabled={pending} onChange={(e) => set(Number(e.target.value))} className="text-sm rounded border border-line px-1 py-0.5 bg-white" aria-label="Points du grand tableau">{TOUR_POINTS.map((n) => <option key={n} value={n}>{n} points</option>)}</select>
+            <span className={ui.hint}>lancé tout seul quand toutes les rencontres seront jouées (une suite le fait attendre).</span>
+            <button type="button" disabled={pending} onClick={() => set(null)} className={btn.smGhost}>Ne pas l&apos;enchaîner</button>
+          </>
+        ) : (
+          <>
+            <span className={ui.hint}>Rien ne suit ce tournoi.</span>
+            <button type="button" disabled={pending} onClick={() => set(DUO_THEN_POINTS)} className={btn.smGhost}>🏸 Enchaîner un grand tableau en {DUO_THEN_POINTS} points</button>
+          </>
+        )}
+      </div>
+      {error && <p className={ui.alertErr}>{error}</p>}
     </div>
   );
 }

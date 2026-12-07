@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session-server";
 import { db } from "@/lib/db";
+import { chainAfterDuo } from "@/lib/badminton-chain";
 import { activeTournament, badmintonRoster, loadSessionMatches, loadPlayerScouting, loadScoutConfigs, loadTournamentMatches, loadTournaments, peopleOf, pickerRef, pupilWindowOpen, selfEvalEnd, selfEvalGate, selfEvalOpen, sessionEndMs, studentInSession, BM_STAFF_ROLES } from "@/lib/badminton-server";
 import { BM_SELF_EVAL_DAYS, selfEvalTiming, timingComment } from "@/lib/self-eval-timing";
 import { AfterMatchPrompt, FormeQuick } from "./SelfEvalPrompts";
@@ -59,7 +60,9 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
 
   // Observations de scouting (26/11) : pas des matchs ; seulement pour le scouting et son analyse. Une seule lecture des matchs
   // de la seance, en meme temps que la liste et les tournois (01/12, rapidite).
-  const [{ matches, scouting: scoutingObs }, roster, tours] = await Promise.all([loadSessionMatches(sessionId), badmintonRoster(session), loadTournaments(sessionId)]);
+  const [{ matches, scouting: scoutingObs }, roster, tours0] = await Promise.all([loadSessionMatches(sessionId), badmintonRoster(session), loadTournaments(sessionId)]);
+  // Equipes de 2 suivies d'un grand tableau (07/12) : il se lance tout seul quand toutes les rencontres sont jouees.
+  const tours = (await chainAfterDuo(session, tours0)) ? await loadTournaments(sessionId) : tours0;
   const people = await peopleOf(matches, roster.map((p) => p.id));
   const ref = (id: string): BmPersonRef => { const p = people.get(id); return { id, name: p?.name ?? "?", className: p?.className ?? null }; };
   const views = matches.map((m) => viewOf(m, me.id, false, ref));
@@ -127,6 +130,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
             return { n: p.duo?.n ?? 0, ours: tref(ours).name, theirs: tref(theirs).name, status: p.status, score: sets ? sets.map(([s1, s2]) => `${s1}-${s2}`).join(" ") : null, pts: (dm.side === 0 ? p.pts : [p.pts[1], p.pts[0]]) as [number, number], scout: p.duo ? tref(p.duo.scout).name : "", ref: p.duo ? tref(p.duo.ref).name : "", mine: roleOf(p), now: p === cur };
           }) : [],
           scoutObs: null as { id: string; sets: BmSet[]; focus: 0 | 1 | null } | null,
+          then: tour.settings.team?.duoThen?.points ?? null,
         };
       })() : undefined;
       const ts = tour.settings.team!;

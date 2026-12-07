@@ -353,7 +353,7 @@ export async function attestMatchAction(matchId: string, saw: boolean): Promise<
 // poules calculees par l'ELO. Poules et championnat seulement (pas le grand tableau).
 // Tournoi par equipes (24/11) : `teams` = les joueurs de chaque equipe (dans l'ordre A, B…) tels que le prof les a vus ou
 // modifies, `coaches` = le coach de chaque equipe (null : sa tete de serie), `team` = format, jeu au score ou au temps, etc.
-export async function createTournamentAction(sessionId: string, input: { kind: string; playerIds: string[]; poolSize: number; poolCount?: number; sets: number; points: number; eloPerPoint?: number; deuce?: boolean; cap?: number; pools?: string[][]; teams?: string[][]; coaches?: (string | null)[]; compose?: string; team?: { count?: number; format?: string; groups?: number; mode?: string; minutes?: number; draw?: string; moneyTime?: boolean }; duo?: { poolSize?: number; mix?: string; final?: boolean; teams?: string[][]; groups?: number[] } }): Promise<BmResult> {
+export async function createTournamentAction(sessionId: string, input: { kind: string; playerIds: string[]; poolSize: number; poolCount?: number; sets: number; points: number; eloPerPoint?: number; deuce?: boolean; cap?: number; pools?: string[][]; teams?: string[][]; coaches?: (string | null)[]; compose?: string; team?: { count?: number; format?: string; groups?: number; mode?: string; minutes?: number; draw?: string; moneyTime?: boolean }; duo?: { poolSize?: number; mix?: string; final?: boolean; teams?: string[][]; groups?: number[]; then?: number } }): Promise<BmResult> {
   const c = await context(sessionId);
   if ("error" in c) return c;
   if (!c.staff) return { error: "Réservé aux profs." };
@@ -462,7 +462,7 @@ async function createDuoTournament(c: Ctx, sessionId: string, chosen: string[], 
   const duoGroup = Object.fromEntries(teams.map((_, i) => [POOL_NAMES[i], groups[i]]));
   const points = readTourSettings({ points: input.points ?? DUO_POINTS }, "TEAMS").points;
   const cal = calibrateHandicap(handicapSamples(board), points);
-  const team = readTeamSettings({ count: teams.length, format: "LEAGUE", groups: nGroups, mode: "POINTS", scoring: "ELO", draw: "HALF", duo: true, duoGroup, duoMix: mix, duoFinal: d.final === true && nGroups > 1 });
+  const team = readTeamSettings({ count: teams.length, format: "LEAGUE", groups: nGroups, mode: "POINTS", scoring: "ELO", draw: "HALF", duo: true, duoGroup, duoMix: mix, duoFinal: d.final === true && nGroups > 1, duoThen: Number(d.then) > 0 ? { points: Number(d.then) } : null });
   const settings = readTourSettings({ sets: input.sets, points, deuce: input.deuce, cap: input.cap, eloPerPoint: cal?.eloPerPoint ?? HANDICAP_ELO_PER_POINT, calibration: cal, team }, "TEAMS");
   const day = new Date().toLocaleDateString("fr-BE", { day: "2-digit", month: "2-digit", timeZone: "Europe/Brussels" });
   const t = await db.transaction(async (tx) => {
@@ -497,6 +497,24 @@ export async function duoNextAction(tournamentId: string): Promise<BmResult> {
   await db.orm.public.BadmintonTournament.where({ id: t.id }).update({ settings: JSON.parse(JSON.stringify({ ...cur, team })) });
   done(row.sessionId);
   return { ok: true, info: `Suite ${n} : ${plan.pairs.map((p) => `équipe ${p.x} – équipe ${p.y}`).join(", ")}.${plan.waiting.length ? ` En attente : équipe${plan.waiting.length > 1 ? "s" : ""} ${plan.waiting.join(", ")}.` : ""}` };
+}
+
+// ENSUITE, un grand tableau (Sartay 07/12) : le prof peut, pendant le tournoi, demander (points) ou retirer (null) le grand
+// tableau individuel qui se lance tout seul quand toutes les rencontres sont jouees (src/lib/badminton-chain.ts).
+export async function setDuoThenAction(tournamentId: string, points: number | null): Promise<BmResult> {
+  const row = await db.orm.public.BadmintonTournament.where({ id: tournamentId }).first();
+  if (!row || !row.sessionId || row.cancelledAt) return { error: "Ce tournoi est introuvable ou clos." };
+  const c = await context(row.sessionId);
+  if ("error" in c) return c;
+  if (!c.staff) return { error: "Réservé aux profs." };
+  const cur = (row.settings ?? {}) as Record<string, unknown>;
+  const team0 = (cur.team ?? {}) as Record<string, unknown>;
+  if (team0.duo !== true) return { error: "Ce n'est pas un tournoi « Équipes de 2 »." };
+  const then = points === null ? null : readTeamSettings({ duoThen: { points } }).duoThen;
+  if (points !== null && !then) return { error: "Nombre de points inconnu." };
+  await db.orm.public.BadmintonTournament.where({ id: row.id }).update({ settings: JSON.parse(JSON.stringify({ ...cur, team: { ...team0, duoThen: then } })) });
+  done(row.sessionId);
+  return { ok: true };
 }
 
 // Chrono du tournoi par equipes au temps (24/11, Sartay : « tous les matchs commencent en meme temps et finissent en meme

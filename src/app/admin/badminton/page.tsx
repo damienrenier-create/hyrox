@@ -13,6 +13,7 @@ import { VOTE_NONE, latestVotes, readCoachVotes, tallyVotes, votesReceived } fro
 import { noteIcon } from "@/lib/student-notes";
 import { TOUR_POINTS, bracketOf, calibrateHandicap, formatText, liveRuleOf, playersNow, poolsOf } from "@/lib/badminton-tournament";
 import { teamFormatText, teamsOf } from "@/lib/badminton-teams";
+import { chainAfterDuo } from "@/lib/badminton-chain";
 import { sessionTheme } from "@/lib/badminton-themes";
 import { readScoutConfig, scoutTargetOf, sessionScoutRows, studentOwnLayer } from "@/lib/badminton-scout";
 import { ELO_START, eloUnsure, formElo } from "@/lib/badminton-elo";
@@ -193,7 +194,9 @@ export default async function AdminBadmintonPage({ searchParams }: { searchParam
   const elo = eloRows(board, classes.length > 0 && classes.every((c) => isTestClass(c)), pkGroup?.ids);
   // Tournois (09/11) : participants proposes = les eleves de la seance (coches : ceux qui y ont deja joue ou arbitre). Les
   // matchs d'un tournoi se lisent toutes seances confondues (il peut se continuer au cours suivant).
-  const tours = await loadTournaments(session.id);
+  let tours = await loadTournaments(session.id);
+  // Equipes de 2 suivies d'un grand tableau (07/12) : il se lance tout seul quand toutes les rencontres sont jouees.
+  if (await chainAfterDuo(session, tours)) tours = await loadTournaments(session.id);
   const present = new Set(matches.flatMap((m) => [m.playerAId, m.playerBId, m.createdById]));
   // Eleves de 1P rattaches a ces classes (ils y ont deja joue) : proposes et coches comme les eleves de la classe.
   const oneP = roster.filter((p) => !p.staff && isOnePClass(p.className));
