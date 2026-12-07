@@ -260,6 +260,42 @@ export const BM_ADVANCE = "font-extrabold text-red-600 dark:text-red-400";
 // headStart (26/11 soir) : points d'avance de la contrainte « handicap » de la lecon ; bets : les mises des deux joueurs,
 // a annoncer avant le premier point (Sartay : « la mise est secrete jusqu'a ce que l'arbitre lance le match ; il peut
 // ensuite l'annoncer avant le debut du match »).
+// PLEIN ECRAN SUR IPHONE (07/12, Noa Lallemand : « le terrain ne s'affiche pas en entier » sur son iPhone) : un iPhone ZOOME
+// quand on touche un champ ecrit en petit (nom, code PIN) et garde ce zoom d'une page a l'autre ; le plein ecran du scouting ne
+// defile pas, une partie du terrain sortait donc de l'ecran. Ici : (1) le zoom revient a 1 a l'ouverture (viewport
+// maximum-scale=1 un court instant, puis le zoom a deux doigts redevient possible) ; (2) la page derriere ne defile plus (les
+// barres de Safari ne bougent plus) ; (3) le cadre suit la partie VISIBLE de l'ecran (visualViewport), meme s'il reste zoome.
+function useVisibleBox(on: boolean): React.CSSProperties | null {
+  const [box, setBox] = useState<React.CSSProperties | null>(null);
+  useEffect(() => {
+    if (!on || typeof window === "undefined") return;
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+    const before = meta?.getAttribute("content") ?? null;
+    if (meta && before && !/maximum-scale/.test(before)) meta.setAttribute("content", `${before}, maximum-scale=1`);
+    const restore = setTimeout(() => { if (meta && before !== null) meta.setAttribute("content", before); }, 500);
+    const html = document.documentElement, body = document.body;
+    const prev = [html.style.overflow, body.style.overflow];
+    html.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    const v = window.visualViewport;
+    let raf = 0;
+    const update = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (v) setBox({ top: v.offsetTop, left: v.offsetLeft, width: v.width, height: v.height }); }); };
+    update();
+    v?.addEventListener("resize", update);
+    v?.addEventListener("scroll", update);
+    return () => {
+      clearTimeout(restore);
+      cancelAnimationFrame(raf);
+      if (meta && before !== null) meta.setAttribute("content", before);
+      html.style.overflow = prev[0];
+      body.style.overflow = prev[1];
+      v?.removeEventListener("resize", update);
+      v?.removeEventListener("scroll", update);
+    };
+  }, [on]);
+  return box;
+}
+
 export function LiveBoard({ matchId, aName, bName, initialSets, initialTarget, rule, theme = null, scout = null, scouting = false, headStart = null, bets = null, focus = null, onClose }: { focus?: 0 | 1 | null; matchId: string; aName: string; bName: string; initialSets: BmSet[] | null; initialTarget?: number; rule?: LiveRule; theme?: BmTheme | null; scout?: LiveScout | null; scouting?: boolean; headStart?: BmSet | null; bets?: BmBets | null; onClose: () => void }) {
   const router = useRouter();
   const [sets, setSets] = useState<BmSet[]>(() => (initialSets && initialSets.length ? initialSets.map(([a, b]) => [a, b] as BmSet) : [[0, 0]]));
@@ -268,6 +304,7 @@ export function LiveBoard({ matchId, aName, bName, initialSets, initialTarget, r
   const [flip, setFlip] = useState(false); // scouting : les joueurs ont change de cote
   const [more, setMore] = useState(false); // scouting : le panneau « ⋯ » (sets, corrections, aide)
   const [touched, setTouched] = useState(false); // scouting : l'aide du milieu du terrain disparait au premier toucher
+  const visible = useVisibleBox(!!scout); // plein ecran du scouting : la partie visible de l'ecran (iPhone zoome, 07/12)
   // Impacts notes sur cet ecran (26/11 : « annuler la derniere frappe ; appui long sur un impact pour l'annuler ou donner des
   // infos ») : repere du journal (A en haut) ; add = points donnes ; set = set ou il a compte ; id = sa ligne RALLY (promesse).
   const [impacts, setImpacts] = useState<{ k: number; x: number; y: number; w: 0 | 1; add: [number, number]; set: number; how?: RallyHow; stroke?: string; end?: string }[]>([]);
@@ -557,7 +594,7 @@ Ton observation est enregistrée telle quelle (score noté : ${score}). C'est no
     const howText = (how: RallyHow, w: 0 | 1) => (how === "WIN" ? `✅ Gagné par ${names[w]}` : `${howInfo(how).emoji} ${howInfo(how).name} (${names[1 - w]})`);
     const hasHead = head[0] > 0 || head[1] > 0;
     const undoLast = () => { const l = impacts[impacts.length - 1]; if (l) undoImpact(l.k); };
-    const shell = (content: React.ReactNode) => (typeof document === "undefined" ? null : createPortal(<div className="fixed inset-0 z-[70] bg-paper flex flex-col overflow-hidden overscroll-none">{content}</div>, document.body));
+    const shell = (content: React.ReactNode) => (typeof document === "undefined" ? null : createPortal(<div className="fixed inset-0 z-[70] bg-paper flex flex-col overflow-hidden overscroll-none" style={visible ? { ...visible, right: "auto", bottom: "auto", transform: "translateZ(0)" } : undefined}>{content}</div>, document.body));
     return shell(
       <>
         {menu && (

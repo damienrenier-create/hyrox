@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+/* iPhone (07/12) : Safari ZOOME quand on touche un champ ecrit en moins de 16 px (nom, code PIN, recherche) et garde ce zoom ;
+   le plein ecran du scouting sortait alors en partie de l'ecran. Sur iPhone / iPad seulement, ces champs passent a 16 px. */
+@supports (-webkit-touch-callout: none) {
+  input.text-sm, input.text-xs, select.text-sm, select.text-xs, textarea.text-sm, textarea.text-xs { font-size: 16px; }
+}
+
 /*
   DA « terrain clair » : fond papier chaud, cartes blanches, texte encre,
   cobalt = marque / actions principales, orange = accent energie (chrono, badges),
