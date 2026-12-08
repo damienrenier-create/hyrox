@@ -176,7 +176,9 @@ export function makeTeams(entrants: TourEntrant[], count: number, compose: TeamC
 //   3 (E) | X1 – Y2 | Y1 (observe X1)                   | X2
 //   4 (F) | X2 – Y1 | Y2 (observe X2)                   | X1
 // X1 = le meilleur ELO de l'equipe X. Une rencontre se joue sur UN terrain, match apres match (badminton-courts.ts duoCourts).
-export type DuoRoles = { n: 1 | 2 | 3 | 4; scout: string; target: string; ref: string };
+// Poule de 3 equipes (duoTrio, 08/12) : scout et target vides (pas de scout designe), slot = le temps de la poule (1-6),
+// ready = ses deux joueurs ont fini ce qui le precede (voir « POULE DE 3 EQUIPES » dans teamsOf).
+export type DuoRoles = { n: 1 | 2 | 3 | 4; scout: string; target: string; ref: string; slot?: number; ready?: boolean };
 // Poules puis equipes : participants ranges par ELO de forme ; autant de poules que necessaire (poolSize joueurs par poule,
 // 0 = une seule poule ; jamais une poule d'une seule equipe ; poules de tailles equilibrees). LEVEL : poule 1 = les meilleurs,
 // poule 2 les suivants… ; WORLD (« coupe du monde ») : les joueurs sont distribues en serpent entre les poules, chaque poule
@@ -492,10 +494,14 @@ export const MONEY_WIN_BONUS = 20;
 export const moneyLabel = (p: { moneyX?: number; moneyWin?: number }) => (p.moneyWin ? `victoire +${p.moneyWin}` : moneyText(p.moneyX));
 export type RencontreStatus = "todo" | "live" | "done" | "bye" | "wait";
 // scaled (01/12) : points comptes au classement quand la rencontre a plus de duels que `base` (pts x base / duels).
-export type Rencontre = { key: string; round: number; x: string | null | undefined; y: string | null | undefined; stage: string; matches: TeamPairing[]; pts: [number, number]; wins: [number, number]; status: RencontreStatus; winner: "X" | "Y" | "DRAW" | null; begun: number | null; scaled?: { pts: [number, number]; duels: number; base: number } };
+// trio (08/12) : les 3 equipes de sa poule quand elle se joue « a 3 equipes intercalees » (voir teamsOf).
+export type Rencontre = { key: string; round: number; x: string | null | undefined; y: string | null | undefined; stage: string; matches: TeamPairing[]; pts: [number, number]; wins: [number, number]; status: RencontreStatus; winner: "X" | "Y" | "DRAW" | null; begun: number | null; scaled?: { pts: [number, number]; duels: number; base: number }; trio?: string[] };
 // Equipes de 2 (06/12) : les matchs d'une rencontre se jouent dans l'ordre (1 → 4) ; le match en cours = le premier ni joue, ni
 // en direct conteste (duoCurrent).
-export const duoCurrent = (x: Rencontre): TeamPairing | null => x.matches.find((p) => p.status === "todo" || p.status === "live") ?? null;
+// Poule de 3 equipes (08/12) : plusieurs matchs d'une rencontre peuvent se jouer en meme temps (deux terrains) : les matchs en
+// cours = ceux en direct et ceux prets (duoNow) ; duoCurrent = le premier d'entre eux.
+export const duoNow = (x: Rencontre): TeamPairing[] => (x.trio ? x.matches.filter((p) => p.status === "live" || (p.status === "todo" && !!p.duo?.ready)) : x.matches.filter((p) => p.status === "todo" || p.status === "live").slice(0, 1));
+export const duoCurrent = (x: Rencontre): TeamPairing | null => duoNow(x)[0] ?? null;
 export const scaledText = (sc: { duels: number; base: number }) => `ramené à ${sc.base} duels (×${sc.base}/${sc.duels})`;
 export type TeamRound = { n: number; label: string; rencontres: Rencontre[] };
 export type TeamMember = { id: string; seed: number; elo: number; pts: number; played: number; won: number; drawn: number; lost: number; late: boolean; away: boolean };
@@ -847,6 +853,35 @@ export function teamsOf(players: TourPlayer[], matches: BmMatch[], s: TourSettin
       const list = buildRound(per.flatMap((r, g) => (r[n - 1] ?? []).map(([x, y]) => ({ x, y, stage: groups > 1 ? `Poule ${g + 1}` : "", need: false }))), n);
       rounds.push({ n, label: `Ronde ${n}`, rencontres: list });
     }
+    // POULE DE 3 EQUIPES (Sartay 08/12 : « si la poule est composee de 6 personnes, la 3e equipe de 2 doit attendre une eternite
+    // avant de jouer, et les autres poules finissent trop vite ; il faut intercaler les 3 equipes d'une meme poule pour que tout
+    // le monde joue a tour de role, et donner un deuxieme terrain, quitte a sacrifier les scoutings et l'arbitrage ») — tournois
+    // lances depuis (ts.duoTrio). Les 3 rencontres de la poule (R1, R2, R3 : l'ordre des rondes) se jouent par moities, sur deux
+    // terrains : temps 1 = R1 matchs 1 et 2 en meme temps, temps 2 = R2 matchs 1 et 2, temps 3 = R3 matchs 1 et 2, puis temps 4-6
+    // = R1, R2, R3 matchs 3 et 4. L'ordre des matchs de chaque rencontre ne change pas (1 et 2, puis 3 et 4). Chaque equipe joue
+    // deux temps sur trois (au plus un temps d'attente). L'equipe au repos arbitre : son J1 le match 1 (ou 3), son J2 le match 2
+    // (ou 4) ; pas de scout designe (le scouting reste ouvert a tous). Un match est PRET (duo.ready) quand ses deux joueurs ont
+    // fini les matchs des temps d'avant ou ils jouent ou arbitrent (pas besoin d'attendre l'autre terrain).
+    if (ts.duo && ts.duoTrio && sl) for (let g = 0; g < groups; g++) {
+      const trio = letters.filter((l) => groupOf.get(l) === g && !lateL.includes(l));
+      if (trio.length !== 3) continue;
+      const rs = rounds.filter((r) => r.n <= count).flatMap((r) => r.rencontres.filter((x) => !!x.x && !!x.y && trio.includes(x.x) && trio.includes(x.y)));
+      if (rs.length !== 3 || rs.some((x) => x.matches.length !== 4 || x.matches.some((p) => !p.duo))) continue;
+      const items: { p: TeamPairing; slot: number; ids: string[] }[] = [];
+      rs.forEach((x, i) => {
+        x.trio = [...trio];
+        const rest = trio.find((l) => l !== x.x && l !== x.y)!;
+        const o = sl.orig(rest);
+        x.matches.forEach((p, j) => {
+          const slot = j < 2 ? i + 1 : i + 4;
+          const ref = o.length ? sl.holder(rest, o[Math.min(j % 2, o.length - 1)], now) : "";
+          p.duo = { n: p.duo!.n, scout: "", target: "", ref, slot };
+          items.push({ p, slot, ids: [p.a, p.b, ref].filter(Boolean) });
+        });
+      });
+      const finished = (p: TeamPairing) => p.status !== "todo" && p.status !== "live";
+      for (const it of items) it.p.duo!.ready = items.every((q) => q.slot >= it.slot || finished(q.p) || (!q.ids.includes(it.p.a) && !q.ids.includes(it.p.b)));
+    }
     // RATTRAPAGES (06/12 soir) : une equipe arrivee en cours de tournoi (retardataire + prof) rencontre chaque equipe de sa poule,
     // hors des rondes : des qu'elle et son adversaire sont libres et qu'un terrain se libere (badminton-courts.ts duoCourts).
     if (lateL.length) {
@@ -1031,7 +1066,9 @@ export function teamMineOf(st: TeamsState, studentId: string, early?: (a: string
 // terrain : early), le match en cours de cette rencontre et SON role dans ce match (jouer, scouter, arbitrer), et son prochain
 // match a jouer dans la rencontre.
 export type DuoRole = "play" | "scout" | "ref" | null;
-export type DuoMine = { team: TeamRow; round: TeamRound | null; rencontre: Rencontre | null; side: 0 | 1; current: TeamPairing | null; role: DuoRole; next: TeamPairing | null; waiting: boolean; resting: boolean; held: boolean; finished: boolean };
+// Poule de 3 equipes (08/12) : turn = il attend son tour (son prochain match n'est pas encore pret) ; outside = il arbitre une
+// rencontre des deux autres equipes de sa poule.
+export type DuoMine = { team: TeamRow; round: TeamRound | null; rencontre: Rencontre | null; side: 0 | 1; current: TeamPairing | null; role: DuoRole; next: TeamPairing | null; waiting: boolean; resting: boolean; held: boolean; finished: boolean; turn?: boolean; outside?: boolean };
 export function duoMineOf(st: TeamsState, id: string, early?: (a: string, b: string) => boolean): DuoMine | null {
   // Son equipe : celle ou il tient une place maintenant (remplacements, 06/12 soir), sinon celle de son inscription.
   const team = st.teams.find((t) => t.members.some((m) => m.id === id && !m.away)) ?? st.teams.find((t) => t.members.some((m) => m.id === id));
@@ -1047,6 +1084,22 @@ export function duoMineOf(st: TeamsState, id: string, early?: (a: string, b: str
     const role: DuoRole = !current ? null : current.a === id || current.b === id ? "play" : current.duo?.scout === id ? "scout" : current.duo?.ref === id ? "ref" : null;
     return { ...base, round: r, rencontre: x, side, current, role, next };
   };
+  // Poule de 3 equipes (08/12, voir teamsOf) tant qu'elle se joue : son match pret (a jouer), sinon le match pret qu'il arbitre,
+  // sinon une autre rencontre commencee (rattrapage…), sinon son prochain match (il attend son tour).
+  const pool = st.rounds.flatMap((r) => r.rencontres.filter((x) => !!x.trio?.includes(team.letter)).map((x) => ({ r, x })));
+  if (pool.some(({ x }) => open(x))) {
+    const ready = pool.flatMap(({ r, x }) => duoNow(x).map((p) => ({ r, x, p })));
+    const play = ready.find(({ p }) => p.a === id || p.b === id);
+    if (play) return { ...base, round: play.r, rencontre: play.x, side: sideOf(play.x), current: play.p, role: "play", next: play.p };
+    const ref = ready.find(({ p }) => p.duo?.ref === id);
+    if (ref) return { ...base, round: ref.r, rencontre: ref.x, side: 0, current: ref.p, role: "ref", outside: ref.x.x !== team.letter && ref.x.y !== team.letter };
+    const other = list.filter(({ x }) => !x.trio && open(x));
+    const busy = other.find(({ x }) => x.matches.some((p) => p.status !== "todo" && p.status !== "gone")) ?? other.find(({ x }) => { const c = duoCurrent(x); return !!c && !!early?.(c.a, c.b); });
+    if (busy) return view(busy);
+    const mine = pool.flatMap(({ r, x }) => x.matches.filter((p) => (p.status === "todo" || p.status === "live") && (p.a === id || p.b === id)).map((p) => ({ r, x, p }))).sort((u, v) => (u.p.duo?.slot ?? 0) - (v.p.duo?.slot ?? 0))[0];
+    if (mine) return { ...base, round: mine.r, rencontre: mine.x, side: sideOf(mine.x), current: duoCurrent(mine.x), role: null, next: mine.p, turn: true };
+    return { ...base, round: null, rencontre: null, side: 0 };
+  }
   // Une rencontre deja commencee, puis une rencontre qui a recu un terrain (rattrapage, ronde suivante en avance).
   const begun = list.find(({ x }) => open(x) && x.matches.some((p) => p.status !== "todo" && p.status !== "gone"));
   if (begun) return view(begun);

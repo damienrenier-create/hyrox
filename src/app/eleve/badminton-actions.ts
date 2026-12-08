@@ -462,7 +462,7 @@ async function createDuoTournament(c: Ctx, sessionId: string, chosen: string[], 
   const duoGroup = Object.fromEntries(teams.map((_, i) => [POOL_NAMES[i], groups[i]]));
   const points = readTourSettings({ points: input.points ?? DUO_POINTS }, "TEAMS").points;
   const cal = calibrateHandicap(handicapSamples(board), points);
-  const team = readTeamSettings({ count: teams.length, format: "LEAGUE", groups: nGroups, mode: "POINTS", scoring: "ELO", draw: "HALF", duo: true, duoGroup, duoMix: mix, duoFinal: d.final === true && nGroups > 1, duoThen: Number(d.then) > 0 ? { points: Number(d.then) } : null });
+  const team = readTeamSettings({ count: teams.length, format: "LEAGUE", groups: nGroups, mode: "POINTS", scoring: "ELO", draw: "HALF", duo: true, duoGroup, duoMix: mix, duoFinal: d.final === true && nGroups > 1, duoThen: Number(d.then) > 0 ? { points: Number(d.then) } : null, duoTrio: true });
   const settings = readTourSettings({ sets: input.sets, points, deuce: input.deuce, cap: input.cap, eloPerPoint: cal?.eloPerPoint ?? HANDICAP_ELO_PER_POINT, calibration: cal, team }, "TEAMS");
   const day = new Date().toLocaleDateString("fr-BE", { day: "2-digit", month: "2-digit", timeZone: "Europe/Brussels" });
   const t = await db.transaction(async (tx) => {

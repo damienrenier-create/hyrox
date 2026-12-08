@@ -61,6 +61,8 @@ export type DuoCardData = {
   now: { n: number; a: BmPersonRef; b: BmPersonRef; target: BmPersonRef; scout: string; ref: string; status: PairingStatus; court?: string | null; liveId: string | null; myLive: boolean } | null;
   steps: DuoStep[]; scoutObs: { id: string; sets: BmSet[]; focus: 0 | 1 | null } | null;
   then?: number | null; // ensuite, grand tableau individuel en `then` points (07/12)
+  // Poule de 3 equipes (08/12) : il attend son tour (son prochain match : n°, adversaire) ; trio = sa poule se joue intercalee.
+  turn?: { n: number; theirs: string } | null; trio?: boolean;
 };
 // scout (24/11) : le terrain et les couches de cet eleve quand il arbitre en direct ; scoutable (null = scouting verrouille pour lui, 26/11) : les matchs de la seance
 // qu'il peut observer pour remplir la fiche technique d'un joueur.
@@ -422,6 +424,7 @@ function DuoNow({ t, team, duo, canPlay, onPlay, act }: { t: TourCardData; team:
   else if (team.held && team.roundLabel.startsWith("Rattrapages")) head = <p className="text-sm"><b>Ton équipe est arrivée en cours de tournoi</b> : elle rencontre chaque équipe de sa poule dès qu&apos;une équipe et un terrain sont libres. Ton terrain s&apos;affichera ici. En attendant : arbitre ou scoute un match !</p>;
   else if (team.held && team.roundLabel.startsWith("Suite")) head = <p className="text-sm"><b>Nouvelle rencontre</b>{duo.oppTeam ? <> contre l&apos;équipe {duo.oppTeam.letter} ({duo.oppTeam.names})</> : null} : elle commence dès qu&apos;un terrain se libère. Ton terrain s&apos;affichera ici.</p>;
   else if (team.held) head = <p className="text-sm">{team.roundLabel}{duo.oppTeam ? <> · contre l&apos;équipe {duo.oppTeam.letter} ({duo.oppTeam.names})</> : null} : <b>ta rencontre commence dès que les équipes ont fini la ronde {team.held.round ?? ""}</b>, ou plus tôt si un terrain se libère : il s&apos;affichera ici. En attendant : encourage, arbitre ou scoute !</p>;
+  else if (duo.turn && !n) head = <p className="text-sm">⏳ <b>Ton prochain match : n°{duo.turn.n} contre {duo.turn.theirs}.</b> Il commence dès que ces joueurs ont fini leur match d&apos;avant (poule de 3 équipes : on joue à tour de rôle, sur deux terrains). En attendant : encourage, ou scoute un match !</p>;
   else if (t.status === "wait" && !n) head = <p className="text-sm">{team.roundLabel || "Finale"} : <b>en attente</b> de la fin des poules.</p>;
   else if (t.status === "bye" && !n) head = <p className="text-sm">{team.roundLabel} : <b>ton équipe est au repos.</b> Profites-en pour arbitrer ou scouter un match !</p>;
   else if (!n) head = <p className="text-sm"><b>{t.poolDone ? "Tournoi terminé !" : "Ta rencontre est finie."}</b>{t.poolDone && t.rank ? <> Ton équipe finit <b>{nth(t.rank)}</b> de sa poule.</> : " Encourage les autres équipes, ou arbitre et scoute un autre match."}</p>;
@@ -430,7 +433,7 @@ function DuoNow({ t, team, duo, canPlay, onPlay, act }: { t: TourCardData; team:
     head = (
       <div className="space-y-1.5">
         <p className="text-sm">🏸 <b>À toi de jouer !</b> Match {n.n}/4 contre <b className="text-base">{opp?.name ?? "?"}</b>{where(n.court)}.</p>
-        <p className={ui.hint}>🔭 {first(n.scout)} te scoute · 🧑‍⚖️ {first(n.ref)} arbitre en direct : l&apos;arbitre compte les points.</p>
+        <p className={ui.hint}>{n.scout ? <>🔭 {first(n.scout)} te scoute · </> : null}🧑‍⚖️ {first(n.ref)} arbitre en direct : l&apos;arbitre compte les points.</p>
         {t.headStart && t.status === "todo" && <p className="text-sm rounded-lg bg-card px-2 py-1">⚖️ Handicap : {t.headStart.mine > 0 ? <b>tu commences le set avec <span className={BM_ADVANCE}>{t.headStart.mine} point{t.headStart.mine > 1 ? "s" : ""} d&apos;avance ({t.headStart.mine}-0)</span></b> : t.headStart.theirs > 0 ? <b>{first(opp?.name ?? "?")} commence le set avec <span className={BM_ADVANCE}>{t.headStart.theirs} point{t.headStart.theirs > 1 ? "s" : ""} d&apos;avance (0-{t.headStart.theirs})</span></b> : <b className={BM_ADVANCE}>aucun point d&apos;avance (0-0)</b>}.</p>}
         {t.status === "live" ? <p className="text-sm">Ton match est arbitré en direct.</p> : t.status === "disputed" ? <p className="text-sm">Ton match est contesté : ton prof va trancher.</p> : canPlay && opp && <button type="button" onClick={() => onPlay(opp.id)} className={cx(btn.ghost, "w-full text-sm")}>Pas d&apos;arbitre ? Encoder mon match contre {first(opp.name)}</button>}
       </div>
@@ -456,6 +459,7 @@ function DuoNow({ t, team, duo, canPlay, onPlay, act }: { t: TourCardData; team:
       <div className="rounded-xl border-2 border-brand bg-card px-3 py-2">{head}</div>
       {act?.err && <p className={ui.alertErr}>{act.err}</p>}
       {duo.then && !duo.left && !n && <p className={ui.hint}>🏸 <b>Ensuite : grand tableau individuel en {duo.then} points.</b> Il commencera tout seul quand toutes les rencontres seront jouées.</p>}
+      {duo.trio && !duo.left && <p className={ui.hint}>🔁 Poule de 3 équipes : les rencontres se jouent à tour de rôle, deux matchs à la fois (deux terrains). L&apos;équipe qui ne joue pas arbitre.</p>}
       {nextPlay && duo.role !== "play" && !duo.left && <p className={ui.hint}>Ensuite, ton match : n°{nextPlay.n} contre <b>{nextPlay.theirs}</b>.</p>}
       {duo.steps.length > 0 && (
         <details open>
@@ -467,7 +471,7 @@ function DuoNow({ t, team, duo, canPlay, onPlay, act }: { t: TourCardData; team:
                   <span className="min-w-0 truncate">{s.n}. <span className={OURS}>{s.ours}</span> – <span className={THEIRS}>{s.theirs}</span>{s.mine ? <b className="ml-1" title="ton rôle">{icon(s.mine)}</b> : null}</span>
                   <span className="whitespace-nowrap text-xs tabular-nums">{s.status === "played" ? `${s.score ?? ""} · ${s.pts[0] ? `+${s.pts[0]} nous` : s.pts[1] ? `+${s.pts[1]} eux` : "0"}` : s.status === "live" ? "🔴 en cours" : s.status === "disputed" ? "⚠️ contesté" : s.status === "gone" ? "🚪 parti" : s.now ? "▶ maintenant" : "⏳"}</span>
                 </span>
-                <span className="block text-xs text-ink-3">🔭 {s.scout} · 🧑‍⚖️ {s.ref}</span>
+                <span className="block text-xs text-ink-3">{s.scout ? `🔭 ${s.scout} · ` : ""}🧑‍⚖️ {s.ref}</span>
               </li>
             ))}
           </ol>

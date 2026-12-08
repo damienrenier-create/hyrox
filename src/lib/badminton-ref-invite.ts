@@ -14,7 +14,7 @@
 //   repos que de matchs, les derniers ne recoivent rien. Un match qu'un arbitre ouvre en direct n'est plus « a jouer » : au
 //   rafraichissement suivant, il n'est plus propose a personne.
 import type { BmMatch } from "@/lib/badminton";
-import { duoCurrent, teamsOf } from "@/lib/badminton-teams";
+import { duoNow, teamsOf } from "@/lib/badminton-teams";
 import { pairKey, poolsOf, type PairingStatus, type TourKind, type TourPlayer, type TourSettings } from "@/lib/badminton-tournament";
 
 export type RefInvite = { a: string; b: string; label: string };
@@ -44,11 +44,13 @@ export function refereeInvites(t: { kind: TourKind; players: TourPlayer[]; setti
   // compris) peuvent toujours arbitrer le match qu'ils veulent.
   if (t.kind === "TEAMS" && t.settings.team?.duo) {
     const st = teamsOf(t.players, matches, t.settings);
-    for (const r of st.rounds) for (const x of r.rencontres) {
-      const p = duoCurrent(x);
-      if (!p || p.status !== "todo" || !p.duo || gone.has(p.a) || gone.has(p.b) || !courts.has(pairKey(p.a, p.b))) continue;
+    // Poule de 3 equipes (08/12) : deux matchs en cours par poule ; l'arbitre designe (equipe au repos) n'est pas invite tant
+    // qu'il a lui-meme un match en cours a jouer.
+    const playing = new Set(st.rounds.flatMap((r) => r.rencontres.flatMap((x) => duoNow(x).flatMap((p) => [p.a, p.b]))));
+    for (const r of st.rounds) for (const x of r.rencontres) for (const p of duoNow(x)) {
+      if (p.status !== "todo" || !p.duo || gone.has(p.a) || gone.has(p.b) || !courts.has(pairKey(p.a, p.b))) continue;
       const id = p.duo.ref;
-      if (gone.has(id) || busy.has(id) || out.has(id)) continue;
+      if (!id || gone.has(id) || busy.has(id) || out.has(id) || (x.trio && playing.has(id))) continue;
       out.set(id, { a: p.a, b: p.b, label: `Équipes de 2 · ${r.label} · rencontre équipe ${x.x} – équipe ${x.y} · match ${p.duo.n}/4 : tu es l'arbitre désigné` });
     }
     return out;

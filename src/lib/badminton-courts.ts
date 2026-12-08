@@ -297,11 +297,32 @@ function duoCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSet
     const stopAt = x.matches.some((p) => p.status === "gone") ? Math.max(0, t.settings.team?.duoOut[x.x ?? ""] ?? 0, t.settings.team?.duoOut[x.y ?? ""] ?? 0) : 0;
     return real.every((p) => scoreAt(p.matchId) > 0) ? Math.max(stopAt, ...real.map((p) => scoreAt(p.matchId))) : 0;
   };
-  type R = { id: string; x: Rencontre; round: number; group: number; order: number; avail: number | null; done: number };
+  // p / who (08/12) : un match d'une poule de 3 equipes (ts.duoTrio, badminton-teams.ts) est place SEUL, pas avec sa rencontre.
+  type R = { id: string; x: Rencontre; round: number; group: number; order: number; avail: number | null; done: number; p?: TeamPairing; who?: string[] };
   const list: R[] = [];
+  const trios: { x: Rencontre; g: number }[] = [];
   const teamFree = new Map<string, number | null>(); // equipe → fin de sa derniere rencontre (null : pas finie)
   const roundEnd = new Map<string, number | null>(); // `poule:ronde` → fin de la ronde de la poule (null : pas finie)
   const league: R[] = [];
+  for (const r of st.rounds) for (const x of r.rencontres) if (x.trio && x.x && x.y && x.status !== "bye" && x.status !== "wait") trios.push({ x, g: groupOf(x.x) });
+  // POULE DE 3 EQUIPES (08/12, Sartay : « intercaler les 3 equipes et donner un deuxieme terrain ») : chaque match est place
+  // seul, des que ses deux joueurs ont fini les matchs des temps d'avant ou ils jouent ou arbitrent (meme regle que duo.ready),
+  // deux terrains au plus pour la poule. Un match abandonne (equipe arretee) se libere au moment de l'arret.
+  {
+    const items: { x: Rencontre; g: number; p: TeamPairing; slot: number; ids: string[]; done: number }[] = [];
+    for (const { x, g } of trios) for (const p of x.matches) {
+      const slot = p.duo?.slot ?? 0;
+      const gone = p.status === "gone" ? Math.max(1, t.settings.team?.duoOut[x.x ?? ""] ?? 0, t.settings.team?.duoOut[x.y ?? ""] ?? 0) : 0;
+      items.push({ x, g, p, slot, ids: [p.a, p.b, p.duo?.ref ?? ""].filter(Boolean), done: gone || scoreAt(p.matchId) });
+    }
+    for (const it of items) {
+      const before = items.filter((q) => q.g === it.g && q.slot < it.slot && (q.ids.includes(it.p.a) || q.ids.includes(it.p.b)));
+      const avail = before.every((q) => q.done > 0) ? Math.max(0, ...before.map((q) => q.done)) : null;
+      const d: R = { id: `${it.x.key}#${it.p.duo?.n ?? 0}`, x: it.x, round: Math.ceil(it.slot / 2), group: it.g, order: it.slot * 10 + (it.p.duo?.n ?? 0), avail, done: it.done, p: it.p, who: [it.p.a, it.p.b] };
+      list.push(d);
+      league.push(d);
+    }
+  }
   for (const r of [...st.rounds].sort((p, q) => p.n - q.n)) {
     const final = r.label === "Finale";
     // Rattrapages (06/12 soir) : une equipe arrivee en cours de tournoi joue des qu'elle et son adversaire sont libres (pas dans
@@ -315,6 +336,7 @@ function duoCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSet
     r.rencontres.forEach((x, i) => {
       if (x.status === "bye" || x.status === "wait" || !x.x || !x.y) return;
       const g = groupOf(x.x);
+      if (x.trio) return; // poule de 3 equipes : placee plus haut, match par match
       const fx = teamFree.has(x.x) ? teamFree.get(x.x)! : 0, fy = teamFree.has(x.y) ? teamFree.get(x.y)! : 0;
       const gate = r.n <= 2 || final ? 0 : roundEnd.has(`${g}:${r.n - 2}`) ? roundEnd.get(`${g}:${r.n - 2}`)! : 0;
       const all = final ? (league.every((q) => q.done > 0) ? Math.max(0, ...league.map((q) => q.done)) : null) : 0;
@@ -327,7 +349,7 @@ function duoCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSet
       if (done) ends.set(g, [...(ends.get(g) ?? []), done]); else open.add(g);
     });
     if (floating) continue;
-    for (const d of list.filter((q) => q.round === r.n)) { teamFree.set(d.x.x!, d.done || null); teamFree.set(d.x.y!, d.done || null); }
+    for (const d of list.filter((q) => q.round === r.n && !q.p)) { teamFree.set(d.x.x!, d.done || null); teamFree.set(d.x.y!, d.done || null); }
     for (const g of new Set([...ends.keys(), ...open])) roundEnd.set(`${g}:${r.n}`, open.has(g) ? null : Math.max(0, ...(ends.get(g) ?? [0])));
   }
   const free = Array.from({ length: Math.max(1, total) }, (_, i) => i + 1);
@@ -338,11 +360,14 @@ function duoCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSet
   const totalIn = new Map<string, number>();
   for (const d of list) totalIn.set(`${d.round}:${d.group}`, (totalIn.get(`${d.round}:${d.group}`) ?? 0) + 1);
   const start = (d: R) => { started.add(d.id); startedIn.set(`${d.round}:${d.group}`, (startedIn.get(`${d.round}:${d.group}`) ?? 0) + 1); };
-  // Une equipe ne joue jamais deux rencontres en meme temps (rattrapages, 06/12 soir).
-  const busy = (l: string | null | undefined, at: number) => !!l && list.some((d) => started.has(d.id) && !(d.done > 0 && d.done <= at) && (d.x.x === l || d.x.y === l));
+  // Une equipe ne joue jamais deux rencontres en meme temps (rattrapages, 06/12 soir). Poule de 3 equipes (08/12) : entre deux
+  // de ses matchs, ce sont les JOUEURS qui ne jouent jamais deux fois en meme temps ; deux terrains au plus pour la poule.
+  const playing = (e: R, at: number) => started.has(e.id) && !(e.done > 0 && e.done <= at);
+  const clash = (d: R, e: R) => (d.who && e.who ? d.who.some((id) => e.who!.includes(id)) : [d.x.x, d.x.y].some((l) => !!l && (l === e.x.x || l === e.x.y)));
+  const blocked = (d: R, at: number) => list.some((e) => e !== d && playing(e, at) && clash(d, e)) || (!!d.who && list.filter((e) => !!e.who && e.group === d.group && slot.has(e.id) && playing(e, at)).length >= 2);
   const fill = (at: number) => {
     while (free.length) {
-      const pool = list.filter((d) => !started.has(d.id) && d.avail !== null && d.avail <= at && !(d.done > 0 && d.done <= at) && !busy(d.x.x, at) && !busy(d.x.y, at));
+      const pool = list.filter((d) => !started.has(d.id) && d.avail !== null && d.avail <= at && !(d.done > 0 && d.done <= at) && !blocked(d, at));
       if (!pool.length) break;
       const share = (d: R) => (startedIn.get(`${d.round}:${d.group}`) ?? 0) / (totalIn.get(`${d.round}:${d.group}`) ?? 1);
       const d = [...pool].sort((p, q) => p.round - q.round || share(p) - share(q) || p.group - q.group || p.order - q.order)[0];
@@ -363,8 +388,13 @@ function duoCourts(t: { kind: TourKind; players: TourPlayer[]; settings: TourSet
     fill(at);
   }
   for (const d of list) {
-    if (d.done > 0 || (d.round > cur && !slot.has(d.id)) || d.avail === null) continue;
+    if (d.done > 0 || (d.round > cur && !d.p && !slot.has(d.id)) || d.avail === null) continue;
     const s = slot.get(d.id) ?? null;
+    if (d.p) {
+      // Poule de 3 equipes : ce match seul, et son terrain depuis le moment ou il l'a recu.
+      if ((d.p.status === "todo" || d.p.status === "live") && d.p.a && d.p.b) { out.set(pairKey(d.p.a, d.p.b), s); if (since && s !== null) since.set(pairKey(d.p.a, d.p.b), given.get(d.id) ?? 0); }
+      continue;
+    }
     for (const p of d.x.matches) if ((p.status === "todo" || p.status === "live") && p.a && p.b) out.set(pairKey(p.a, p.b), s);
     const now0 = duoCurrent(d.x);
     if (since && s !== null && now0) {

@@ -20,7 +20,7 @@
 // 2. sinon, un match de la ronde suivante dont les deux joueurs ont fini leur match de la ronde en cours.
 // Jamais un match dont un joueur joue encore ; rien de sur : liste vide (« reviens dans un moment »).
 import type { BmMatch } from "@/lib/badminton";
-import { duoCurrent, duoMineOf, teamsOf } from "@/lib/badminton-teams";
+import { duoMineOf, duoNow, teamsOf } from "@/lib/badminton-teams";
 import { courtSince, tourCourts } from "@/lib/badminton-courts";
 import { matchState } from "@/lib/badminton";
 import { bracketOf, pairKey, poolsOf, type TourKind, type TourPlayer, type TourSettings } from "@/lib/badminton-tournament";
@@ -104,9 +104,8 @@ export function scoutQueue(t: { kind: TourKind; players: TourPlayer[]; settings:
   // jouable (elle a un terrain, ou en attend un) est propose (le scout designe de ce match le recoit dans sa carte).
   if (t.kind === "TEAMS" && t.settings.team?.duo) {
     const st = teamsOf(t.players, matches, t.settings);
-    for (const r of st.rounds) for (const x of r.rencontres) {
-      const p = duoCurrent(x);
-      if (!p || p.status !== "todo" || !ok({ ...p, label: "" }) || !courts.has(pairKey(p.a, p.b))) continue;
+    for (const r of st.rounds) for (const x of r.rencontres) for (const p of duoNow(x)) {
+      if (p.status !== "todo" || !ok({ ...p, label: "" }) || !courts.has(pairKey(p.a, p.b))) continue;
       add({ a: p.a, b: p.b, status: p.status, label: `${r.label} · équipes ${x.x} – ${x.y} · match ${p.duo?.n ?? "?"}/4` }, courts.get(pairKey(p.a, p.b)) ? `terrain ${courts.get(pairKey(p.a, p.b))}, il va commencer` : "attend un terrain");
     }
     return out;
@@ -164,7 +163,7 @@ export function scoutInProgress(t: { kind: TourKind; players: TourPlayer[]; sett
     const st = teamsOf(t.players, matches, t.settings, now);
     // Equipes de 2 (06/12) : seulement le match en cours de chaque rencontre (ses matchs suivants portent le meme terrain).
     const duo = !!t.settings.team?.duo;
-    for (const r of st.rounds) for (const x of r.rencontres) for (const p of duo ? [duoCurrent(x)].filter((q): q is NonNullable<typeof q> => !!q) : x.matches) if (p.status === "todo" || p.status === "live") onCourt.push({ a: p.a, b: p.b, label: duo ? `${r.label} · équipes ${x.x} – ${x.y} · match ${p.duo?.n ?? "?"}/4` : `Ronde ${r.n} · équipes ${x.x} – ${x.y}` });
+    for (const r of st.rounds) for (const x of r.rencontres) for (const p of duo ? duoNow(x) : x.matches) if (p.status === "todo" || p.status === "live") onCourt.push({ a: p.a, b: p.b, label: duo ? `${r.label} · équipes ${x.x} – ${x.y} · match ${p.duo?.n ?? "?"}/4` : `Ronde ${r.n} · équipes ${x.x} – ${x.y}` });
   } else if (t.kind === "BRACKET") {
     const br = bracketOf(t.players, matches);
     for (const r of br.rounds) for (const g of r.groups) for (const p of g.pairings) if ((p.status === "todo" || p.status === "live") && p.a && p.b) onCourt.push({ a: p.a, b: p.b, label: `Tour ${r.n}` });

@@ -110,8 +110,8 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
       const dm = duoTour ? duoMineOf(st, me.id, (a, b) => !!plan0.get(pairKey(a, b))) : null;
       const mine = dm ? { team: dm.team, round: dm.round, rencontre: dm.rencontre, pairing: dm.next, side: dm.side, waiting: dm.waiting, resting: dm.resting, finished: dm.finished, held: dm.held, sub: false } : teamMineOf(st, me.id, (a, b) => !!plan0.get(pairKey(a, b)));
       const duoCard = dm ? (() => {
-        const rc0 = dm.rencontre && dm.rencontre.status !== "bye" && dm.rencontre.status !== "wait" ? dm.rencontre : null;
-        const oppL = dm.rencontre ? (dm.side === 0 ? dm.rencontre.y : dm.rencontre.x) ?? null : null;
+        const rc0 = dm.rencontre && !dm.outside && dm.rencontre.status !== "bye" && dm.rencontre.status !== "wait" ? dm.rencontre : null;
+        const oppL = dm.rencontre && !dm.outside ? (dm.side === 0 ? dm.rencontre.y : dm.rencontre.x) ?? null : null;
         const oppRow = oppL ? st.teams.find((x) => x.letter === oppL) ?? null : null;
         const cur = dm.current;
         const roleOf = (p: TeamPairing): "play" | "scout" | "ref" | null => (p.a === me.id || p.b === me.id ? "play" : p.duo?.scout === me.id ? "scout" : p.duo?.ref === me.id ? "ref" : null);
@@ -123,14 +123,17 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
           // Parti du tournoi (06/12 soir) : il ne tient plus de place dans aucune equipe (quelqu un l a remplace).
           left: !st.teams.some((x) => x.members.some((m) => m.id === me.id && !m.away)),
           oppTeam: oppRow ? { letter: oppRow.letter, names: oppRow.members.filter((m) => !m.away).map((m) => tref(m.id).name).join(" + ") || "équipe arrêtée" } : null,
-          now: cur && cur.duo ? { n: cur.duo.n, a: tref(cur.a), b: tref(cur.b), target: tref(cur.duo.target), scout: tref(cur.duo.scout).name, ref: tref(cur.duo.ref).name, status: cur.status, ...(plan0.has(k) ? { court: plan0.get(k) ?? null } : {}), liveId: cur.status === "live" ? cur.matchId : null, myLive: !!liveM && liveM.createdById === me.id } : null,
+          now: cur && cur.duo ? { n: cur.duo.n, a: tref(cur.a), b: tref(cur.b), target: tref(cur.duo.target || cur.b), scout: cur.duo.scout ? tref(cur.duo.scout).name : "", ref: tref(cur.duo.ref).name, status: cur.status, ...(plan0.has(k) ? { court: plan0.get(k) ?? null } : {}), liveId: cur.status === "live" ? cur.matchId : null, myLive: !!liveM && liveM.createdById === me.id } : null,
           steps: rc0 ? rc0.matches.map((p) => {
             const ours = dm.side === 0 ? p.a : p.b, theirs = dm.side === 0 ? p.b : p.a;
             const sets = p.sets ? (dm.side === 0 ? p.sets : swapSets(p.sets)) : null;
-            return { n: p.duo?.n ?? 0, ours: tref(ours).name, theirs: tref(theirs).name, status: p.status, score: sets ? sets.map(([s1, s2]) => `${s1}-${s2}`).join(" ") : null, pts: (dm.side === 0 ? p.pts : [p.pts[1], p.pts[0]]) as [number, number], scout: p.duo ? tref(p.duo.scout).name : "", ref: p.duo ? tref(p.duo.ref).name : "", mine: roleOf(p), now: p === cur };
+            return { n: p.duo?.n ?? 0, ours: tref(ours).name, theirs: tref(theirs).name, status: p.status, score: sets ? sets.map(([s1, s2]) => `${s1}-${s2}`).join(" ") : null, pts: (dm.side === 0 ? p.pts : [p.pts[1], p.pts[0]]) as [number, number], scout: p.duo?.scout ? tref(p.duo.scout).name : "", ref: p.duo?.ref ? tref(p.duo.ref).name : "", mine: roleOf(p), now: p === cur };
           }) : [],
           scoutObs: null as { id: string; sets: BmSet[]; focus: 0 | 1 | null } | null,
           then: tour.settings.team?.duoThen?.points ?? null,
+          // Poule de 3 equipes (08/12) : il attend son tour (son prochain match n est pas encore pret).
+          turn: dm.turn ? { n: dm.next?.duo?.n ?? 0, theirs: dm.next ? tref(dm.side === 0 ? dm.next.b : dm.next.a).name : "?" } : null,
+          trio: !!dm.rencontre?.trio,
         };
       })() : undefined;
       const ts = tour.settings.team!;
