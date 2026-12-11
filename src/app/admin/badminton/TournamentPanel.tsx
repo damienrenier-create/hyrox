@@ -10,6 +10,7 @@ import { btn, cx, ui } from "@/lib/ui";
 import { StudentName } from "../../_components/StudentName";
 import { Countdown } from "../../_components/BadmintonParts";
 import { fold } from "@/lib/staff-names";
+import { DoublesEditor, type DoublesEditData } from "./DoublesEditor";
 
 // Tournois de badminton, cote prof (Sartay 09/11) : choisir le format (poules de niveau, grand tableau, championnat a
 // handicap), les participants (coches d'office : ceux qui ont deja joue ou arbitre dans la seance) et les reglages, voir
@@ -18,16 +19,18 @@ import { fold } from "@/lib/staff-names";
 // staff : un prof de la seance (16/11), propose en tete de liste mais pas coche d'office.
 export type TourEntrantRow = { id: string; name: string; className: string | null; elo: number; form?: number; unsure?: boolean; present: boolean; staff?: boolean; titular?: boolean };
 // teams : tournoi par equipes (24/11) ; now : heure du serveur a l'affichage (chrono).
-export type TourView = { id: string; kind: TourKind; label: string; format: string; pools: TourPool[] | null; bracket: Bracket | null; teams: TeamsState | null; now: number; names: Record<string, { name: string; className: string | null }>; gone: string[]; settings: TourSettings; players: TourPlayer[]; lesson?: { handicap: boolean; bet: boolean; theme: boolean }; courts?: Record<string, string | null> };
+export type TourView = { id: string; kind: TourKind; label: string; format: string; pools: TourPool[] | null; bracket: Bracket | null; teams: TeamsState | null; now: number; names: Record<string, { name: string; className: string | null }>; gone: string[]; settings: TourSettings; players: TourPlayer[]; lesson?: { handicap: boolean; bet: boolean; theme: boolean }; courts?: Record<string, string | null>; doublesEdit?: DoublesEditData };
 export type TourElsewhere = { id: string; label: string; players: number; when: string };
 
 export type TourCandidate = { id: string; name: string; className: string | null };
 // calibrations : le bareme du handicap calcule sur les matchs joues, par longueur de set (apercu ; le serveur le recalcule au lancement).
 export function TournamentPanel({ sessionId, entrants, active, previous, elsewhere, candidates, calibrations = {} }: { sessionId: string; entrants: TourEntrantRow[]; active: TourView | null; previous: TourView | null; elsewhere: TourElsewhere[]; candidates: TourCandidate[]; calibrations?: Record<number, HandicapCalibration | null> }) {
-  if (active) return <TournamentBoard t={active} candidates={candidates} />;
+  if (active) return <TournamentBoard t={active} candidates={candidates} sessionId={sessionId} />;
   return (
     <div className="space-y-4">
       {elsewhere.length > 0 && <Elsewhere sessionId={sessionId} list={elsewhere} />}
+      {/* Nouveaux doubles composes par le prof (11/12) : a partir des derniers doubles clos de la seance. */}
+      {previous?.doublesEdit && <DoublesEditor key={`c-${previous.id}`} tournamentId={previous.id} data={previous.doublesEdit} compose={{ sessionId }} />}
       <NewTournament sessionId={sessionId} entrants={entrants} calibrations={calibrations} />
       {previous && (
         <details className={`${ui.cardPad}`}>
@@ -539,7 +542,7 @@ function PoolEditor({ groups, manual, onChange, onReset, nm, eloOf, handicap, te
   );
 }
 
-function TournamentBoard({ t, closed = false, candidates = [] }: { t: TourView; closed?: boolean; candidates?: TourCandidate[] }) {
+function TournamentBoard({ t, closed = false, candidates = [], sessionId }: { t: TourView; closed?: boolean; candidates?: TourCandidate[]; sessionId?: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
@@ -602,6 +605,9 @@ function TournamentBoard({ t, closed = false, candidates = [] }: { t: TourView; 
     });
   }
   const pools = t.pools ?? [];
+  // Doubles (11/12) : toutes les poules jouees (l'aller, les revanches automatiques ne comptent pas) → composer de nouveaux doubles.
+  const settledP = (p: TourPairing) => p.status === "played" || p.status === "bye" || p.status === "gone";
+  const doublesDone = !!t.doublesEdit && pools.length > 0 && pools.every((p) => (p.twice ? p.rounds.slice(0, p.rounds.length / 2) : p.rounds).every((r) => r.pairings.every(settledP)));
   const timed = t.kind === "TEAMS" && t.settings.team?.mode === "TIME";
   return (
     <section className="space-y-3">
@@ -626,6 +632,8 @@ function TournamentBoard({ t, closed = false, candidates = [] }: { t: TourView; 
       {!closed && timed && t.teams && <TeamTimerPanel t={t} />}
       {!closed && duo && t.teams && <DuoNextButton t={t} st={t.teams} />}
       {!closed && duo && <DuoThenToggle t={t} />}
+      {!closed && t.doublesEdit && !doublesDone && <DoublesEditor key={`e-${t.id}`} tournamentId={t.id} data={t.doublesEdit} />}
+      {!closed && t.doublesEdit && sessionId && <DoublesEditor key={`c-${t.id}`} tournamentId={t.id} data={t.doublesEdit} compose={{ sessionId, startOpen: doublesDone }} />}
       {!closed && (
         <div className={`${ui.cardPad} space-y-1`}>
           <div className="flex flex-wrap items-center gap-2 text-sm">

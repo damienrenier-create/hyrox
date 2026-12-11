@@ -14,6 +14,7 @@ import { noteIcon } from "@/lib/student-notes";
 import { TOUR_POINTS, bracketOf, calibrateHandicap, formatText, liveRuleOf, playersNow, poolsOf } from "@/lib/badminton-tournament";
 import { teamFormatText, teamsOf } from "@/lib/badminton-teams";
 import { chainAfterDuo } from "@/lib/badminton-chain";
+import { doublesLocks } from "@/lib/badminton-doubles";
 import { sessionTheme } from "@/lib/badminton-themes";
 import { readScoutConfig, scoutTargetOf, sessionScoutRows, studentOwnLayer } from "@/lib/badminton-scout";
 import { ELO_START, eloUnsure, formElo } from "@/lib/badminton-elo";
@@ -226,6 +227,15 @@ export default async function AdminBadmintonPage({ searchParams }: { searchParam
       courts: t.closedAt ? undefined : (() => { try { return Object.fromEntries(tourCourts({ ...t, players: now }, tm)); } catch { return undefined; } })(), // terrains (27/11)
       // Doubles (11/12) : handicap toujours (somme des ELO), jamais de mise.
       lesson: { handicap: !!dbl || !!readSessionConstraints(session.settings).handicap, bet: !dbl && readSessionConstraints(session.settings).bet, theme: !!sessionTheme(session.settings) },
+      // Equipes et poules des doubles modifiables (11/12, glisser-deposer) : joueurs, ELO du moment, verrous.
+      doublesEdit: dbl ? (() => {
+        const locks = doublesLocks(t.players, dbl, tm, t.players.filter((p) => p.gone).map((p) => p.studentId));
+        const rt = (id: string) => Math.round(board.entries.get(id)?.rating ?? ELO_START);
+        return {
+          teams: t.players.map((p) => { const partner = dbl[p.studentId] ?? null; return { captain: p.studentId, partner, names: [tp.get(p.studentId)?.name ?? "?", partner ? tp.get(partner)?.name ?? "?" : ""] as [string, string], elos: [rt(p.studentId), partner ? rt(partner) : 0] as [number, number], pool: p.pool, seed: p.seed, locked: locks.teams.includes(p.studentId) }; }),
+          lockedPools: locks.pools,
+        };
+      })() : undefined,
     };
   };
   const active = activeTournament(tours);

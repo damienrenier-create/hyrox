@@ -15,6 +15,8 @@ import { ELO_START, eloUnsure, formElo } from "@/lib/badminton-elo";
 import { VOTE_NONE, latestVotes, opponentsToday, readCoachVotes, voteChangeable, voteGroup, voteOpen, type VoteKind } from "@/lib/badminton-vote";
 import { betPair, betsAtCreation, headStartOf, readBet, readPendingBets, readSessionConstraints, type BmBets } from "@/lib/badminton-constraints";
 import { isTestClass } from "@/lib/session-roles";
+import { readDoublesEdit, type DoublesEdit } from "@/lib/badminton-doubles";
+import { editDoubles, launchDoubles } from "@/lib/badminton-doubles-server";
 import { readTipIds } from "@/lib/badminton-tips";
 import { toMs } from "@/lib/scheduling";
 
@@ -533,6 +535,37 @@ export async function setDuoThenAction(tournamentId: string, points: number | nu
   await db.orm.public.BadmintonTournament.where({ id: row.id }).update({ settings: JSON.parse(JSON.stringify({ ...cur, team: { ...team0, duoThen: then } })) });
   done(row.sessionId);
   return { ok: true };
+}
+
+// Equipes et poules des DOUBLES (Sartay 11/12 : « ajoute moi la possibilite de modifier les duos en drag and drop. certains
+// seront contents de jouer avec ou contre leurs amis ») : un geste du prof (echanger deux joueurs, echanger deux equipes de
+// poule, deplacer une equipe), regles et verrous dans src/lib/badminton-doubles.ts. Les lignes joueurs sont mises a jour en
+// place (aucune n'est effacee) ; settings.doublesEditedAt change a chaque geste pour que le pouls rafraichisse les ecrans.
+export async function editDoublesAction(tournamentId: string, edit0: DoublesEdit): Promise<BmResult> {
+  const edit = readDoublesEdit(edit0);
+  if (!edit) return { error: "Geste inconnu." };
+  const row = await db.orm.public.BadmintonTournament.where({ id: tournamentId }).first();
+  if (!row || !row.sessionId || row.cancelledAt) return { error: "Ce tournoi est introuvable ou clos." };
+  const c = await context(row.sessionId);
+  if ("error" in c) return c;
+  if (!c.staff) return { error: "Réservé aux profs." };
+  const res = await editDoubles(row.id, row.sessionId, edit);
+  if ("error" in res) return res;
+  done(row.sessionId);
+  return { ok: true, info: res.info };
+}
+
+// Nouveaux doubles composes par le prof (Sartay 11/12 15:27 : « mets l'outil en place pour que je puisse creer les equipes de
+// mon choix a la fin des matchs de poules ») : voir launchDoubles (src/lib/badminton-doubles-server.ts).
+export async function launchDoublesAction(sessionId: string, fromTournamentId: string, pools: [string, string][][]): Promise<BmResult> {
+  const c = await context(sessionId);
+  if ("error" in c) return c;
+  if (!c.staff) return { error: "Réservé aux profs." };
+  if (c.free || !c.session) return { error: "Les doubles se lancent pendant un cours." };
+  const res = await launchDoubles(sessionId, String(fromTournamentId ?? ""), pools, c.userId);
+  if ("error" in res) return res;
+  done(sessionId);
+  return { ok: true, info: `${res.label} lancés.` };
 }
 
 // Chrono du tournoi par equipes au temps (24/11, Sartay : « tous les matchs commencent en meme temps et finissent en meme
