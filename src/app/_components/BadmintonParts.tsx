@@ -689,7 +689,7 @@ Ton observation est enregistrée telle quelle (score noté : ${score}). C'est no
               impactIds.current.set(k, liveRallyAction(matchId, { ...r, court: scout.court, layer: scout.level }).then((res) => { if ("error" in res) { setError(res.error); return null; } return "eventId" in res ? res.eventId ?? null : null; }).catch(() => { setError("Connexion perdue : cet impact n'a pas été enregistré."); return null; }));
             }}
           />
-          <p className={cx("pointer-events-none absolute left-2 top-1 font-bold", focus !== null ? "text-xs text-accent-ink" : "text-[10px] text-ink-3")}>{focus !== null ? `🔭 Tu scoutes ${names[focus].split(" ")[0]}` : scouting ? "🔭 score indicatif" : "🔭 arbitrage + scouting"}</p>
+          <p className={cx("pointer-events-none absolute left-2 top-1 font-bold", focus !== null ? "text-xs text-accent-ink" : "text-[10px] text-ink-3")}>{focus !== null ? `🔭 Tu scoutes ${names[focus].includes(" & ") ? `l'équipe ${names[focus]}` : names[focus].split(" ")[0]}` : scouting ? "🔭 score indicatif" : "🔭 arbitrage + scouting"}</p>
           <p className="pointer-events-none absolute right-2 top-1 text-[10px] text-ink-3">{saving ? "enregistrement…" : error ? "" : "✓ enregistré"}</p>
           {impacts.length === 0 && !flash && !touched && (
             <div className="pointer-events-none absolute inset-x-0 top-[16%] flex justify-center px-6">

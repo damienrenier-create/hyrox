@@ -371,8 +371,9 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
   // Scouting (24/11) : mes couches quand j'arbitre en direct ; les matchs que je peux observer (en direct d'abord).
   // Verrouille par defaut (26/11) : seulement si le prof l'a deverrouille pour toute la classe ou pour moi, pendant ce cours.
   const scoutCfg = readScoutConfig(session.settings);
-  const scoutOpen = scoutUnlocked(scoutCfg, me.id) || duoTour; // equipes de 2 (06/12) : chacun scoute a son tour
-  const scoutMine = scoutOpen ? { court: scoutCfg.court, level: studentLayer(me.id, scoutCfg, await loadScoutConfigs()) } : null;
+  const scoutOpen = scoutUnlocked(scoutCfg, me.id) || duoTour || dblTour; // equipes de 2 (06/12) : chacun scoute a son tour ; puis les doubles (11/12)
+  // Doubles en cours (11/12, Sartay : « adapter le scouting des doubles pour afficher les terrains de double ») : terrain de double.
+  const scoutMine = scoutOpen ? { court: dblTour ? ("DOUBLE" as const) : scoutCfg.court, level: studentLayer(me.id, scoutCfg, await loadScoutConfigs()) } : null;
   // Pendant un tournoi, le scout recoit le PROCHAIN match pas encore commence (26/11, voir badminton-scout-queue.ts).
   // Seules les observations d'IMPACTS « prennent » un match ; les scouts de coups (26/11 soir) suivent un joueur chacun.
   // Un scout par JOUEUR (27/11) : un joueur deja suivi (impacts ou coups) n'est plus propose ; un match n'est « pris » que si
@@ -386,11 +387,11 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
   // Puis (30/11) : bloque seulement s'il doit jouer MAINTENANT (vague / ronde en cours) ; son match fini, il peut scouter.
   // Scouting immediat (04/12, reglage du prof pour ce cours) : jamais bloque.
   const playFirst = scoutOpen && !scoutCfg.now && !scoutCfg.unlocked.includes(me.id) && !!meTour && !meTour.gone && !!tourNow && dueNow(tourNow, tm, tme);
-  // Doubles (11/12) : pas de match de double a scouter (le scouting suit un joueur en simple).
-  let scoutNext = scoutOpen && tourNow && !playFirst && !dblTour ? scoutQueue(tourNow, tm, me.id).slice(0, 4) : null;
+  // Doubles (11/12) : le partenaire suit le tournoi comme son capitaine (jamais son propre double a scouter).
+  let scoutNext = scoutOpen && tourNow && !playFirst ? scoutQueue(tourNow, tm, tme).slice(0, 4) : null;
   // 01/12 soir (Sartay : « il doit toujours avoir une proposition de scout : soit le prochain match, soit celui qui a commence le
   // plus recemment ») : pas de match sur a venir → les matchs en cours, le plus recent d'abord.
-  if (scoutNext && !scoutNext.length && tourNow) scoutNext = scoutInProgress(tourNow, tm, matches, me.id).slice(0, 4);
+  if (scoutNext && !scoutNext.length && tourNow) scoutNext = scoutInProgress(tourNow, tm, matches, tme).slice(0, 4);
   let pickCourts = new Map<string, string | null>();
   if (scoutNext?.length && tourNow) { try { pickCourts = tourCourts(tourNow, tm); } catch { /* sans terrains */ } }
   // Mes observations en cours (a reprendre).
@@ -413,8 +414,11 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
     const o = myObs.find((m) => pairKey(m.playerAId, m.playerBId) === pairKey(dn.a.id, dn.b.id));
     if (o) { const tg = scoutTargetOf(o); duoData.scoutObs = { id: o.id, sets: matchState(o).sets ?? [[0, 0]], focus: tg === o.playerAId ? 0 : tg === o.playerBId ? 1 : null }; }
   }
-  const scoutNames = scoutNext?.length ? await peopleOf([], scoutNext.flatMap((p) => [p.a, p.b])) : new Map();
-  const scoutPicks = scoutNext ? scoutNext.map((p) => ({ a: { id: p.a, name: scoutNames.get(p.a)?.name ?? "?" }, b: { id: p.b, name: scoutNames.get(p.b)?.name ?? "?" }, label: p.label, court: pickCourts.get(pairKey(p.a, p.b)) ?? null, started: !!p.started })) : null;
+  const dblOf = (id: string) => (tourNow && dblTour ? doublesPartner(tourNow.settings, id) : null);
+  const scoutNames = scoutNext?.length ? await peopleOf([], scoutNext.flatMap((p) => [p.a, p.b, dblOf(p.a), dblOf(p.b)].filter((x): x is string => !!x))) : new Map();
+  // Double : l'equipe (« Dylan & Bilal ») ; le scout suit une EQUIPE (son capitaine dans l'observation).
+  const pickName = (id: string) => { const p = dblOf(id); const n = scoutNames.get(id)?.name ?? "?"; return p ? `${n.split(" ")[0]} & ${(scoutNames.get(p)?.name ?? "?").split(" ")[0]}` : n; };
+  const scoutPicks = scoutNext ? scoutNext.map((p) => ({ a: { id: p.a, name: pickName(p.a) }, b: { id: p.b, name: pickName(p.b) }, label: p.label, court: pickCourts.get(pairKey(p.a, p.b)) ?? null, started: !!p.started, ...(dblTour ? { doubles: true } : {}) })) : null;
   const scoutable = scoutOpen ? views.filter((v) => v.meSide === null && v.status !== "CANCELLED").sort((x, y) => Number(y.status === "LIVE") - Number(x.status === "LIVE") || y.createdAt - x.createdAt).slice(0, 15) : null;
   // Proposer d'arbitrer (30/11, Sartay : « les eleves au repos : un petit pop up pour leur proposer d'aller arbitrer un match
   // de leur poule ») : un match « a jouer » de ma poule (equipes : d'une autre rencontre), un arbitre par match. Present = une

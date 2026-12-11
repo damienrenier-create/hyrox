@@ -135,7 +135,8 @@ async function scoutAllowed(c: Ctx): Promise<boolean> {
   if (c.staff) return true;
   if (!c.session) return false;
   if (scoutUnlocked(readScoutConfig(c.session.settings), c.userId)) return true;
-  return !!activeTournament(await loadTournaments(c.session.id))?.settings.team?.duo;
+  const t = activeTournament(await loadTournaments(c.session.id));
+  return !!t?.settings.team?.duo || !!t?.settings.doubles; // doubles (11/12) : comme les equipes de 2
 }
 
 // Contraintes de la lecon (26/11 soir, src/lib/badminton-constraints.ts) pour un nouveau match entre a et b : les points
