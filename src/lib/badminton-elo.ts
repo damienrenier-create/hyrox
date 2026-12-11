@@ -34,8 +34,9 @@ export const RENFORT_BONUS_TEXT = "+25 %";
 
 // even : match a handicap ; themed (24/11) : match a theme, compte pour THEME_ELO_WEIGHT d'un match, sans l'ecart au score.
 // renfort (30/11) : le cote du renfort d'un tournoi par equipes (bonus s'il gagne).
-export type EloGame = { matchId: string; at: number; a: string; b: string; sets: BmSet[]; result: BmResult; even?: boolean; themed?: boolean; bets?: BmBets | null; renfort?: "A" | "B" | null };
-export type EloStep = { matchId: string; at: number; opponentId: string; outcome: "W" | "D" | "L"; sets: BmSet[]; before: number; after: number; even?: boolean; themed?: boolean; bet?: number | null; bonus?: number };
+// a2 / b2 (11/12) : DOUBLE, les partenaires de A et de B (src/lib/badminton-tournament.ts doubles).
+export type EloGame = { matchId: string; at: number; a: string; b: string; sets: BmSet[]; result: BmResult; even?: boolean; themed?: boolean; bets?: BmBets | null; renfort?: "A" | "B" | null; a2?: string | null; b2?: string | null };
+export type EloStep = { matchId: string; at: number; opponentId: string; outcome: "W" | "D" | "L"; sets: BmSet[]; before: number; after: number; even?: boolean; themed?: boolean; bet?: number | null; bonus?: number; doubles?: boolean };
 export type EloEntry = { id: string; rating: number; games: number; won: number; draws: number; lost: number; provisional: boolean; steps: EloStep[] };
 
 // Score attendu de A contre B (formule ELO classique) et K d'un joueur selon son nombre de matchs deja comptes.
@@ -67,6 +68,31 @@ export function computeElo(games: EloGame[], start?: Map<string, { rating: numbe
   };
   for (const g of [...games].sort((x, y) => x.at - y.at)) {
     if (g.a === g.b) continue;
+    // DOUBLE (11/12, Sartay : « handicap en fonction de la somme ELO de l equipe ») : chacun des 4 joueurs gagne ou perd selon
+    // SON K ; esperance = moyenne des deux equipes (½ avec handicap) ; ecart au score comme en simple ; pas de mise ni de renfort.
+    if (g.a2 && g.b2) {
+      const ids = [g.a, g.a2, g.b, g.b2];
+      if (new Set(ids).size < 4) continue;
+      const [A1, A2, B1, B2] = ids.map(get);
+      const expectA = g.even ? 0.5 : expectedScore((A1.rating + A2.rating) / 2, (B1.rating + B2.rating) / 2);
+      const scoreA = g.result.winner === "A" ? 1 : g.result.winner === "DRAW" ? 0.5 : 0;
+      const m = g.themed ? 1 : marginFactor(g.result);
+      const w = g.themed ? THEME_ELO_WEIGHT : 1;
+      const outA = scoreA === 1 ? "W" : scoreA === 0 ? "L" : "D";
+      const outB = scoreA === 1 ? "L" : scoreA === 0 ? "W" : "D";
+      const flags = { ...(g.even ? { even: true } : {}), ...(g.themed ? { themed: true } : {}), doubles: true };
+      const moves = ([[A1, outA, scoreA - expectA, g.b, g.sets], [A2, outA, scoreA - expectA, g.b, g.sets], [B1, outB, expectA - scoreA, g.a, swapSets(g.sets)], [B2, outB, expectA - scoreA, g.a, swapSets(g.sets)]] as const).map(([p, o, d, opp, sets]) => ({ p, o, opp, sets, after: p.rating + kFactor(p.games) * w * m * d }));
+      for (const x of moves) {
+        x.p.steps.push({ matchId: g.matchId, at: g.at, opponentId: x.opp, outcome: x.o, sets: [...x.sets], before: x.p.rating, after: x.after, ...flags });
+        x.p.rating = x.after;
+        x.p.games++;
+        if (x.o === "W") x.p.won++;
+        else if (x.o === "L") x.p.lost++;
+        else x.p.draws++;
+        x.p.provisional = x.p.games < ELO_PROVISIONAL_GAMES;
+      }
+      continue;
+    }
     const A = get(g.a);
     const B = get(g.b);
     const expectA = g.even ? 0.5 : expectedScore(A.rating, B.rating);

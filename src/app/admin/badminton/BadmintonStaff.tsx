@@ -353,7 +353,7 @@ function StaffEntry({ sessionId, roster, free, onDone, onLive }: { sessionId: st
       const res = await startLiveMatchAction(sessionId, { playerAId: a ?? "", playerBId: b ?? "", force });
       if ("error" in res) { setError(res.error); return; }
       if ("duplicate" in res) { setTwin(res.duplicate.text); setTwinLive(true); return; }
-      if (res.matchId) { onLive({ id: res.matchId, aName: first(a), bName: first(b), sets: res.sets ?? [[0, 0]], target: res.target, rule: res.rule, theme: res.theme, head: res.head ?? null, bets: res.bets ?? null }); setA(null); setB(null); setTwin(null); window.scrollTo({ top: 0, behavior: "smooth" }); }
+      if (res.matchId) { onLive({ id: res.matchId, aName: res.names?.[0] ?? first(a), bName: res.names?.[1] ?? first(b), sets: res.sets ?? [[0, 0]], target: res.target, rule: res.rule, theme: res.theme, head: res.head ?? null, bets: res.bets ?? null }); setA(null); setB(null); setTwin(null); window.scrollTo({ top: 0, behavior: "smooth" }); }
     });
   }
   // Scouter sans arbitrer (26/11 : « le scouting n'est pas l'arbitrage ») : une observation, score indicatif.

@@ -6,7 +6,7 @@ import { getSession } from "@/lib/session-server";
 import { inPreview, PREVIEW_READ_ONLY } from "@/lib/preview";
 import { BM_FREE, BM_WITNESSES_NEEDED, mustSign, recentDuel, recentTwin, checkLiveSets, checkSets, isOfficial, matchState, readSets, sameSets, setsText, trimLiveSets, type BmKind, type BmMatch, type BmRole, type BmSet } from "@/lib/badminton";
 import { BM_RESULT_KINDS, BM_STAFF_ROLES, sessionSport, sessionEndMs, activeTournament, handicapSamples, loadTournamentMatches, badmintonRoster, freeRoster, loadEloBoard, loadMatch, loadMatches, loadScoutingMatches, loadTournaments, peopleOf, pupilWindowOpen, studentInSession, type EloBoard } from "@/lib/badminton-server";
-import { type PairRule, HANDICAP_ELO_PER_POINT, TOUR_KINDS, calibrateHandicap, checkManualPools, makeManualPools, handicapFor, playersNow, lateBracketSeat, latePool, makePlayers, pairKey, pendingPairing, readGone, readLate, readTeamSettings, readTourKind, readTourSettings, ruleFor, POOL_NAMES, DUO_POINTS, DUO_POOL_SIZE, DUO_POOL_SIZES } from "@/lib/badminton-tournament";
+import { type PairRule, doublesCaptain, doublesPartner, HANDICAP_ELO_PER_POINT, TOUR_KINDS, calibrateHandicap, checkManualPools, makeManualPools, handicapFor, playersNow, lateBracketSeat, latePool, makePlayers, pairKey, pendingPairing, readGone, readLate, readTeamSettings, readTourKind, readTourSettings, ruleFor, POOL_NAMES, DUO_POINTS, DUO_POOL_SIZE, DUO_POOL_SIZES } from "@/lib/badminton-tournament";
 import { checkTeams, coachOf, makeDuoTeams, makeTeams, planDuoLate, planDuoLeave, planDuoNext, pendingTeamGuest, pendingTeamPairing, readyState, renfortCallFor, runningTimer, subCandidates, teamPlayers, teamsOf } from "@/lib/badminton-teams";
 import { readTheme, sessionTheme, type BmTheme } from "@/lib/badminton-themes";
 import { readStrokeTap, strokeScoutOf } from "@/lib/badminton-strokes";
@@ -29,7 +29,7 @@ import { toMs } from "@/lib/scheduling";
 // `rule` (match de tournoi, 12/11) : 2 points d'ecart ou pas, plafond.
 // endsAt (tournoi par equipes au temps, 24/11) : fin du chrono en cours, affichee au tableau de l'arbitre.
 // theme (24/11) : le theme du match ouvert en direct (regle appliquee par le tableau de l'arbitre).
-export type BmResult = { error: string } | { ok: true; info?: string; eventId?: string; matchId?: string; sets?: BmSet[]; target?: number; rule?: { deuce: boolean; cap: number; sets: 1 | 2 | 3; endsAt?: number }; theme?: BmTheme | null; head?: BmSet; bets?: BmBets | null } | { duplicate: { matchId: string; text: string } };
+export type BmResult = { error: string } | { ok: true; info?: string; eventId?: string; matchId?: string; sets?: BmSet[]; target?: number; rule?: { deuce: boolean; cap: number; sets: 1 | 2 | 3; endsAt?: number }; theme?: BmTheme | null; head?: BmSet; bets?: BmBets | null; names?: [string, string] } | { duplicate: { matchId: string; text: string } };
 type Ctx = { userId: string; staff: boolean; free: boolean; test: boolean; session: Awaited<ReturnType<typeof sessionOf>> };
 
 const sessionOf = (id: string) => db.orm.public.Session.where({ id }).first();
@@ -84,7 +84,17 @@ function done(sessionId: string | null) {
 // (le score au coup de sifflet) et la fin du chrono en cours.
 // guest (30/11) : le match est celui d'un MERCENAIRE (ronde, joueur en trop) : une ligne GUEST est ajoutee au match.
 // Equipes de 2 (06/12) : HANDICAP a chaque match (sauf si le prof l'a retire pour ce match), bareme du tournoi (duo).
-async function tournamentFor(c: Ctx, a: string, b: string): Promise<{ id: string; start: BmSet | null; points: number; deuce: boolean; cap: number; sets: 1 | 2 | 3; endsAt?: number; pair?: PairRule | null; eloPerPoint?: number; guest?: { round: number; extra: string; readyAt?: number } | null; duo?: boolean } | null> {
+// DOUBLE (11/12) : un partenaire encode ou arbitre pour son equipe comme son capitaine → le match s'enregistre entre les deux
+// capitaines (le tournoi ne connait qu'eux, badminton-tournament.ts doubles).
+async function doublesCaptains(c: Ctx, a: string, b: string): Promise<[string, string]> {
+  if (!c.session) return [a, b];
+  const t = activeTournament(await loadTournaments(c.session.id));
+  if (!t?.settings.doubles) return [a, b];
+  const ca = doublesCaptain(t.settings, a), cb = doublesCaptain(t.settings, b);
+  return ca && cb && ca !== cb ? [ca, cb] : [a, b];
+}
+
+async function tournamentFor(c: Ctx, a: string, b: string): Promise<{ id: string; start: BmSet | null; points: number; deuce: boolean; cap: number; sets: 1 | 2 | 3; endsAt?: number; pair?: PairRule | null; eloPerPoint?: number; guest?: { round: number; extra: string; readyAt?: number } | null; duo?: boolean; doubles?: [string, string] } | null> {
   if (!c.session) return null;
   const t = activeTournament(await loadTournaments(c.session.id));
   const tm = t ? await loadTournamentMatches(t.id) : [];
@@ -101,6 +111,9 @@ async function tournamentFor(c: Ctx, a: string, b: string): Promise<{ id: string
   }
   if (!pendingPairing(t.kind, t.players, tm, a, b, t.settings.poolLegs)) return null;
   const rule = ruleFor(t.settings, t.players, a, b); // objectif du match (match, poule ou tournoi), 2 points d'ecart, plafond
+  // DOUBLE (11/12) : handicap toujours (sur la somme des ELO de chaque equipe, constraintsFor), sans mise ; les partenaires.
+  const pa = doublesPartner(t.settings, a), pb = doublesPartner(t.settings, b);
+  if (t.settings.doubles && pa && pb) { const p0 = t.settings.pairRules[pairKey(a, b)] ?? null; return { id: t.id, start: null, pair: { ...(p0 ?? {}), handicap: p0?.handicap ?? true, bet: false }, eloPerPoint: t.settings.eloPerPoint, doubles: [pa, pb], ...rule }; }
   if (t.kind !== "HANDICAP") return { id: t.id, start: null, pair: t.settings.pairRules[pairKey(a, b)] ?? null, eloPerPoint: t.settings.eloPerPoint, ...rule };
   // ELO du moment (13/11) et bareme du moment, ou avance imposee par le prof.
   return { id: t.id, start: handicapFor(t.settings, playersNow(t.players, tm, t.settings), a, b), ...rule };
@@ -130,7 +143,7 @@ async function scoutAllowed(c: Ctx): Promise<boolean> {
 // mises posees AVANT (depuis le dernier match entre eux). Recopiees dans le match : la mise n'est plus secrete.
 // La regle d'un match de tournoi (tour.pair) passe avant celle de la lecon. Match LIBRE (26/11 soir : « en match libre, ils
 // peuvent cocher le handicap et le coef s'ils veulent ») : `free` = les options cochees par celui qui lance le direct.
-async function constraintsFor(c: Ctx, a: string, b: string, tour: { points: number; start: BmSet | null; pair?: PairRule | null; eloPerPoint?: number; duo?: boolean } | null, all: BmMatch[], free?: { handicap?: boolean; bets?: [unknown, unknown] } | null): Promise<{ head: BmSet | null; handicap: { head: BmSet; eloPerPoint: number; gap: number } | null; bets: BmBets | null }> {
+async function constraintsFor(c: Ctx, a: string, b: string, tour: { points: number; start: BmSet | null; pair?: PairRule | null; eloPerPoint?: number; duo?: boolean; doubles?: [string, string] } | null, all: BmMatch[], free?: { handicap?: boolean; bets?: [unknown, unknown] } | null): Promise<{ head: BmSet | null; handicap: { head: BmSet; eloPerPoint: number; gap: number } | null; bets: BmBets | null }> {
   if (!c.session && !(c.free && free)) return { head: null, handicap: null, bets: null };
   const k = c.session ? readSessionConstraints(c.session.settings) : { handicap: null, bet: false };
   const handicapOn = c.free ? !!free?.handicap : tour?.pair?.handicap ?? !!k.handicap;
@@ -138,8 +151,10 @@ async function constraintsFor(c: Ctx, a: string, b: string, tour: { points: numb
   let handicap: { head: BmSet; eloPerPoint: number; gap: number } | null = null;
   if (handicapOn && !tour?.start) {
     const board = await loadEloBoard(await sessionSport(c.session)); // pickleball (03/12) : son propre ELO
-    const ra = board.entries.get(a)?.rating ?? ELO_START, rb = board.entries.get(b)?.rating ?? ELO_START;
-    const epp = (tour?.duo ? tour.eloPerPoint : undefined) ?? k.handicap?.eloPerPoint ?? tour?.eloPerPoint ?? HANDICAP_ELO_PER_POINT; // equipes de 2 : le bareme du tournoi
+    const rt = (id: string) => board.entries.get(id)?.rating ?? ELO_START;
+    // Double (11/12, Sartay : « le handicap en fonction de la somme ELO de l'equipe ») : somme des deux joueurs de chaque cote.
+    const ra = rt(a) + (tour?.doubles ? rt(tour.doubles[0]) : 0), rb = rt(b) + (tour?.doubles ? rt(tour.doubles[1]) : 0);
+    const epp = (tour?.duo || tour?.doubles ? tour.eloPerPoint : undefined) ?? k.handicap?.eloPerPoint ?? tour?.eloPerPoint ?? HANDICAP_ELO_PER_POINT; // equipes de 2 : le bareme du tournoi
     handicap = { head: headStartOf(ra, rb, epp, tour?.points ?? 15), eloPerPoint: epp, gap: Math.round(ra - rb) };
   }
   let bets: BmBets | null = null;
@@ -182,8 +197,8 @@ export async function recordMatchAction(sessionId: string, input: { playerAId?: 
   if ("error" in c) return c;
   const asPlayer = !c.staff && (!input.playerAId || input.playerAId === c.userId);
   const role: BmRole = c.staff ? "STAFF" : asPlayer ? "PLAYER" : "REFEREE";
-  const a = asPlayer ? c.userId : String(input.playerAId ?? "");
-  const b = String(input.playerBId ?? "");
+  let a = asPlayer ? c.userId : String(input.playerAId ?? "");
+  let b = String(input.playerBId ?? "");
   if (!a || !b) return { error: role === "PLAYER" ? "Choisis ton adversaire." : "Choisis les deux joueurs." };
   if (a === b) return { error: "Un match se joue à deux : choisis deux élèves différents." };
   if (role === "REFEREE" && (a === c.userId || b === c.userId)) return { error: "Tu joues ce match : encode-le comme joueur, pas comme arbitre." };
@@ -192,6 +207,7 @@ export async function recordMatchAction(sessionId: string, input: { playerAId?: 
   const sets = readSets(input.sets);
   const bad = sets ? checkSets(sets) : "Score illisible.";
   if (bad || !sets) return { error: bad ?? "Score illisible." };
+  [a, b] = await doublesCaptains(c, a, b); // double (11/12) : le match s'enregistre entre les deux capitaines
 
   const all = await loadMatches(sessionId);
   const repeat = role === "REFEREE" && !!recentDuel(all, a, b, Date.now());
@@ -211,6 +227,7 @@ export async function recordMatchAction(sessionId: string, input: { playerAId?: 
     if (theme) await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "THEME", authorId: c.userId, role, sets: JSON.parse(JSON.stringify(theme)), at: Temporal.Now.instant().subtract({ milliseconds: 1 }) });
     if (k.handicap) await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "HANDICAP", authorId: c.userId, role, sets: JSON.parse(JSON.stringify(k.handicap)), at: Temporal.Now.instant().subtract({ milliseconds: 1 }) });
     if (k.bets) await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "BET", authorId: c.userId, role, sets: { a: k.bets[0], b: k.bets[1] }, at: Temporal.Now.instant().subtract({ milliseconds: 1 }) });
+    if (tourRec?.doubles) await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "DOUBLES", authorId: c.userId, role, sets: { a2: tourRec.doubles[0], b2: tourRec.doubles[1] }, at: Temporal.Now.instant().subtract({ milliseconds: 1 }) });
     await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "SCORE", authorId: c.userId, role, sets: JSON.parse(JSON.stringify(sets)), at: Temporal.Now.instant() });
     if (repeat) await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "REMATCH", authorId: c.userId, role, sets: null, at: Temporal.Now.instant().add({ milliseconds: 1 }) });
     return m;
@@ -353,7 +370,7 @@ export async function attestMatchAction(matchId: string, saw: boolean): Promise<
 // poules calculees par l'ELO. Poules et championnat seulement (pas le grand tableau).
 // Tournoi par equipes (24/11) : `teams` = les joueurs de chaque equipe (dans l'ordre A, B…) tels que le prof les a vus ou
 // modifies, `coaches` = le coach de chaque equipe (null : sa tete de serie), `team` = format, jeu au score ou au temps, etc.
-export async function createTournamentAction(sessionId: string, input: { kind: string; playerIds: string[]; poolSize: number; poolCount?: number; sets: number; points: number; eloPerPoint?: number; deuce?: boolean; cap?: number; pools?: string[][]; teams?: string[][]; coaches?: (string | null)[]; compose?: string; team?: { count?: number; format?: string; groups?: number; mode?: string; minutes?: number; draw?: string; moneyTime?: boolean }; duo?: { poolSize?: number; mix?: string; final?: boolean; teams?: string[][]; groups?: number[]; then?: number } }): Promise<BmResult> {
+export async function createTournamentAction(sessionId: string, input: { kind: string; playerIds: string[]; poolSize: number; poolCount?: number; sets: number; points: number; eloPerPoint?: number; deuce?: boolean; cap?: number; pools?: string[][]; teams?: string[][]; coaches?: (string | null)[]; compose?: string; team?: { count?: number; format?: string; groups?: number; mode?: string; minutes?: number; draw?: string; moneyTime?: boolean }; duo?: { poolSize?: number; mix?: string; final?: boolean; teams?: string[][]; groups?: number[]; then?: number; thenDoubles?: boolean } }): Promise<BmResult> {
   const c = await context(sessionId);
   if ("error" in c) return c;
   if (!c.staff) return { error: "Réservé aux profs." };
@@ -462,7 +479,7 @@ async function createDuoTournament(c: Ctx, sessionId: string, chosen: string[], 
   const duoGroup = Object.fromEntries(teams.map((_, i) => [POOL_NAMES[i], groups[i]]));
   const points = readTourSettings({ points: input.points ?? DUO_POINTS }, "TEAMS").points;
   const cal = calibrateHandicap(handicapSamples(board), points);
-  const team = readTeamSettings({ count: teams.length, format: "LEAGUE", groups: nGroups, mode: "POINTS", scoring: "ELO", draw: "HALF", duo: true, duoGroup, duoMix: mix, duoFinal: d.final === true && nGroups > 1, duoThen: Number(d.then) > 0 ? { points: Number(d.then) } : null, duoTrio: true });
+  const team = readTeamSettings({ count: teams.length, format: "LEAGUE", groups: nGroups, mode: "POINTS", scoring: "ELO", draw: "HALF", duo: true, duoGroup, duoMix: mix, duoFinal: d.final === true && nGroups > 1, duoThen: Number(d.then) > 0 ? { points: Number(d.then), ...(d.thenDoubles === true ? { doubles: true } : {}) } : null, duoTrio: true });
   const settings = readTourSettings({ sets: input.sets, points, deuce: input.deuce, cap: input.cap, eloPerPoint: cal?.eloPerPoint ?? HANDICAP_ELO_PER_POINT, calibration: cal, team }, "TEAMS");
   const day = new Date().toLocaleDateString("fr-BE", { day: "2-digit", month: "2-digit", timeZone: "Europe/Brussels" });
   const t = await db.transaction(async (tx) => {
@@ -501,7 +518,7 @@ export async function duoNextAction(tournamentId: string): Promise<BmResult> {
 
 // ENSUITE, un grand tableau (Sartay 07/12) : le prof peut, pendant le tournoi, demander (points) ou retirer (null) le grand
 // tableau individuel qui se lance tout seul quand toutes les rencontres sont jouees (src/lib/badminton-chain.ts).
-export async function setDuoThenAction(tournamentId: string, points: number | null): Promise<BmResult> {
+export async function setDuoThenAction(tournamentId: string, points: number | null, doubles = false): Promise<BmResult> {
   const row = await db.orm.public.BadmintonTournament.where({ id: tournamentId }).first();
   if (!row || !row.sessionId || row.cancelledAt) return { error: "Ce tournoi est introuvable ou clos." };
   const c = await context(row.sessionId);
@@ -510,7 +527,7 @@ export async function setDuoThenAction(tournamentId: string, points: number | nu
   const cur = (row.settings ?? {}) as Record<string, unknown>;
   const team0 = (cur.team ?? {}) as Record<string, unknown>;
   if (team0.duo !== true) return { error: "Ce n'est pas un tournoi « Équipes de 2 »." };
-  const then = points === null ? null : readTeamSettings({ duoThen: { points } }).duoThen;
+  const then = points === null ? null : readTeamSettings({ duoThen: { points, doubles: doubles === true } }).duoThen; // doubles (11/12)
   if (points !== null && !then) return { error: "Nombre de points inconnu." };
   await db.orm.public.BadmintonTournament.where({ id: row.id }).update({ settings: JSON.parse(JSON.stringify({ ...cur, team: { ...team0, duoThen: then } })) });
   done(row.sessionId);
@@ -1249,13 +1266,15 @@ export async function endStrokeScoutAction(matchId: string): Promise<BmResult> {
 export async function startLiveMatchAction(sessionId: string, input: { playerAId: string; playerBId: string; force?: boolean; witnessIds?: string[]; options?: { handicap?: boolean; bets?: [unknown, unknown] } }): Promise<BmResult> {
   const c = await context(sessionId);
   if ("error" in c) return c;
-  const a = String(input.playerAId ?? "");
-  const b = String(input.playerBId ?? "");
+  let a = String(input.playerAId ?? "");
+  let b = String(input.playerBId ?? "");
   if (!a || !b) return { error: "Choisis les deux joueurs." };
   if (a === b) return { error: "Un match se joue à deux : choisis deux élèves différents." };
   if (!c.staff && (a === c.userId || b === c.userId)) return { error: "Tu joues ce match : tu ne peux pas l'arbitrer." };
   const roster = await rosterIds(c);
   if (!roster.has(a) || !roster.has(b)) return { error: notFound(c) };
+  [a, b] = await doublesCaptains(c, a, b); // double (11/12)
+  if (!c.staff && (a === c.userId || b === c.userId)) return { error: "Tu joues ce match : tu ne peux pas l'arbitrer." };
   const role: BmRole = c.staff ? "STAFF" : "REFEREE";
   const all = await loadMatches(sessionId);
   const repeat = role === "REFEREE" && !!recentDuel(all, a, b, Date.now());
@@ -1265,6 +1284,7 @@ export async function startLiveMatchAction(sessionId: string, input: { playerAId
   }
   const sid = dbSession(c);
   const tour = await tournamentFor(c, a, b);
+  if (!c.staff && tour?.doubles?.includes(c.userId)) return { error: "Tu joues ce match : tu ne peux pas l'arbitrer." };
   const k = await constraintsFor(c, a, b, tour, all, input.options ?? null); // handicap et mises (26/11 soir)
   const start: BmSet[] = [tour?.start ?? k.head ?? [0, 0]];
   const theme = c.session && tour?.pair?.theme !== false ? sessionTheme(c.session.settings) : null; // theme de la seance (24/11), sauf si retire pour ce match
@@ -1274,13 +1294,16 @@ export async function startLiveMatchAction(sessionId: string, input: { playerAId
     if (theme) await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "THEME", authorId: c.userId, role, sets: JSON.parse(JSON.stringify(theme)), at: Temporal.Now.instant().subtract({ milliseconds: 1 }) });
     if (k.handicap) await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "HANDICAP", authorId: c.userId, role, sets: JSON.parse(JSON.stringify(k.handicap)), at: Temporal.Now.instant().subtract({ milliseconds: 1 }) });
     if (k.bets) await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "BET", authorId: c.userId, role, sets: { a: k.bets[0], b: k.bets[1] }, at: Temporal.Now.instant().subtract({ milliseconds: 1 }) });
+    if (tour?.doubles) await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "DOUBLES", authorId: c.userId, role, sets: { a2: tour.doubles[0], b2: tour.doubles[1] }, at: Temporal.Now.instant().subtract({ milliseconds: 1 }) });
     await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "LIVE", authorId: c.userId, role, sets: JSON.parse(JSON.stringify(start)), at: Temporal.Now.instant() });
     if (repeat) await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: sid, kind: "REMATCH", authorId: c.userId, role, sets: null, at: Temporal.Now.instant().add({ milliseconds: 1 }) });
     return m;
   });
   const err = await askWitnesses(c, match.id, a, b, role, input.witnessIds);
   done(sid);
-  return err ? { error: `Match ouvert, mais : ${err}` } : { ok: true, matchId: match.id, sets: start, theme, ...(k.head ? { head: k.head } : {}), bets: k.bets, ...(tour ? { target: tour.points, rule: { deuce: tour.deuce, cap: tour.cap, sets: tour.sets, ...(tour.start ? { head: tour.start } : {}), ...(tour.endsAt ? { endsAt: tour.endsAt } : {}) } } : {}) };
+  // Double : les noms des equipes pour le tableau du direct.
+  const names: [string, string] | null = tour?.doubles ? await (async () => { const pp = await peopleOf([], [a, b, ...tour.doubles!]); const n = (id: string) => pp.get(id)?.name ?? "?"; return [`${n(a)} & ${n(tour.doubles![0])}`, `${n(b)} & ${n(tour.doubles![1])}`] as [string, string]; })() : null;
+  return err ? { error: `Match ouvert, mais : ${err}` } : { ok: true, matchId: match.id, sets: start, theme, ...(names ? { names } : {}), ...(k.head ? { head: k.head } : {}), bets: k.bets, ...(tour ? { target: tour.points, rule: { deuce: tour.deuce, cap: tour.cap, sets: tour.sets, ...(tour.start ? { head: tour.start } : {}), ...(tour.endsAt ? { endsAt: tour.endsAt } : {}) } } : {}) };
 }
 
 async function liveCtx(matchId: string): Promise<{ error: string } | MatchCtx> {

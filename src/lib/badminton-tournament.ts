@@ -85,8 +85,22 @@ export type DuoNext = { x: string; y: string; n: number; at: number };
 // ENSUITE, un grand tableau (Sartay 07/12 : « apres les matchs par equipe de 2, lancer automatiquement derriere un grand tableau,
 // individuel, en 11 points ») : quand toutes les rencontres sont jouees, le tournoi est clos et un grand tableau individuel de
 // `points` points est lance tout seul (src/lib/badminton-chain.ts). null = rien ne suit.
-export type DuoThen = { points: number };
+// doubles (Sartay 11/12 : « au lieu de faire une coupe du monde, on fera des matchs en double ; on gardera les memes equipes,
+// mais on fera des poules de 4 equipes de 2 ; il faudra calculer le handicap en fonction de la somme ELO de l'equipe ») :
+// a la place du grand tableau, des poules de DOUBLES (voir TourSettings.doubles).
+export type DuoThen = { points: number; doubles?: boolean };
 export const DUO_THEN_POINTS = 11;
+export const DOUBLES_POOL = 4; // equipes par poule de doubles
+// DOUBLES (11/12) : un tournoi en poules (kind POOLS) dont chaque « joueur » est le CAPITAINE d'une equipe de 2 (le mieux
+// classe) ; doubles[capitaine] = son partenaire. Le match est enregistre entre les deux capitaines, avec une ligne DOUBLES
+// (les deux partenaires, src/lib/badminton.ts doublesOfMatch) : l'ELO compte pour les 4 joueurs, le handicap se calcule sur
+// la somme des ELO de chaque equipe. Un partenaire agit pour son equipe comme son capitaine (encoder, terrain, prochain match).
+export const doublesPartner = (s: { doubles: Record<string, string> | null }, captain: string): string | null => s.doubles?.[captain] ?? null;
+export function doublesCaptain(s: { doubles: Record<string, string> | null }, id: string): string | null {
+  if (!s.doubles) return null;
+  if (s.doubles[id]) return id;
+  return Object.entries(s.doubles).find(([, p]) => p === id)?.[0] ?? null;
+}
 // Equipes de 2, arrivees et departs (Sartay 06/12 soir : « les retardataires pourront prendre la place du prof ou faire equipe
 // avec le prof ; si un eleve quitte le cours, l'orphelin prend la place du prof, ou alors le prof remplace l'eleve qui
 // quitte ») : duoSwaps = remplacements (a partir de `at`, `in` tient la place de `out` dans l'equipe `team` ; un match deja
@@ -122,7 +136,7 @@ export function readTeamSettings(raw: unknown): TeamSettings {
   });
   const rd = o.ready && typeof o.ready === "object" ? (o.ready as Record<string, unknown>) : null;
   const ready = rd && Number(rd.round) >= 1 ? { round: Number(rd.round), wave: Number(rd.wave) === 2 ? 2 : 1, ids: Array.isArray(rd.ids) ? [...new Set(rd.ids.filter((x): x is string => typeof x === "string"))] : [] } : null;
-  return { count, format: o.format === "BRACKET" ? "BRACKET" : "LEAGUE", groups, mode: o.mode === "TIME" ? "TIME" : "POINTS", minutes, draw: o.draw === "ELO" ? "ELO" : "HALF", coaches, timer, roundStarts: numMap(o.roundStarts), lateAt: numMap(o.lateAt), away, subs, ready, scoring: o.scoring === "POINTS" ? "POINTS" : "ELO", guestHoles: o.guestHoles === true, moneyTime: o.moneyTime === true, moneyClose: o.moneyClose === true, moneyBonus: o.moneyBonus === true, perDuel: o.perDuel === true, rotateFrom: Number.isInteger(Number(o.rotateFrom)) && Number(o.rotateFrom) >= 1 ? Number(o.rotateFrom) : 0, renfortCalls: Object.fromEntries(Object.entries(o.renfortCalls && typeof o.renfortCalls === "object" ? (o.renfortCalls as Record<string, unknown>) : {}).flatMap(([k, v]) => { const r = v && typeof v === "object" ? (v as Record<string, unknown>) : null; return r && typeof r.accepted === "string" ? [[k, { accepted: r.accepted, at: Number(r.at) || 0 }]] : []; })), duo: o.duo === true, duoGroup: numMap(o.duoGroup), duoMix: o.duoMix === "WORLD" ? "WORLD" : "LEVEL", duoFinal: o.duoFinal === true, duoSwaps: (Array.isArray(o.duoSwaps) ? o.duoSwaps : []).flatMap((x): DuoSwap[] => { const r = x && typeof x === "object" ? (x as Record<string, unknown>) : null; return r && typeof r.team === "string" && typeof r.out === "string" && typeof r.in === "string" && Number(r.at) > 0 ? [{ team: r.team, out: r.out, in: r.in, at: Number(r.at) }] : []; }), duoOut: numMap(o.duoOut), duoLate: numMap(o.duoLate), duoNext: (Array.isArray(o.duoNext) ? o.duoNext : []).flatMap((x): DuoNext[] => { const r = x && typeof x === "object" ? (x as Record<string, unknown>) : null; return r && typeof r.x === "string" && typeof r.y === "string" && Number(r.n) >= 1 && Number(r.at) > 0 ? [{ x: r.x, y: r.y, n: Math.round(Number(r.n)), at: Number(r.at) }] : []; }), duoThen: (() => { const r = o.duoThen && typeof o.duoThen === "object" ? (o.duoThen as Record<string, unknown>) : null; return r && TOUR_POINTS.includes(Number(r.points) as never) ? { points: Number(r.points) } : null; })(), duoTrio: o.duoTrio === true };
+  return { count, format: o.format === "BRACKET" ? "BRACKET" : "LEAGUE", groups, mode: o.mode === "TIME" ? "TIME" : "POINTS", minutes, draw: o.draw === "ELO" ? "ELO" : "HALF", coaches, timer, roundStarts: numMap(o.roundStarts), lateAt: numMap(o.lateAt), away, subs, ready, scoring: o.scoring === "POINTS" ? "POINTS" : "ELO", guestHoles: o.guestHoles === true, moneyTime: o.moneyTime === true, moneyClose: o.moneyClose === true, moneyBonus: o.moneyBonus === true, perDuel: o.perDuel === true, rotateFrom: Number.isInteger(Number(o.rotateFrom)) && Number(o.rotateFrom) >= 1 ? Number(o.rotateFrom) : 0, renfortCalls: Object.fromEntries(Object.entries(o.renfortCalls && typeof o.renfortCalls === "object" ? (o.renfortCalls as Record<string, unknown>) : {}).flatMap(([k, v]) => { const r = v && typeof v === "object" ? (v as Record<string, unknown>) : null; return r && typeof r.accepted === "string" ? [[k, { accepted: r.accepted, at: Number(r.at) || 0 }]] : []; })), duo: o.duo === true, duoGroup: numMap(o.duoGroup), duoMix: o.duoMix === "WORLD" ? "WORLD" : "LEVEL", duoFinal: o.duoFinal === true, duoSwaps: (Array.isArray(o.duoSwaps) ? o.duoSwaps : []).flatMap((x): DuoSwap[] => { const r = x && typeof x === "object" ? (x as Record<string, unknown>) : null; return r && typeof r.team === "string" && typeof r.out === "string" && typeof r.in === "string" && Number(r.at) > 0 ? [{ team: r.team, out: r.out, in: r.in, at: Number(r.at) }] : []; }), duoOut: numMap(o.duoOut), duoLate: numMap(o.duoLate), duoNext: (Array.isArray(o.duoNext) ? o.duoNext : []).flatMap((x): DuoNext[] => { const r = x && typeof x === "object" ? (x as Record<string, unknown>) : null; return r && typeof r.x === "string" && typeof r.y === "string" && Number(r.n) >= 1 && Number(r.at) > 0 ? [{ x: r.x, y: r.y, n: Math.round(Number(r.n)), at: Number(r.at) }] : []; }), duoThen: (() => { const r = o.duoThen && typeof o.duoThen === "object" ? (o.duoThen as Record<string, unknown>) : null; return r && TOUR_POINTS.includes(Number(r.points) as never) ? { points: Number(r.points), ...(r.doubles === true ? { doubles: true } : {}) } : null; })(), duoTrio: o.duoTrio === true };
 }
 // Retardataires d'un tournoi de poules (settings.late : leurs identifiants).
 // Joueurs partis avant la fin du tournoi (settings.gone, 12/11 : « il part seulement avant la fin du tournoi ») : leurs
@@ -138,7 +152,7 @@ export const readTourKind = (v: unknown): TourKind => (v === "BRACKET" || v === 
 // changer le score final, et meme pour certains matchs ; par defaut pas de 2 points d'ecart, le premier au score gagne ;
 // option 2 points d'ecart, eventuellement plafonnee ») : points = objectif par defaut ; poolPoints[poule] et
 // matchPoints[paire] le remplacent ; deuce = 2 points d'ecart ; cap = plafond (0 = sans).
-export type TourSettings = { sets: 1 | 2 | 3; points: number; poolSize: number; poolCount: number; eloPerPoint: number; deuce: boolean; cap: number; poolPoints: Record<string, number>; matchPoints: Record<string, number>; calibration: HandicapCalibration | null; matchHandicap: Record<string, MatchHandicap>; launchGames: Record<string, number>; poolLegs: Record<string, number>; team: TeamSettings | null; pairRules: Record<string, PairRule>; courts: number; perCourt: 1 | 2; fairCourts: boolean; noCourts: boolean; seedCourts: boolean; candidatesFirst: boolean };
+export type TourSettings = { sets: 1 | 2 | 3; points: number; poolSize: number; poolCount: number; eloPerPoint: number; deuce: boolean; cap: number; poolPoints: Record<string, number>; matchPoints: Record<string, number>; calibration: HandicapCalibration | null; matchHandicap: Record<string, MatchHandicap>; launchGames: Record<string, number>; poolLegs: Record<string, number>; team: TeamSettings | null; pairRules: Record<string, PairRule>; courts: number; perCourt: 1 | 2; fairCourts: boolean; noCourts: boolean; seedCourts: boolean; candidatesFirst: boolean; doubles: Record<string, string> | null };
 // Contraintes d'UN match (Sartay 26/11 soir : « un prof peut choisir pour la lecon OU pour des matchs en particulier ») :
 // true / false = impose pour ce match, absent = comme la lecon. Cle = pairKey.
 export type PairRule = { handicap?: boolean; bet?: boolean; theme?: boolean };
@@ -152,6 +166,12 @@ export type PairRule = { handicap?: boolean; bet?: boolean; theme?: boolean };
 function readCourts(o: Record<string, unknown>): { courts: number; perCourt: 1 | 2; fairCourts: boolean; noCourts: boolean; seedCourts: boolean; candidatesFirst: boolean } {
   const n = Number(o.courts);
   return { courts: Number.isInteger(n) && n >= 1 && n <= 20 ? n : 8, perCourt: Number(o.perCourt) === 2 ? 2 : 1, fairCourts: o.fairCourts === true, noCourts: o.noCourts === true, seedCourts: o.seedCourts === true, candidatesFirst: o.candidatesFirst === true };
+}
+// Doubles (11/12) : capitaine → partenaire ; null = tournoi en simple.
+function readDoubles(v: unknown): Record<string, string> | null {
+  if (!v || typeof v !== "object") return null;
+  const out = Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([k, p]) => typeof p === "string" && p && p !== k)) as Record<string, string>;
+  return Object.keys(out).length ? out : null;
 }
 export function readPairRules(v: unknown): Record<string, PairRule> {
   const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
@@ -200,7 +220,7 @@ export function readTourSettings(raw: unknown, kind: TourKind = "POOLS"): TourSe
   // match, choisi par le prof (pas de revanche automatique) ; absent = automatique (revanches quand la poule a fini).
   const pl = o.poolLegs && typeof o.poolLegs === "object" ? (o.poolLegs as Record<string, unknown>) : {};
   const poolLegs = Object.fromEntries(Object.entries(pl).filter(([, n]) => Number(n) === 2 || Number(n) === 1).map(([k, n]) => [k, Number(n)]));
-  return { sets, points, poolSize, poolCount, eloPerPoint, deuce, cap, poolPoints: pointsMap(o.poolPoints), matchPoints: pointsMap(o.matchPoints), calibration, matchHandicap, launchGames, poolLegs, team, pairRules: readPairRules(o.pairRules), ...readCourts(o) };
+  return { sets, points, poolSize, poolCount, eloPerPoint, deuce, cap, poolPoints: pointsMap(o.poolPoints), matchPoints: pointsMap(o.matchPoints), calibration, matchHandicap, launchGames, poolLegs, team, pairRules: readPairRules(o.pairRules), ...readCourts(o), doubles: readDoubles(o.doubles) };
 }
 
 // ===== Bareme du handicap calcule sur les matchs joues (Sartay 13/11 : « calcul automatique au moment de lancer le

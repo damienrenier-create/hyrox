@@ -79,6 +79,7 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
   const [duoFinal, setDuoFinal] = useState(false);
   // Ensuite (07/12) : grand tableau individuel lance tout seul a la fin des rencontres (0 = rien) ; 11 points par defaut.
   const [duoThen, setDuoThen] = useState<number>(DUO_THEN_POINTS);
+  const [duoThenDoubles, setDuoThenDoubles] = useState(false); // ensuite : doubles au lieu du grand tableau (11/12)
   const [duoLayout, setDuoLayout] = useState<{ key: string; teams: string[][]; groups: number[] } | null>(null);
   // Composition (30/11) : « chaque duel serre » (tranches en serpent + ELO de forme + inconnus repartis) par defaut.
   const [teamCompose, setTeamCompose] = useState<TeamCompose>("DUELS");
@@ -152,7 +153,7 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
     start(async () => {
       const pools = kind !== "BRACKET" && !isTeams && !isDuo && layout ? groups.filter((p) => p.length) : undefined;
       const teams = isTeams ? teamGroupsList.filter((g) => g.length) : undefined;
-      const res = await createTournamentAction(sessionId, { kind, playerIds: [...selected], poolSize, poolCount, sets: settings.sets, points, eloPerPoint, deuce, cap: settings.cap, pools, ...(teams ? { teams, coaches: teams.map(coachOfGroup), compose: teamLayout ? "MANUAL" : teamCompose, team: { count: teams.length, format: teamFormat, groups: teamGroups, mode: teamMode, minutes, draw, moneyTime } } : {}), ...(isDuo ? { duo: { poolSize: duoPool, mix: duoMix, final: duoFinal, then: duoThen, ...(duoManual ? { teams: duoPlan.teams, groups: duoPlan.groups } : {}) } } : {}) });
+      const res = await createTournamentAction(sessionId, { kind, playerIds: [...selected], poolSize, poolCount, sets: settings.sets, points, eloPerPoint, deuce, cap: settings.cap, pools, ...(teams ? { teams, coaches: teams.map(coachOfGroup), compose: teamLayout ? "MANUAL" : teamCompose, team: { count: teams.length, format: teamFormat, groups: teamGroups, mode: teamMode, minutes, draw, moneyTime } } : {}), ...(isDuo ? { duo: { poolSize: duoPool, mix: duoMix, final: duoFinal, then: duoThen, thenDoubles: duoThenDoubles, ...(duoManual ? { teams: duoPlan.teams, groups: duoPlan.groups } : {}) } } : {}) });
       if ("error" in res) { setError(res.error); return; }
       router.refresh();
     });
@@ -260,9 +261,12 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
           <div className="flex items-start gap-2 max-w-md">
             <input type="checkbox" id="duo-then" className={cx(ui.check, "mt-0.5")} checked={duoThen > 0} onChange={(e) => setDuoThen(e.target.checked ? DUO_THEN_POINTS : 0)} />
             <span className="text-sm">
-              <label htmlFor="duo-then"><b>🏸 Ensuite, grand tableau individuel</b></label>
-              {duoThen > 0 && <> en <select value={duoThen} onChange={(e) => setDuoThen(Number(e.target.value))} className="text-sm rounded border border-line px-1 py-0.5 bg-white" aria-label="Points du grand tableau">{TOUR_POINTS.map((n) => <option key={n} value={n}>{n} points</option>)}</select></>}
-              {" "}: quand toutes les rencontres sont jouées, le tournoi se clôt (il reste consultable) et un grand tableau se lance tout seul avec les mêmes élèves (têtes de série selon l&apos;ELO, 1 set, classement de tout le monde).
+              <label htmlFor="duo-then"><b>🏸 Ensuite</b></label>
+              {duoThen > 0 && <>{" "}<select value={duoThenDoubles ? "D" : "T"} onChange={(e) => { const dd = e.target.value === "D"; setDuoThenDoubles(dd); if (dd && duoThen === DUO_THEN_POINTS) setDuoThen(DUO_POINTS); if (!dd && duoThen === DUO_POINTS) setDuoThen(DUO_THEN_POINTS); }} className="text-sm rounded border border-line px-1 py-0.5 bg-white" aria-label="Ce qui suit"><option value="T">grand tableau individuel</option><option value="D">doubles (poules de 4 équipes)</option></select></>}
+              {duoThen > 0 && <> en <select value={duoThen} onChange={(e) => setDuoThen(Number(e.target.value))} className="text-sm rounded border border-line px-1 py-0.5 bg-white" aria-label="Points de ce qui suit">{TOUR_POINTS.map((n) => <option key={n} value={n}>{n} points</option>)}</select></>}
+              {duoThenDoubles && duoThen > 0
+                ? <>{" "}: quand toutes les rencontres sont jouées, le tournoi se clôt (il reste consultable) et des <b>doubles</b> se lancent tout seuls : mêmes équipes, poules de 4 équipes par niveau (somme des ELO), handicap calculé sur la somme des ELO de chaque équipe, 1 set. Les 4 joueurs de chaque double gagnent ou perdent de l&apos;ELO.</>
+                : <>{" "}: quand toutes les rencontres sont jouées, le tournoi se clôt (il reste consultable) et un grand tableau se lance tout seul avec les mêmes élèves (têtes de série selon l&apos;ELO, 1 set, classement de tout le monde).</>}
             </span>
           </div>
         )}
@@ -760,21 +764,25 @@ function DuoThenToggle({ t }: { t: TourView }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
   const then = t.settings.team?.duoThen ?? null;
-  const set = (points: number | null) => { setError(""); start(async () => { const r = await setDuoThenAction(t.id, points); if ("error" in r) setError(r.error); else router.refresh(); }); };
+  const set = (points: number | null, doubles = !!then?.doubles) => { setError(""); start(async () => { const r = await setDuoThenAction(t.id, points, doubles); if ("error" in r) setError(r.error); else router.refresh(); }); };
   return (
     <div className={`${ui.cardPad} space-y-1`}>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {then ? (
           <>
-            <span>🏸 <b>Ensuite : grand tableau individuel</b> en</span>
-            <select value={then.points} disabled={pending} onChange={(e) => set(Number(e.target.value))} className="text-sm rounded border border-line px-1 py-0.5 bg-white" aria-label="Points du grand tableau">{TOUR_POINTS.map((n) => <option key={n} value={n}>{n} points</option>)}</select>
-            <span className={ui.hint}>lancé tout seul quand toutes les rencontres seront jouées (une suite le fait attendre).</span>
+            <span>🏸 <b>Ensuite :</b></span>
+            {/* Doubles (11/12) : memes equipes, poules de 4 equipes, handicap sur la somme des ELO (src/lib/badminton-chain.ts). */}
+            <select value={then.doubles ? "D" : "T"} disabled={pending} onChange={(e) => { const dd = e.target.value === "D"; set(dd && then.points === DUO_THEN_POINTS ? DUO_POINTS : !dd && then.points === DUO_POINTS ? DUO_THEN_POINTS : then.points, dd); }} className="text-sm rounded border border-line px-1 py-0.5 bg-white font-bold" aria-label="Ce qui suit"><option value="T">grand tableau individuel</option><option value="D">doubles (poules de 4 équipes)</option></select>
+            <span>en</span>
+            <select value={then.points} disabled={pending} onChange={(e) => set(Number(e.target.value))} className="text-sm rounded border border-line px-1 py-0.5 bg-white" aria-label="Points de ce qui suit">{TOUR_POINTS.map((n) => <option key={n} value={n}>{n} points</option>)}</select>
+            <span className={ui.hint}>lancé tout seul quand toutes les rencontres seront jouées (une suite le fait attendre){then.doubles ? " : mêmes équipes, poules de 4 équipes par niveau, handicap sur la somme des ELO" : ""}.</span>
             <button type="button" disabled={pending} onClick={() => set(null)} className={btn.smGhost}>Ne pas l&apos;enchaîner</button>
           </>
         ) : (
           <>
             <span className={ui.hint}>Rien ne suit ce tournoi.</span>
-            <button type="button" disabled={pending} onClick={() => set(DUO_THEN_POINTS)} className={btn.smGhost}>🏸 Enchaîner un grand tableau en {DUO_THEN_POINTS} points</button>
+            <button type="button" disabled={pending} onClick={() => set(DUO_THEN_POINTS, false)} className={btn.smGhost}>🏸 Enchaîner un grand tableau en {DUO_THEN_POINTS} points</button>
+            <button type="button" disabled={pending} onClick={() => set(DUO_POINTS, true)} className={btn.smGhost}>🏸🏸 Enchaîner des doubles en {DUO_POINTS} points</button>
           </>
         )}
       </div>

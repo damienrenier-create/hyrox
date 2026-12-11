@@ -26,7 +26,7 @@ import { StrokeScoutBoard, type StrokeResume } from "../../../_components/Stroke
 // Matchs libres (`free`, 03/11) : tous les eleves dans la liste, temoins a demander, « à attester » en haut.
 // Tournoi par poules (`tour`, 09/11) : en tete, mon adversaire de la ronde en cours et « Encoder ce match ».
 // court (27/11) : terrain de mon prochain match (« 3 », « 3A »), null = attendre qu'un terrain se libere, absent = rien.
-export type TourCardData = { court?: string | null; kind: TourKind; label: string; format: string; where: string; round: number | null; rounds: number; status: PairingStatus | "done"; opponent: BmPersonRef | null; sets: BmSet[] | null; rank: number | null; of: number; table: { name: string; score: number; rank: number; me: boolean }[] | null; headStart: { mine: number; theirs: number } | null; late: boolean; extra: BmPersonRef[]; poolDone: boolean; order: { round: number | null; a: string; b: string | null; status: PairingStatus; score: string | null; mine: boolean; points: number | null }[] | null; team?: TeamCardData };
+export type TourCardData = { court?: string | null; kind: TourKind; label: string; format: string; where: string; round: number | null; rounds: number; status: PairingStatus | "done"; opponent: BmPersonRef | null; sets: BmSet[] | null; rank: number | null; of: number; table: { name: string; score: number; rank: number; me: boolean }[] | null; headStart: { mine: number; theirs: number } | null; late: boolean; extra: BmPersonRef[]; poolDone: boolean; order: { round: number | null; a: string; b: string | null; status: PairingStatus; score: string | null; mine: boolean; points: number | null }[] | null; team?: TeamCardData; doubles?: boolean };
 // Tournoi par equipes (24/11) : vu du cote de l'eleve (« ours » = joueur de mon equipe, pts = [nous, eux]).
 export type TeamCardData = {
   letter: string; coach: string; meCoach: boolean; pts: number; myPts: number; bracket: boolean; time: boolean; minutes: number;
@@ -61,6 +61,7 @@ export type DuoCardData = {
   now: { n: number; a: BmPersonRef; b: BmPersonRef; target: BmPersonRef; scout: string; ref: string; status: PairingStatus; court?: string | null; liveId: string | null; myLive: boolean } | null;
   steps: DuoStep[]; scoutObs: { id: string; sets: BmSet[]; focus: 0 | 1 | null } | null;
   then?: number | null; // ensuite, grand tableau individuel en `then` points (07/12)
+  thenDoubles?: boolean; // ensuite, des doubles au lieu du grand tableau (11/12)
   // Poule de 3 equipes (08/12) : il attend son tour (son prochain match : n°, adversaire) ; trio = sa poule se joue intercalee.
   turn?: { n: number; theirs: string } | null; trio?: boolean;
 };
@@ -204,7 +205,7 @@ function NewMatch({ sessionId, meId, roster, free, initialA = null, initialB = n
       const res = await startLiveMatchAction(sessionId, { playerAId: a ?? "", playerBId: b ?? "", force, witnessIds, ...(free ? { options: { handicap: fHandicap, bets: fBets } } : {}) });
       if ("error" in res) { setError(res.error); return; }
       if ("duplicate" in res) { setTwin(res.duplicate.text); return; }
-      if (res.matchId) onLive({ id: res.matchId, aName: fullName(a), bName: fullName(b), sets: res.sets ?? [[0, 0]], target: res.target, rule: res.rule, theme: res.theme, head: res.head ?? null, bets: res.bets ?? null });
+      if (res.matchId) onLive({ id: res.matchId, aName: res.names?.[0] ?? fullName(a), bName: res.names?.[1] ?? fullName(b), sets: res.sets ?? [[0, 0]], target: res.target, rule: res.rule, theme: res.theme, head: res.head ?? null, bets: res.bets ?? null });
     });
   }
   function save(force = false) {
@@ -297,7 +298,7 @@ function TourCard({ t, canPlay, onPlay }: { t: TourCardData; canPlay: boolean; o
   return (
     <section className={cx(ui.card, "p-3 space-y-2 border-accent bg-accent-soft/30")}>
       <div className="flex items-center justify-between gap-2">
-        <p className="font-display font-extrabold text-ink">🏆 {t.kind === "HANDICAP" ? "Championnat à handicap" : bracket ? "Grand tableau" : "Tournoi"} · {t.where}</p>
+        <p className="font-display font-extrabold text-ink">🏆 {t.doubles ? "Doubles" : t.kind === "HANDICAP" ? "Championnat à handicap" : bracket ? "Grand tableau" : "Tournoi"} · {t.where}</p>
         <span className={ui.hint}>{t.format}</span>
       </div>
       {t.status === "done" ? (
@@ -313,13 +314,17 @@ function TourCard({ t, canPlay, onPlay }: { t: TourCardData; canPlay: boolean; o
       ) : t.status === "todo" && t.opponent ? (
         <div className="space-y-2">
           {t.late && <p className="text-sm">Tu es arrivé en cours de tournoi : joue tes <b>matchs de rattrapage</b> contre chacun, quand ton adversaire est libre.</p>}
-          <p className="text-sm">{t.late ? "Rattrapage" : bracket ? ronde : `Ton prochain match (${ronde.toLowerCase()})`} : ton adversaire est <b className="text-base">{t.opponent.name}</b>{t.opponent.className ? <span className="text-ink-3 text-xs"> {t.opponent.className}</span> : null}.</p>
+          {t.doubles
+            ? <p className="text-sm">{`Votre prochain double (${ronde.toLowerCase()})`} : contre <b className="text-base">{t.opponent.name}</b>. Un joueur de chaque équipe encode le score à la fin (ou un arbitre en direct).</p>
+            : <p className="text-sm">{t.late ? "Rattrapage" : bracket ? ronde : `Ton prochain match (${ronde.toLowerCase()})`} : ton adversaire est <b className="text-base">{t.opponent.name}</b>{t.opponent.className ? <span className="text-ink-3 text-xs"> {t.opponent.className}</span> : null}.</p>}
           {t.court !== undefined && <p className={cx("text-sm rounded-lg px-2 py-1 font-bold", t.court ? "bg-brand-soft text-brand-ink" : "bg-card text-ink-2")}>{t.court ? <>🏟️ Terrain <span className="text-base">{t.court}</span></> : "⏳ Attends qu'un terrain se libère (le premier de ta poule qui finit)."}</p>}
-          {h && h.mine > 0 && <p className="text-sm rounded-lg bg-card px-2 py-1">⚖️ Handicap : <b>tu commences chaque set avec <span className={BM_ADVANCE}>{h.mine} point{h.mine > 1 ? "s" : ""} d&apos;avance</span></b> <b className={BM_ADVANCE}>({h.mine}-0)</b>. Compte-les dans le score final. L&apos;avance change après chaque match joué.</p>}
-          {h && h.theirs > 0 && <p className="text-sm rounded-lg bg-card px-2 py-1">⚖️ Handicap : <b>{t.opponent.name.split(" ")[0]} commence chaque set avec <span className={BM_ADVANCE}>{h.theirs} point{h.theirs > 1 ? "s" : ""} d&apos;avance</span></b> <b className={BM_ADVANCE}>(0-{h.theirs})</b>. Comptez-les dans le score final. L&apos;avance change après chaque match joué.</p>}
+          {t.doubles && h && h.mine > 0 && <p className="text-sm rounded-lg bg-card px-2 py-1">⚖️ Handicap (somme des ELO de chaque équipe) : <b>votre équipe commence avec <span className={BM_ADVANCE}>{h.mine} point{h.mine > 1 ? "s" : ""} d&apos;avance</span></b> <b className={BM_ADVANCE}>({h.mine}-0)</b>. Comptez-les dans le score final.</p>}
+          {t.doubles && h && h.theirs > 0 && <p className="text-sm rounded-lg bg-card px-2 py-1">⚖️ Handicap (somme des ELO de chaque équipe) : <b>l&apos;équipe adverse commence avec <span className={BM_ADVANCE}>{h.theirs} point{h.theirs > 1 ? "s" : ""} d&apos;avance</span></b> <b className={BM_ADVANCE}>(0-{h.theirs})</b>. Comptez-les dans le score final.</p>}
+          {!t.doubles && h && h.mine > 0 && <p className="text-sm rounded-lg bg-card px-2 py-1">⚖️ Handicap : <b>tu commences chaque set avec <span className={BM_ADVANCE}>{h.mine} point{h.mine > 1 ? "s" : ""} d&apos;avance</span></b> <b className={BM_ADVANCE}>({h.mine}-0)</b>. Compte-les dans le score final. L&apos;avance change après chaque match joué.</p>}
+          {!t.doubles && h && h.theirs > 0 && <p className="text-sm rounded-lg bg-card px-2 py-1">⚖️ Handicap : <b>{t.opponent.name.split(" ")[0]} commence chaque set avec <span className={BM_ADVANCE}>{h.theirs} point{h.theirs > 1 ? "s" : ""} d&apos;avance</span></b> <b className={BM_ADVANCE}>(0-{h.theirs})</b>. Comptez-les dans le score final. L&apos;avance change après chaque match joué.</p>}
           {/* Sans avance, on le DIT (Sartay 16/11 : « si y a pas de point d'avance, signifie-le ! ») */}
-          {h && h.mine === 0 && h.theirs === 0 && <p className="text-sm rounded-lg bg-card px-2 py-1">⚖️ Handicap : <b className={BM_ADVANCE}>aucun point d&apos;avance</b> dans ce match : <b>vous commencez tous les deux à <span className={BM_ADVANCE}>0-0</span></b>. L&apos;avance change après chaque match joué.</p>}
-          {canPlay && <button type="button" onClick={() => onPlay(t.opponent!.id)} className={cx(btn.primary, "w-full")}>Encoder mon match contre {t.opponent!.name.split(" ")[0]}</button>}
+          {h && h.mine === 0 && h.theirs === 0 && <p className="text-sm rounded-lg bg-card px-2 py-1">⚖️ Handicap : <b className={BM_ADVANCE}>aucun point d&apos;avance</b> dans ce match : <b>{t.doubles ? "les deux équipes commencent" : "vous commencez tous les deux"} à <span className={BM_ADVANCE}>0-0</span></b>. L&apos;avance change après chaque match joué.</p>}
+          {canPlay && <button type="button" onClick={() => onPlay(t.opponent!.id)} className={cx(btn.primary, "w-full")}>{t.doubles ? "Encoder notre double" : <>Encoder mon match contre {t.opponent!.name.split(" ")[0]}</>}</button>}
         </div>
       ) : t.status === "live" ? (
         <p className="text-sm">{ronde} : ton match contre <b>{t.opponent?.name}</b> est arbitré en direct.</p>
@@ -458,7 +463,7 @@ function DuoNow({ t, team, duo, canPlay, onPlay, act }: { t: TourCardData; team:
       {duo.oppTeam && !team.held && <p className="text-sm">{team.roundLabel} · contre l&apos;équipe <b>{duo.oppTeam.letter}</b> ({duo.oppTeam.names})</p>}
       <div className="rounded-xl border-2 border-brand bg-card px-3 py-2">{head}</div>
       {act?.err && <p className={ui.alertErr}>{act.err}</p>}
-      {duo.then && !duo.left && !n && <p className={ui.hint}>🏸 <b>Ensuite : grand tableau individuel en {duo.then} points.</b> Il commencera tout seul quand toutes les rencontres seront jouées.</p>}
+      {duo.then && !duo.left && !n && <p className={ui.hint}>🏸 <b>Ensuite : {duo.thenDoubles ? <>des doubles avec ton équipe, en {duo.then} points</> : <>grand tableau individuel en {duo.then} points</>}.</b> {duo.thenDoubles ? "Ils commenceront" : "Il commencera"} tout seul{duo.thenDoubles ? "s" : ""} quand toutes les rencontres seront jouées.</p>}
       {duo.trio && !duo.left && <p className={ui.hint}>🔁 Poule de 3 équipes : les rencontres se jouent à tour de rôle, deux matchs à la fois (deux terrains). L&apos;équipe qui ne joue pas arbitre.</p>}
       {nextPlay && duo.role !== "play" && !duo.left && <p className={ui.hint}>Ensuite, ton match : n°{nextPlay.n} contre <b>{nextPlay.theirs}</b>.</p>}
       {duo.steps.length > 0 && (

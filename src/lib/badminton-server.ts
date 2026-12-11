@@ -6,7 +6,7 @@ import { memberNames } from "@/lib/staff-names";
 import { teacherNameById } from "@/lib/staff";
 import { isTestClass, notDeleted, readSessionClasses, readSessionGuests, readSessionSex } from "@/lib/session-roles";
 import { isSessionOpen, toMs } from "@/lib/scheduling";
-import { BM_FREE, isOfficial, matchState, readKind, readRole, readSets, themeOf, type BmMatch } from "@/lib/badminton";
+import { BM_FREE, doublesOfMatch, isOfficial, matchState, readKind, readRole, readSets, themeOf, type BmMatch } from "@/lib/badminton";
 import { computeElo, type EloEntry, type EloGame } from "@/lib/badminton-elo";
 import { teamsOf } from "@/lib/badminton-teams";
 import { bracketOf, poolsOf, readGone, readLate, readTourKind, readTourSettings, type HandicapSample, type TourKind, type TourPlayer, type TourSettings } from "@/lib/badminton-tournament";
@@ -67,7 +67,7 @@ function toMatches(rows: MatchRow[], events: EventRow[], keepScouting = false): 
         .flatMap((e) => {
           const kind = readKind(e.kind);
           // THEME / RALLY (24/11) : leurs parametres sont dans la colonne JSON (`data`), pas des sets.
-          const raw = kind === "THEME" || kind === "RALLY" || kind === "SCOUT" || kind === "HANDICAP" || kind === "BET" || kind === "STROKE" || kind === "SCOUTING" || kind === "TIPS" || kind === "GUEST";
+          const raw = kind === "THEME" || kind === "RALLY" || kind === "SCOUT" || kind === "HANDICAP" || kind === "BET" || kind === "STROKE" || kind === "SCOUTING" || kind === "TIPS" || kind === "GUEST" || kind === "DOUBLES";
           return kind ? [{ id: e.id, kind, sets: raw ? null : readSets(e.sets), authorId: e.authorId, role: readRole(e.role), at: toMs(e.at), targetId: e.targetId ?? null, ...(raw ? { data: e.sets } : {}) }] : [];
         }),
     }))
@@ -146,7 +146,7 @@ export type EloBoard = { entries: Map<string, EloEntry>; people: Map<string, BmP
 // 2. Le resultat est garde en memoire (par ecole) tant que rien ne change pour le classement : la cle compte les lignes
 //    utiles (jamais effacees : un ajout, une annulation, une seance a la corbeille ou restauree la change).
 // Aussi le pouls des eleves (badmintonPulseAction) : ce qui change un ecran, sans les touchers du direct ni du scouting.
-export const BM_RESULT_KINDS = ["SCORE", "VALIDATE", "DISPUTE", "CANCEL", "WITNESS_ASK", "WITNESS", "WITNESS_NO", "REMATCH", "THEME", "SCOUT", "SCOUTING", "HANDICAP", "BET", "TIPS", "GUEST"];
+export const BM_RESULT_KINDS = ["SCORE", "VALIDATE", "DISPUTE", "CANCEL", "WITNESS_ASK", "WITNESS", "WITNESS_NO", "REMATCH", "THEME", "SCOUT", "SCOUTING", "HANDICAP", "BET", "TIPS", "GUEST", "DOUBLES"];
 const ELO_KINDS = BM_RESULT_KINDS;
 const eloMemo = new Map<string, { key: string; board: Promise<EloBoard> }>();
 // Le sport d'une seance du moteur badminton (03/12, voir badminton-sport.ts) : sa seance-type ou son cycle « Pickleball ».
@@ -234,7 +234,8 @@ async function computeEloBoard(ids: string[], withFree: boolean, start?: Map<str
   for (const m of matches) {
     const st = matchState(m);
     if (!isOfficial(m, st) || test.has(m.playerAId) !== test.has(m.playerBId)) continue;
-    games.push({ matchId: m.id, at: m.createdAt, a: m.playerAId, b: m.playerBId, sets: st.sets!, result: st.result!, even: (!!m.tournamentId && even.has(m.tournamentId)) || !!handicapOfMatch(m), themed: !!themeOf(m), bets: betsOfMatch(m), renfort: renfortSide(m) });
+    const dbl = doublesOfMatch(m); // double (11/12) : les 4 joueurs
+    games.push({ matchId: m.id, at: m.createdAt, a: m.playerAId, b: m.playerBId, sets: st.sets!, result: st.result!, even: (!!m.tournamentId && even.has(m.tournamentId)) || !!handicapOfMatch(m), themed: !!themeOf(m), bets: dbl ? null : betsOfMatch(m), renfort: dbl ? null : renfortSide(m), ...(dbl ? { a2: dbl[0], b2: dbl[1] } : {}) });
   }
   return { entries: computeElo(games, start), people, test };
 }
@@ -321,7 +322,7 @@ function person(u: UserRow, staffName: string | null): BmPerson {
 
 // Noms de tous ceux qui apparaissent dans les matchs (joueurs, arbitres, profs).
 export async function peopleOf(matches: BmMatch[], extra: string[] = []): Promise<Map<string, BmPerson>> {
-  const ids = [...new Set([...extra, ...matches.flatMap((m) => [m.playerAId, m.playerBId, m.createdById, ...m.events.map((e) => e.authorId)])])];
+  const ids = [...new Set([...extra, ...matches.flatMap((m) => [m.playerAId, m.playerBId, m.createdById, ...m.events.map((e) => e.authorId), ...(doublesOfMatch(m) ?? [])])])];
   if (!ids.length) return new Map();
   const [users, teachers] = await Promise.all([db.orm.public.User.where((u) => u.id.in(ids)).all(), teacherNameById()]);
   return new Map(users.map((u) => [u.id, person(u, teachers.get(u.id) ?? null)]));

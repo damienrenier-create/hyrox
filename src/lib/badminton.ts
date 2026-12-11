@@ -34,7 +34,7 @@ export type BmRole = "PLAYER" | "REFEREE" | "STAFF" | "WITNESS";
 // SCOUTING (26/11, Sartay : « le scouting n'est pas l'arbitrage ! il ne compte pas dans les points ELO, les points sont a
 // titre indicatif ») : 1re ligne d'une OBSERVATION de scouting ; ce « match » n'est jamais un vrai match (ni ELO, ni tournoi,
 // ni liste des matchs, ni arbitrage) : les chargeurs l'ecartent, seuls le scouting et son tableau en direct le lisent.
-export type BmKind = "SCORE" | "VALIDATE" | "DISPUTE" | "CANCEL" | "LIVE" | "WITNESS_ASK" | "WITNESS" | "WITNESS_NO" | "REMATCH" | "THEME" | "RALLY" | "SCOUT" | "SCOUTING" | "UNRALLY" | "HANDICAP" | "BET" | "STROKE" | "TIPS" | "GUEST";
+export type BmKind = "SCORE" | "VALIDATE" | "DISPUTE" | "CANCEL" | "LIVE" | "WITNESS_ASK" | "WITNESS" | "WITNESS_NO" | "REMATCH" | "THEME" | "RALLY" | "SCOUT" | "SCOUTING" | "UNRALLY" | "HANDICAP" | "BET" | "STROKE" | "TIPS" | "GUEST" | "DOUBLES";
 // UNRALLY (26/11, Sartay : « un bouton clair pour annuler la derniere frappe / impact, eviter un missclic ») : l'impact
 // `targetId` est annule (rien n'est efface : la ligne RALLY reste, l'analyse l'ignore).
 export type BmEvent = { id: string; kind: BmKind; sets: BmSet[] | null; authorId: string; role: BmRole; at: number; targetId?: string | null; data?: unknown };
@@ -50,7 +50,7 @@ export const BM_MAX_POINTS = 99;
 export const BM_DUPLICATE_MS = 20 * 60_000;
 
 const isRole = (v: unknown): v is BmRole => v === "PLAYER" || v === "REFEREE" || v === "STAFF" || v === "WITNESS";
-const isKind = (v: unknown): v is BmKind => v === "SCORE" || v === "VALIDATE" || v === "DISPUTE" || v === "CANCEL" || v === "LIVE" || v === "WITNESS_ASK" || v === "WITNESS" || v === "WITNESS_NO" || v === "REMATCH" || v === "THEME" || v === "RALLY" || v === "SCOUT" || v === "SCOUTING" || v === "UNRALLY" || v === "HANDICAP" || v === "BET" || v === "STROKE" || v === "TIPS" || v === "GUEST";
+const isKind = (v: unknown): v is BmKind => v === "SCORE" || v === "VALIDATE" || v === "DISPUTE" || v === "CANCEL" || v === "LIVE" || v === "WITNESS_ASK" || v === "WITNESS" || v === "WITNESS_NO" || v === "REMATCH" || v === "THEME" || v === "RALLY" || v === "SCOUT" || v === "SCOUTING" || v === "UNRALLY" || v === "HANDICAP" || v === "BET" || v === "STROKE" || v === "TIPS" || v === "GUEST" || v === "DOUBLES";
 // Theme d'un match (24/11) : celui de sa ligne THEME, sinon aucun.
 export const themeOf = (m: BmMatch): BmTheme | null => readTheme(m.events.find((e) => e.kind === "THEME")?.data);
 export const readRole = (v: unknown): BmRole => (isRole(v) ? v : "PLAYER");
@@ -195,7 +195,10 @@ export function matchState(m: BmMatch): BmState {
       status = "CANCELLED";
     }
   }
-  const waitingFor = status === "PENDING" && scoreBy ? (scoreBy.id === m.playerAId ? m.playerBId : scoreBy.id === m.playerBId ? m.playerAId : null) : null;
+  // Double (11/12) : un partenaire qui encode le score le fait pour son cote ; c est le capitaine d en face qui signe.
+  const dbl = doublesOfMatch(m);
+  const sideOf = (id: string) => (id === m.playerAId || id === dbl?.[0] ? "A" : id === m.playerBId || id === dbl?.[1] ? "B" : null);
+  const waitingFor = status === "PENDING" && scoreBy ? (sideOf(scoreBy.id) === "A" ? m.playerBId : sideOf(scoreBy.id) === "B" ? m.playerAId : null) : null;
   const needsSecond = status === "PENDING" && rematch && scoreBy?.role === "REFEREE";
   return { status, sets, scoreBy, validatedBy, disputedBy, cancelledBy, waitingFor, result: sets ? resultOf(sets) : null, corrections: Math.max(0, scores - 1), asked, attested, declined, needsSecond };
 }
@@ -277,6 +280,8 @@ function lineOf(e: BmEvent, who: string, nameOf: (id: string) => string, players
   if (e.kind === "THEME") { const t = readTheme(e.data); return { at: e.at, icon: "🎲", text: `Match à thème : ${t ? themeText(t) : "classique"}` }; }
   // Renfort (30/11) : match d'un joueur venu d'une autre equipe pour boucher le trou d'une equipe incomplete.
   if (e.kind === "GUEST") return { at: e.at, icon: "🔁", text: "Match de renfort (tournoi par équipes) : un joueur d'une autre équipe vient en renfort de l'équipe incomplète" };
+  // Double (11/12) : les partenaires, poses a la creation du match.
+  if (e.kind === "DOUBLES") { const d = doublesOfMatch({ events: [e] }); return { at: e.at, icon: "👥", text: d ? `Double : avec ${nameOf(d[0])} d'un côté, ${nameOf(d[1])} de l'autre` : "Double" }; }
   if (e.kind === "REMATCH") return { at: e.at, icon: "🔁", text: `Revanche rapide confirmée par ${who} : un des deux joueurs doit la signer` };
   if (e.kind === "WITNESS_ASK") {
     const by = nameOf(e.authorId);
@@ -367,10 +372,25 @@ export function matchesSearch(v: BmView, query: string): boolean {
   });
 }
 
-export function viewOf(m: BmMatch, viewerId: string, staff: boolean, ref: (id: string) => BmPersonRef): BmView {
+// DOUBLES (11/12, src/lib/badminton-tournament.ts) : les partenaires des deux joueurs enregistres [de A, de B], lus sur la
+// ligne DOUBLES du journal du match ; null = un simple.
+export function doublesOfMatch(m: Pick<BmMatch, "events">): [string, string] | null {
+  const e = m.events.find((x) => x.kind === "DOUBLES");
+  const d = e?.data && typeof e.data === "object" ? (e.data as Record<string, unknown>) : null;
+  return d && typeof d.a2 === "string" && typeof d.b2 === "string" && d.a2 && d.b2 ? [d.a2, d.b2] : null;
+}
+
+export function viewOf(m: BmMatch, viewerId: string, staff: boolean, ref0: (id: string) => BmPersonRef): BmView {
   const st = matchState(m);
-  const meSide = viewerId === m.playerAId ? "A" : viewerId === m.playerBId ? "B" : null;
-  const player = meSide !== null;
+  // Double : « Capitaine & Partenaire » de chaque cote ; un partenaire voit le match comme le sien.
+  const dbl = doublesOfMatch(m);
+  const ref = (id: string): BmPersonRef => {
+    const r = ref0(id);
+    const p = dbl ? (id === m.playerAId ? dbl[0] : id === m.playerBId ? dbl[1] : null) : null;
+    return p ? { id: r.id, name: `${r.name} & ${ref0(p).name}`, className: null } : r;
+  };
+  const meSide = viewerId === m.playerAId || viewerId === dbl?.[0] ? "A" : viewerId === m.playerBId || viewerId === dbl?.[1] ? "B" : null;
+  const player = viewerId === m.playerAId || viewerId === m.playerBId; // un partenaire de double ne signe ni ne corrige (le serveur ne connait que les capitaines)
   const creatorRole = [...m.events].sort((x, y) => x.at - y.at).find((e) => e.kind === "SCORE" || e.kind === "LIVE")?.role ?? "PLAYER";
   const live = st.status !== "CANCELLED";
   const free = m.sessionId === null;
@@ -388,16 +408,16 @@ export function viewOf(m: BmMatch, viewerId: string, staff: boolean, ref: (id: s
     sets: st.sets,
     result: st.result,
     waitingFor: st.waitingFor ? ref(st.waitingFor) : null,
-    createdBy: { ...ref(m.createdById), role: creatorRole },
-    history: historyOf(m, (id) => (id === viewerId && !staff ? "toi" : ref(id).name)),
+    createdBy: { ...ref0(m.createdById), role: creatorRole },
+    history: historyOf(m, (id) => (id === viewerId && !staff ? "toi" : ref0(id).name)),
     needsSecond: st.needsSecond,
     free,
     official,
     theme: themeOf(m),
     handicap: handicapOfMatch(m),
     bets: betsOfMatch(m),
-    tips: tipsOfMatch(m).filter((t) => staff || t.by === viewerId || t.target === viewerId).flatMap((t) => (t.target === m.playerAId || t.target === m.playerBId ? [{ by: ref(t.by), target: t.target === m.playerAId ? ("A" as const) : ("B" as const), ids: t.ids }] : [])),
-    witnesses: { count: witnessIds.length, needed: BM_WITNESSES_NEEDED, asked: st.asked.map(ref), attested: st.attested.map((s) => ref(s.id)), declined: st.declined.map(ref) },
+    tips: tipsOfMatch(m).filter((t) => staff || t.by === viewerId || t.target === viewerId).flatMap((t) => (t.target === m.playerAId || t.target === m.playerBId ? [{ by: ref0(t.by), target: t.target === m.playerAId ? ("A" as const) : ("B" as const), ids: t.ids }] : [])),
+    witnesses: { count: witnessIds.length, needed: BM_WITNESSES_NEEDED, asked: st.asked.map(ref0), attested: st.attested.map((s) => ref0(s.id)), declined: st.declined.map(ref0) },
     can: {
       // Prof : valider un match a signer, conteste, ou encore en direct (il le termine avec le score du moment) ; match libre :
       // aussi un match signe mais pas encore officiel (sa validation le rend officiel).

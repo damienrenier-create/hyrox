@@ -6,7 +6,7 @@ import { chainAfterDuo } from "@/lib/badminton-chain";
 import { activeTournament, badmintonRoster, loadSessionMatches, loadPlayerScouting, loadScoutConfigs, loadTournamentMatches, loadTournaments, peopleOf, pickerRef, pupilWindowOpen, selfEvalEnd, selfEvalGate, selfEvalOpen, sessionEndMs, studentInSession, BM_STAFF_ROLES } from "@/lib/badminton-server";
 import { BM_SELF_EVAL_DAYS, selfEvalTiming, timingComment } from "@/lib/self-eval-timing";
 import { AfterMatchPrompt, FormeQuick } from "./SelfEvalPrompts";
-import { pairKey } from "@/lib/badminton-tournament";
+import { doublesCaptain, doublesPartner, pairKey } from "@/lib/badminton-tournament";
 import { tourCourts } from "@/lib/badminton-courts";
 import { VOTE_NONE, latestVotes, opponentsToday, readCoachVotes, voteChangeable, voteGroup, voteOpen } from "@/lib/badminton-vote";
 import type { VoteData } from "./VoteBox";
@@ -80,11 +80,16 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
   const tour0 = activeTournament(tours);
   // Equipes de 2 (06/12) : handicap a chaque match, scouting ouvert a tous pendant le tournoi.
   const duoTour = tour0?.kind === "TEAMS" && !!tour0.settings.team?.duo;
-  const pairRule = (opp: string) => tour0?.settings.pairRules[pairKey(me.id, opp)];
-  const handicapWith = (opp: string) => pairRule(opp)?.handicap ?? (duoTour || !!cons.handicap);
-  const betWith = (opp: string) => pairRule(opp)?.bet ?? cons.bet;
-  const board = cons.handicap || cons.bet || duoTour || (tour0 && Object.keys(tour0.settings.pairRules).length) ? await loadEloBoard(sport) : null;
+  // DOUBLES (11/12, src/lib/badminton-tournament.ts) : le tournoi ne connait que les capitaines ; un partenaire suit le tournoi
+  // comme son capitaine (prochain match, terrain, poule) ; handicap toujours, sur la somme des ELO de chaque equipe ; pas de mise.
+  const dblTour = !!tour0?.settings.doubles;
+  const tme = (tour0 && doublesCaptain(tour0.settings, me.id)) || me.id;
+  const pairRule = (opp: string) => tour0?.settings.pairRules[pairKey(tme, opp)];
+  const handicapWith = (opp: string) => pairRule(opp)?.handicap ?? (duoTour || dblTour || !!cons.handicap);
+  const betWith = (opp: string) => (dblTour ? false : pairRule(opp)?.bet ?? cons.bet);
+  const board = cons.handicap || cons.bet || duoTour || dblTour || (tour0 && Object.keys(tour0.settings.pairRules).length) ? await loadEloBoard(sport) : null;
   const ratingOf = (id: string) => board?.entries.get(id)?.rating ?? ELO_START;
+  const teamRating = (id: string) => { const p = tour0 && dblTour ? doublesPartner(tour0.settings, id) : null; return ratingOf(id) + (p ? ratingOf(p) : 0); };
   // Tournoi en cours (09/11) : mon prochain adversaire (poule ou tableau), le handicap, mon classement.
   const tour = tour0;
   let tourCard: TourCardData | null = null;
@@ -94,11 +99,13 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
   const tourNow = tour && tour.kind === "HANDICAP" ? { ...tour, players: playersNow(tour.players, tm, tour.settings) } : tour;
   const liveRules = Object.fromEntries(tourNow ? matches.filter((m) => m.tournamentId === tourNow.id).map((m) => [m.id, liveRuleOf(tourNow, m)]) : []);
   if (tour && tourNow) {
-    const tp = await peopleOf(tm, tour.players.map((p) => p.studentId));
+    const tp = await peopleOf(tm, [...tour.players.map((p) => p.studentId), ...Object.values(tour.settings.doubles ?? {})]);
     const tref = (id: string): BmPersonRef => { const p = tp.get(id) ?? people.get(id); return { id, name: p?.name ?? "?", className: p?.className ?? null }; };
+    // Double : « Capitaine & Partenaire ».
+    const tname = (id: string): BmPersonRef => { const p = doublesPartner(tour.settings, id); return p ? { id, name: `${tref(id).name} & ${tref(p).name}`, className: null } : tref(id); };
     // Format affiche : celui de MON prochain match (objectif du match, de la poule ou du tournoi).
     const fmt = (a: string | null | undefined, b: string | null | undefined) => (a && b ? formatText(tour.settings, ruleFor(tour.settings, tour.players, a, b).points) : formatText(tour.settings));
-    const base = { kind: tour.kind, label: tour.label, format: formatText(tour.settings) };
+    const base = { kind: tour.kind, label: tour.label, format: `${dblTour ? "Doubles · " : ""}${formatText(tour.settings)}`, ...(dblTour ? { doubles: true } : {}) };
     if (tour.kind === "TEAMS") {
       // Tournoi par equipes (24/11) : mon equipe, mon prochain match, la rencontre en cours, le chrono, le classement.
       const st = teamsOf(tour.players, tm, tour.settings);
@@ -131,6 +138,7 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
           }) : [],
           scoutObs: null as { id: string; sets: BmSet[]; focus: 0 | 1 | null } | null,
           then: tour.settings.team?.duoThen?.points ?? null,
+          thenDoubles: !!tour.settings.team?.duoThen?.doubles,
           // Poule de 3 equipes (08/12) : il attend son tour (son prochain match n est pas encore pret).
           turn: dm.turn ? { n: dm.next?.duo?.n ?? 0, theirs: dm.next ? tref(dm.side === 0 ? dm.next.b : dm.next.a).name : "?" } : null,
           trio: !!dm.rencontre?.trio,
@@ -268,37 +276,37 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
         tourCard = { ...base, format: fmt(p?.a, p?.b), where: mine.lo === mine.hi ? `place ${mine.lo}` : `places ${mine.lo} à ${mine.hi}`, round: mine.round, rounds: mine.rounds, status: mine.finished ? "done" : p?.status ?? "wait", opponent: opp ? tref(opp) : null, sets: p?.sets ? (meA ? p.sets : swapSets(p.sets)) : null, rank: mine.rank, of: mine.of, table: null, headStart: null, late: false, extra: [], poolDone: !!mine.rank, order: null };
       }
     } else {
-      const mine = mineOf(poolsOf(tourNow.players, tm, tour.kind === "HANDICAP" ? tour.settings : null, tour.settings.poolLegs), me.id);
+      const mine = mineOf(poolsOf(tourNow.players, tm, tour.kind === "HANDICAP" ? tour.settings : null, tour.settings.poolLegs), tme);
       if (mine) {
         const p = mine.pairing;
-        const meA = p?.a === me.id;
+        const meA = p?.a === tme;
         const opp = p ? (meA ? p.b : p.a) : null;
         const h = p?.handicap;
         tourCard = {
           ...base,
-          format: fmt(p?.a, p?.b),
+          format: `${dblTour ? "Doubles · " : ""}${fmt(p?.a, p?.b)}`,
           where: mine.pool.players.length === tour.players.length ? "tous contre tous" : `poule ${mine.pool.name}`,
           round: mine.round?.n ?? null,
           rounds: mine.pool.rounds.length,
           // Mon prochain match (rattrapage pour un retardataire) ; plus aucun : j'ai fini (rattrapages des autres a part).
           status: p?.status ?? "done",
-          opponent: opp ? tref(opp) : null,
+          opponent: opp ? tname(opp) : null,
           sets: p?.sets ? (meA ? p.sets : swapSets(p.sets)) : null,
           rank: mine.rank,
           of: mine.of,
-          table: mine.pool.standings.map((s) => ({ name: tref(s.id).name, score: s.score, rank: s.rank, me: s.id === me.id })),
+          table: mine.pool.standings.map((s) => ({ name: tname(s.id).name, score: s.score, rank: s.rank, me: s.id === tme })),
           headStart: h ? { mine: meA ? h[0] : h[1], theirs: meA ? h[1] : h[0] } : null,
           late: mine.late,
-          extra: mine.extra.map((x) => tref(x.a)),
+          extra: mine.extra.map((x) => tname(x.a)),
           poolDone: mine.pool.done,
           // L'ordre de tous les matchs de ma poule, pour que chacun s'organise sur les terrains.
           order: [...mine.pool.rounds.flatMap((r) => r.pairings.map((x) => ({ round: r.n as number | null, x }))), ...mine.pool.catchUp.map((x) => ({ round: null as number | null, x }))].map(({ round, x }) => ({
             round,
-            a: tref(x.a).name,
-            b: x.b ? tref(x.b).name : null,
+            a: tname(x.a).name,
+            b: x.b ? tname(x.b).name : null,
             status: x.status,
             score: x.sets ? x.sets.map(([s1, s2]) => `${s1}-${s2}`).join(" ") : null,
-            mine: x.a === me.id || x.b === me.id,
+            mine: x.a === tme || x.b === tme,
             // objectif a part (match ou poule) : affiche a cote de la rencontre
             points: x.b && ruleFor(tour.settings, tour.players, x.a, x.b).points !== tour.settings.points ? ruleFor(tour.settings, tour.players, x.a, x.b).points : null,
           })),
@@ -308,13 +316,13 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
   }
   // Terrain de mon prochain match (27/11, src/lib/badminton-courts.ts).
   if (tourCard && tourNow && tourCard.opponent && (tourCard.status === "todo" || tourCard.status === "live")) {
-    const k = pairKey(me.id, tourCard.opponent.id);
+    const k = pairKey(tme, tourCard.opponent.id);
     try { const plan = tourCourts(tourNow, tm); if (plan.has(k)) tourCard = { ...tourCard, court: plan.get(k) ?? null }; } catch { /* sans terrains plutot qu une page en panne */ }
   }
   // Handicap de la lecon (hors championnat a handicap, qui a le sien) : mon avance (ou la sienne) pour mon prochain match.
   if (tourCard && tour && tour.kind !== "HANDICAP" && tourCard.opponent && tourCard.status === "todo" && handicapWith(tourCard.opponent.id)) {
     const pts = tour.kind === "TEAMS" ? (tour.settings.team?.mode === "TIME" ? 15 : tour.settings.points) : ruleFor(tour.settings, tour.players, me.id, tourCard.opponent.id).points;
-    const h = headStartOf(ratingOf(me.id), ratingOf(tourCard.opponent.id), (duoTour ? tour.settings.eloPerPoint : cons.handicap?.eloPerPoint) ?? tour.settings.eloPerPoint, pts);
+    const h = headStartOf(teamRating(tme), teamRating(tourCard.opponent.id), (duoTour || dblTour ? tour.settings.eloPerPoint : cons.handicap?.eloPerPoint) ?? tour.settings.eloPerPoint, pts); // double : sommes des ELO
     tourCard = { ...tourCard, headStart: { mine: h[0], theirs: h[1] } };
   }
   // Mises (26/11 soir) : mes mises en cours (posees depuis notre dernier match) et l'ELO de chacun pour le tableau +/−.
@@ -374,11 +382,12 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
   // 30/11 (Sartay : « proposer le scouting aux joueurs qui ont fini leurs matchs : certains eleves scoutent au lieu de jouer » ;
   // « pas grave si plusieurs joueurs scoutent le meme match ») : pendant le tournoi, un joueur qui a encore un match a jouer
   // ne recoit pas de match a scouter (sauf deverrouille par le prof pour lui seul) ; plus d'exclusion des matchs deja suivis.
-  const meTour = tourNow?.players.find((p) => p.studentId === me.id) ?? null;
+  const meTour = tourNow?.players.find((p) => p.studentId === tme) ?? null; // double : mon capitaine
   // Puis (30/11) : bloque seulement s'il doit jouer MAINTENANT (vague / ronde en cours) ; son match fini, il peut scouter.
   // Scouting immediat (04/12, reglage du prof pour ce cours) : jamais bloque.
-  const playFirst = scoutOpen && !scoutCfg.now && !scoutCfg.unlocked.includes(me.id) && !!meTour && !meTour.gone && !!tourNow && dueNow(tourNow, tm, me.id);
-  let scoutNext = scoutOpen && tourNow && !playFirst ? scoutQueue(tourNow, tm, me.id).slice(0, 4) : null;
+  const playFirst = scoutOpen && !scoutCfg.now && !scoutCfg.unlocked.includes(me.id) && !!meTour && !meTour.gone && !!tourNow && dueNow(tourNow, tm, tme);
+  // Doubles (11/12) : pas de match de double a scouter (le scouting suit un joueur en simple).
+  let scoutNext = scoutOpen && tourNow && !playFirst && !dblTour ? scoutQueue(tourNow, tm, me.id).slice(0, 4) : null;
   // 01/12 soir (Sartay : « il doit toujours avoir une proposition de scout : soit le prochain match, soit celui qui a commence le
   // plus recemment ») : pas de match sur a venir → les matchs en cours, le plus recent d'abord.
   if (scoutNext && !scoutNext.length && tourNow) scoutNext = scoutInProgress(tourNow, tm, matches, me.id).slice(0, 4);

@@ -14,7 +14,7 @@ import { db } from "@/lib/db";
 import { activeTournament, badmintonRoster, loadEloBoard, loadTournamentMatches, sessionSport, type BmTournament } from "@/lib/badminton-server";
 import { isSessionOpen } from "@/lib/scheduling";
 import { teamsOf } from "@/lib/badminton-teams";
-import { makePlayers, readTourSettings, TOUR_KINDS } from "@/lib/badminton-tournament";
+import { DOUBLES_POOL, makePlayers, readTourSettings, TOUR_KINDS } from "@/lib/badminton-tournament";
 import { ELO_START } from "@/lib/badminton-elo";
 
 // Identifiant du grand tableau qui suit un tournoi d'equipes (forme UUID v4, deduit : le meme a chaque tentative).
@@ -33,6 +33,7 @@ export async function chainAfterDuo(session: SessionRow, tours: BmTournament[]):
   try {
     const st = teamsOf(t.players, await loadTournamentMatches(t.id), t.settings);
     if (!st.done || !st.rounds.some((r) => r.rencontres.length)) return false;
+    if (then.doubles) return await chainDoubles(session, t, st, then.points);
     // Joueurs : les eleves encore dans une equipe (pas partis), sans les profs (ils ne completaient que les equipes de 2).
     const roster = await badmintonRoster(session);
     const staff = new Set(roster.filter((p) => p.staff).map((p) => p.id));
@@ -58,4 +59,32 @@ export async function chainAfterDuo(session: SessionRow, tours: BmTournament[]):
     if (!there) console.error("chainAfterDuo", e);
     return !!there;
   }
+}
+
+// DOUBLES a la place du grand tableau (Sartay 11/12 : « on gardera les memes equipes, mais on fera des poules de 4 equipes de 2 ;
+// il faudra calculer le handicap en fonction de la somme ELO de l'equipe ») : un tournoi en poules (POOLS) dont chaque joueur
+// est le capitaine (le mieux classe) d'une equipe encore complete, son partenaire dans settings.doubles. Poules de 4 equipes
+// PAR NIVEAU (somme des ELO), les dernieres a 3 si le compte ne tombe pas juste. L'equipe du prof qui completait reste telle
+// quelle (« les memes equipes »). Une equipe a qui il manque un joueur (depart) ne joue pas les doubles.
+async function chainDoubles(session: SessionRow, t: BmTournament, st: ReturnType<typeof teamsOf>, points: number): Promise<boolean> {
+  const gone = new Set(t.players.filter((p) => p.gone).map((p) => p.studentId));
+  const board = await loadEloBoard(await sessionSport(session));
+  const eloOf = (id: string) => board.entries.get(id)?.rating ?? ELO_START;
+  const pairs = st.teams
+    .map((x) => x.members.filter((m) => !m.away && !gone.has(m.id)).map((m) => m.id))
+    .filter((ids) => ids.length === 2)
+    .map((ids) => [...ids].sort((p, q) => eloOf(q) - eloOf(p) || p.localeCompare(q)));
+  if (pairs.length < 2) return false;
+  const doubles = Object.fromEntries(pairs.map(([c, p]) => [c, p]));
+  const settings = readTourSettings({ sets: 1, points, poolSize: DOUBLES_POOL, deuce: t.settings.deuce, cap: t.settings.cap, eloPerPoint: t.settings.eloPerPoint, courts: t.settings.courts, perCourt: t.settings.perCourt, noCourts: t.settings.noCourts, doubles }, "POOLS");
+  const players = makePlayers("POOLS", pairs.map(([c, p]) => ({ id: c, elo: eloOf(c) + eloOf(p) })), settings);
+  const day = new Date().toLocaleDateString("fr-BE", { day: "2-digit", month: "2-digit", timeZone: "Europe/Brussels" });
+  const id = chainedId(t.id);
+  const launchGames = Object.fromEntries(pairs.flat().map((x) => [x, board.entries.get(x)?.games ?? 0]));
+  await db.transaction(async (tx) => {
+    await tx.orm.public.BadmintonTournament.create({ id, sessionId: t.sessionId!, kind: "POOLS", label: `Doubles du ${day}`, settings: JSON.parse(JSON.stringify({ ...settings, fairCourts: true, launchGames, afterDuo: t.id, doubles })), createdById: t.createdById ?? "" });
+    for (const p of players) await tx.orm.public.BadmintonTournamentPlayer.create({ tournamentId: id, studentId: p.studentId, pool: p.pool, seed: p.seed, elo: p.elo });
+    await tx.orm.public.BadmintonTournament.where({ id: t.id }).update({ cancelledAt: Temporal.Now.instant(), cancelledBy: t.createdById ?? null });
+  });
+  return true;
 }

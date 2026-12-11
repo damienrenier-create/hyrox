@@ -204,25 +204,28 @@ export default async function AdminBadmintonPage({ searchParams }: { searchParam
   const attached = new Set(oneP.filter((p) => [...(linked.get(p.id) ?? [])].some((c) => classes.includes(c))).map((p) => p.id));
   const tourView = async (t: BmTournament): Promise<TourView> => {
     const tm = await loadTournamentMatches(t.id);
-    const tp = await peopleOf(tm, t.players.map((p) => p.studentId));
+    const tp = await peopleOf(tm, [...t.players.map((p) => p.studentId), ...Object.values(t.settings.doubles ?? {})]); // + partenaires des doubles (11/12)
+    const dbl = t.settings.doubles; // double : « Capitaine & Partenaire » a la place du capitaine
+    const nameOf = (id: string) => { const n = tp.get(id)?.name ?? "?"; const p = dbl?.[id]; return p ? `${n} & ${tp.get(p)?.name ?? "?"}` : n; };
     const now = t.kind === "HANDICAP" ? playersNow(t.players, tm, t.settings) : t.players; // ELO du moment (13/11)
     const teams = t.kind === "TEAMS" ? teamsOf(t.players, tm, t.settings) : null; // tournoi par equipes (24/11)
     return {
       id: t.id,
       kind: t.kind,
       label: t.label,
-      format: teams ? teamFormatText(t.settings, teams.teams.length) : formatText(t.settings),
+      format: teams ? teamFormatText(t.settings, teams.teams.length) : `${dbl ? "Doubles · " : ""}${formatText(t.settings)}`,
       pools: t.kind === "BRACKET" || teams ? null : poolsOf(now, tm, t.kind === "HANDICAP" ? t.settings : null, t.settings.poolLegs, !t.closedAt), // tournoi clos : pas de revanche automatique
       bracket: t.kind === "BRACKET" ? bracketOf(t.players, tm) : null,
       teams,
       now: currentTime(),
-      names: Object.fromEntries(t.players.map((p) => [p.studentId, { name: tp.get(p.studentId)?.name ?? "?", className: tp.get(p.studentId)?.staff ? "prof" : tp.get(p.studentId)?.className ?? null }])),
+      names: Object.fromEntries(t.players.map((p) => [p.studentId, { name: nameOf(p.studentId), className: dbl?.[p.studentId] ? null : tp.get(p.studentId)?.staff ? "prof" : tp.get(p.studentId)?.className ?? null }])),
       gone: t.players.filter((p) => p.gone).map((p) => p.studentId),
       settings: t.settings,
       players: now,
       // Contraintes de la lecon (26/11 soir) : point de depart des pastilles ⚖️ 🎯 🎲 de chaque match.
       courts: t.closedAt ? undefined : (() => { try { return Object.fromEntries(tourCourts({ ...t, players: now }, tm)); } catch { return undefined; } })(), // terrains (27/11)
-      lesson: { handicap: !!readSessionConstraints(session.settings).handicap, bet: readSessionConstraints(session.settings).bet, theme: !!sessionTheme(session.settings) },
+      // Doubles (11/12) : handicap toujours (somme des ELO), jamais de mise.
+      lesson: { handicap: !!dbl || !!readSessionConstraints(session.settings).handicap, bet: !dbl && readSessionConstraints(session.settings).bet, theme: !!sessionTheme(session.settings) },
     };
   };
   const active = activeTournament(tours);
