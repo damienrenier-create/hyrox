@@ -3,7 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { editDoublesAction, launchDoublesAction } from "@/app/eleve/badminton-actions";
-import { applyDoublesEdit, type DoublesEdit, type DoublesRow } from "@/lib/badminton-doubles";
+import { applyDoublesEdit, balancedDoubles, type DoublesEdit, type DoublesRow } from "@/lib/badminton-doubles";
 import { btn, cx, ui } from "@/lib/ui";
 
 // Equipes et poules des DOUBLES, cote prof (Sartay 11/12 : « ajoute moi la possibilite de modifier les duos en drag and
@@ -122,6 +122,16 @@ export function DoublesEditor({ tournamentId, data: given, compose }: { tourname
   const drop = (e: React.DragEvent, act: (h: Held) => void) => { e.preventDefault(); e.stopPropagation(); const h = payload(e); setOver(""); if (h) act(h); };
   const heldTeam = held?.kind === "team" ? teamOf(held.id) : null;
   const heldText = held ? (held.kind === "player" ? nameOf(held.id) : heldTeam ? teamText(heldTeam) : "?") : "";
+  // Equipes equilibrees dans chaque poule (11/12 ~15:35) : poules par niveau, et dans chaque poule le 1er avec le dernier… ; rien n'est lance.
+  function balance() {
+    const ids = given.teams.filter((t) => t.partner).flatMap((t) => [t.captain, t.partner!]);
+    const res = balancedDoubles(ids, (id) => people.get(id)?.elo ?? 0, 4);
+    setHeld(null);
+    if ("error" in res) { setError(res.error); return; }
+    setLocal(res);
+    setError("");
+    setInfo("Équipes équilibrées dans chaque poule : poules par niveau (ELO du moment), et dans chaque poule le 1er avec le dernier, le 2e avec l'avant-dernier… Rien n'est lancé : modifiez si besoin, puis « Lancer ces doubles ».");
+  }
   // Lancer les doubles composes : poules dans l'ordre (A, B…), equipes dans l'ordre de la poule.
   function launch() {
     if (!compose) return;
@@ -235,6 +245,7 @@ Le tournoi de doubles en cours sera clos (il reste consultable, ses matchs reste
           {compose && (
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" disabled={pending} onClick={launch} className={btn.primary}>🏸 Lancer ces doubles</button>
+              <button type="button" disabled={pending} onClick={balance} className={btn.smGhost}>⚖️ Équilibrer les équipes dans chaque poule</button>
               <button type="button" disabled={pending} onClick={() => { setLocal(initial()); setHeld(null); setError(""); setInfo(""); }} className={btn.smGhost}>↺ Repartir des équipes actuelles</button>
             </div>
           )}

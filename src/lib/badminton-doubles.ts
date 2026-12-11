@@ -112,3 +112,34 @@ export function applyDoublesEdit(rows0: DoublesRow[], doubles0: Record<string, s
   reseed(to);
   return { rows, changed: [...changed], doubles, info: `${teamName(r)} passe dans la poule ${to}.` };
 }
+
+// EQUIPES EQUILIBREES DANS CHAQUE POULE (Sartay 11/12 ~15:35 : « les equipes sont pas tres equitables ; faire jouer top 9 et
+// 10 contre top 11 et 12, a priori on sait deja qui va gagner » ; puis : « faut equilibrer les equipes AU SEIN D'UNE POULE !
+// pas de toute la classe evidemment ») : les poules restent PAR NIVEAU. Joueurs tries par ELO du moment, coupes en groupes
+// consecutifs (poules de `poolSize` equipes, les dernieres a une de moins, comme les doubles enchaines : 28 joueurs = 14
+// equipes = poules 4/4/3/3 = groupes de 8/8/6/6 du plus fort au plus faible) ; DANS chaque groupe, le 1er avec le dernier, le
+// 2e avec l'avant-dernier… (groupe 9-16 : 9+16, 10+15, 11+14, 12+13) : des sommes proches a l'interieur d'une poule. Une
+// proposition : le prof la modifie encore avant « Lancer ces doubles ».
+export function balancedDoubles(ids0: string[], eloOf: (id: string) => number, poolSize = 4): { error: string } | { rows: DoublesRow[]; doubles: Record<string, string> } {
+  const ids = [...new Set(ids0)].sort((p, q) => eloOf(q) - eloOf(p) || p.localeCompare(q));
+  if (ids.length < 4) return { error: "Il faut au moins 4 joueurs (2 équipes)." };
+  if (ids.length % 2) return { error: "Nombre impair de joueurs : impossible de faire des équipes de 2." };
+  const nTeams = ids.length / 2;
+  const k = Math.max(1, Math.ceil(nTeams / Math.max(2, poolSize)));
+  const base = Math.floor(nTeams / k), extra = nTeams % k;
+  const rows: DoublesRow[] = [];
+  const doubles: Record<string, string> = {};
+  let at = 0;
+  for (let i = 0; i < k; i++) {
+    const size = base + (i < extra ? 1 : 0);
+    const group = ids.slice(at, at + 2 * size);
+    at += 2 * size;
+    const teams = Array.from({ length: size }, (_, j) => ({ captain: group[j], partner: group[group.length - 1 - j], sum: eloOf(group[j]) + eloOf(group[group.length - 1 - j]) }))
+      .sort((p, q) => q.sum - p.sum || p.captain.localeCompare(q.captain));
+    teams.forEach((t, j) => {
+      rows.push({ id: t.captain, studentId: t.captain, pool: String.fromCharCode(65 + i), seed: j + 1, elo: Math.round(t.sum) });
+      doubles[t.captain] = t.partner;
+    });
+  }
+  return { rows, doubles };
+}
