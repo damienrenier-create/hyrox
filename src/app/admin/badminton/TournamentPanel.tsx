@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { COURT_COUNTS } from "@/lib/badminton-courts";
-import { DUO_POINTS, DUO_THEN_POINTS, DUO_POOL_SIZE, DUO_POOL_SIZES, type DuoMix, HANDICAP_ELO_PER_POINT, POOL_NAMES, autoHandicap, TEAM_COUNTS, TEAM_GROUPS, TEAM_MINUTES, TOUR_CAPS, TOUR_ELO_PER_POINT, TOUR_KINDS, TOUR_POINTS, TOUR_POOL_COUNTS, TOUR_POOL_SIZES, bracketSize, calibrationText, groupsOfPlayers, handicapOf, makePlayers, pairKey, readTourSettings, reconcileGroups, seedOrder, type Bracket, type BracketPairing, type HandicapCalibration, type TeamDraw, type TeamFormat, type TeamMode, type TourKind, type TourPairing, type TourPlayer, type TourPool, type TourSettings } from "@/lib/badminton-tournament";
+import { DOUBLES_POOL, DUO_POINTS, DUO_THEN_POINTS, DUO_POOL_SIZE, DUO_POOL_SIZES, type DuoMix, HANDICAP_ELO_PER_POINT, POOL_NAMES, autoHandicap, TEAM_COUNTS, TEAM_GROUPS, TEAM_MINUTES, TOUR_CAPS, TOUR_ELO_PER_POINT, TOUR_KINDS, TOUR_POINTS, TOUR_POOL_COUNTS, TOUR_POOL_SIZES, bracketSize, calibrationText, groupsOfPlayers, handicapOf, makePlayers, pairKey, readTourSettings, reconcileGroups, seedOrder, type Bracket, type BracketPairing, type HandicapCalibration, type TeamDraw, type TeamFormat, type TeamMode, type TourKind, type TourPairing, type TourPlayer, type TourPool, type TourSettings } from "@/lib/badminton-tournament";
 import { MONEY_CLOSE_GAP, MONEY_WIN_BONUS, makeDuoTeams, makeTeams, planDuoNext, moneyLabel, readyState, reconcileTeams, scaledText, subCandidates, type Rencontre, type TeamCompose, type TeamPairing, type TeamsState } from "@/lib/badminton-teams";
 import { addLatePlayerAction, closeTournamentAction, createTournamentAction, duoNextAction, moveTournamentAction, setDuoThenAction, setPlayerGoneAction, setPlayersGoneAction, setTeamSubAction, setTournamentRuleAction, teamTimerAction } from "@/app/eleve/badminton-actions";
 import { btn, cx, ui } from "@/lib/ui";
@@ -11,6 +11,7 @@ import { StudentName } from "../../_components/StudentName";
 import { Countdown } from "../../_components/BadmintonParts";
 import { fold } from "@/lib/staff-names";
 import { DoublesEditor, type DoublesEditData } from "./DoublesEditor";
+import { balancedDoubles } from "@/lib/badminton-doubles";
 
 // Tournois de badminton, cote prof (Sartay 09/11) : choisir le format (poules de niveau, grand tableau, championnat a
 // handicap), les participants (coches d'office : ceux qui ont deja joue ou arbitre dans la seance) et les reglages, voir
@@ -84,6 +85,13 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
   const [duoThen, setDuoThen] = useState<number>(DUO_THEN_POINTS);
   const [duoThenDoubles, setDuoThenDoubles] = useState(false); // ensuite : doubles au lieu du grand tableau (11/12)
   const [duoLayout, setDuoLayout] = useState<{ key: string; teams: string[][]; groups: number[] } | null>(null);
+  // DOUBLES lances directement (14/12, Sartay : « oui ajoute un bouton double et la possibilite de creer des equipes ») : un
+  // tournoi en poules de doubles (comme ceux qui suivent les Equipes de 2), equipes composees avant le lancement dans
+  // l'editeur des doubles (proposition : poules par niveau, 1er + dernier dans chaque poule), terrains choisis ici.
+  const [dbl, setDbl] = useState(false);
+  const [dblCourts, setDblCourts] = useState(4);
+  const [dblTouched, setDblTouched] = useState<string | null>(null); // participants pour lesquels le prof a modifie la proposition
+  const [dblLost, setDblLost] = useState(false); // ... puis les cases cochees ont change : proposition refaite
   // Composition (30/11) : « chaque duel serre » (tranches en serpent + ELO de forme + inconnus repartis) par defaut.
   const [teamCompose, setTeamCompose] = useState<TeamCompose>("DUELS");
   const [teamFormat, setTeamFormat] = useState<TeamFormat>("LEAGUE");
@@ -110,6 +118,7 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
   const poolCount = poolCounts[kind];
   const cal = calibrations[points] ?? null;
   const isDuo = kind === "TEAMS" && duo;
+  const isDbl = dbl && kind === "POOLS";
   const isTeams = kind === "TEAMS" && !duo;
   const timed = isTeams && teamMode === "TIME";
   const settings = readTourSettings({ sets, points, poolSize, poolCount, eloPerPoint: eloPerPoint || cal?.eloPerPoint || HANDICAP_ELO_PER_POINT, deuce, cap, team: { mode: teamMode } }, kind);
@@ -117,7 +126,7 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
   const byId = useMemo(() => new Map(entrants.map((e) => [e.id, e])), [entrants]);
   const chosen = useMemo(() => entrants.filter((e) => selected.has(e.id)).map((e) => ({ id: e.id, elo: e.elo, form: e.form, unsure: e.unsure })), [entrants, selected]);
   const preview = makePlayers(kind, chosen, settings);
-  const groups = kind === "BRACKET" || isTeams || isDuo ? [] : layout ? reconcileGroups(layout, chosen) : groupsOfPlayers(preview);
+  const groups = kind === "BRACKET" || isTeams || isDuo || isDbl ? [] : layout ? reconcileGroups(layout, chosen) : groupsOfPlayers(preview);
   const tooSmall = kind !== "BRACKET" && !isTeams && groups.some((p) => p.length === 1);
   // Equipes : automatiques (les meilleurs ELO = les coachs, totaux equilibres), ou arrangees a la main.
   const autoTeams = useMemo(() => (isTeams ? makeTeams(chosen, teamCount, teamCompose) : []), [isTeams, chosen, teamCount, teamCompose]);
@@ -136,6 +145,19 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
   const duoPools = isDuo ? Math.max(0, ...duoPlan.groups.map((g) => g + 1)) : 0;
   const duoThin = isDuo && Array.from({ length: duoPools }, (_, g) => duoPlan.groups.filter((x) => x === g).length).some((n) => n < 2);
   const eloOfId = (id: string) => byId.get(id)?.elo ?? 1000;
+  // Doubles : participants (+ le prof titulaire si nombre impair, comme les Equipes de 2) → proposition equilibree.
+  const dblOdd = isDbl && chosen.length % 2 === 1;
+  const dblAdd = dblOdd && titular && !selected.has(titular.id) ? titular : null;
+  const dblIds = isDbl && (!dblOdd || dblAdd) ? [...chosen.map((x) => x.id), ...(dblAdd ? [dblAdd.id] : [])] : [];
+  const dblKey = [...dblIds].sort().join(",");
+  const dblProp = isDbl && dblIds.length >= 4 ? balancedDoubles(dblIds, eloOfId, DOUBLES_POOL) : null;
+  const dblData: DoublesEditData | null = dblProp && !("error" in dblProp) ? { lockedPools: [], teams: dblProp.rows.map((r) => { const p = dblProp.doubles[r.studentId]; return { captain: r.studentId, partner: p, names: [byId.get(r.studentId)?.name ?? "?", byId.get(p)?.name ?? "?"] as [string, string], elos: [eloOfId(r.studentId), eloOfId(p)] as [number, number], pool: r.pool, seed: r.seed, locked: false }; }) } : null;
+  // Cases cochees changees apres une composition a la main : la proposition est refaite, et on le dit (rien de perdu en silence).
+  const [dblLastKey, setDblLastKey] = useState(dblKey);
+  if (dblLastKey !== dblKey) {
+    setDblLastKey(dblKey);
+    if (dblTouched !== null) { setDblLost(true); setDblTouched(null); }
+  }
   const coachOfGroup = (g: string[]) => g.find((id) => coachPicks.includes(id)) ?? [...g].sort((x, y) => eloOfId(y) - eloOfId(x) || x.localeCompare(y))[0] ?? "";
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   // Cocher / decocher toute une classe (16/11 : classes invitees, ou relancer un tournoi sans elles).
@@ -166,11 +188,13 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
     <section className={`${ui.cardPad} space-y-4`}>
       <h3 className={ui.h3}>🏆 Nouveau tournoi</h3>
       <div className={cx(ui.segmented, "flex-wrap")}>
-        {TOUR_KINDS.map((k) => <button key={k.id} type="button" onClick={() => { setKind(k.id); setDuo(false); }} className={seg(kind === k.id && !duo)}>{k.name}</button>)}
-        <button type="button" onClick={() => { setKind("TEAMS"); setDuo(true); setPoints(DUO_POINTS); setSets(1); }} className={seg(isDuo)}>👥 Équipes de 2</button>
+        {TOUR_KINDS.map((k) => <button key={k.id} type="button" onClick={() => { setKind(k.id); setDuo(false); setDbl(false); }} className={seg(kind === k.id && !duo && !isDbl)}>{k.name}</button>)}
+        <button type="button" onClick={() => { setKind("TEAMS"); setDuo(true); setDbl(false); setPoints(DUO_POINTS); setSets(1); }} className={seg(isDuo)}>👥 Équipes de 2</button>
+        <button type="button" onClick={() => { setKind("POOLS"); setDuo(false); setDbl(true); setPoints(DUO_POINTS); setSets(1); }} className={seg(isDbl)}>🏸🏸 Doubles</button>
       </div>
       <p className={ui.hint}>
-        {kind === "POOLS" && "Poules par niveau (A = les meilleurs ELO) : chacun contre chacun dans sa poule, ronde par ronde."}
+        {kind === "POOLS" && !isDbl && "Poules par niveau (A = les meilleurs ELO) : chacun contre chacun dans sa poule, ronde par ronde."}
+        {isDbl && "Des équipes de 2 en poules de 4 équipes (les dernières à 3), par niveau : chaque équipe joue contre chaque équipe de sa poule, 1 set. Handicap à chaque double, calculé sur la somme des ELO de chaque équipe ; les 4 joueurs gagnent ou perdent de l'ELO. Composez les équipes ci-dessous avant de lancer. Nombre impair de joueurs : le prof titulaire complète."}
         {kind === "BRACKET" && "Tableau à têtes de série (selon l'ELO) : à chaque tour, les gagnants jouent les places du haut, les perdants celles du bas. Chacun joue tous les tours : classement final de 1 à N."}
         {isDuo && "Poules de niveau (ou « coupe du monde » : toutes les poules de même force), puis des équipes de 2 équitables dans chaque poule. Une rencontre = 4 matchs l'un après l'autre sur un même terrain : 1. J1 – J1, 2. J2 – J2, 3. J1 – J2, 4. J2 – J1 (J1 = le meilleur ELO de l'équipe). Pendant chaque match, les deux autres joueurs scoutent et arbitrent : l'app le leur propose (chacun scoute une fois et arbitre une fois par rencontre). Poule de 3 équipes : les rencontres se jouent à tour de rôle, deux matchs à la fois sur deux terrains (1 et 2, puis 3 et 4) ; l’équipe au repos arbitre, sans scout désigné. Chaque match se joue avec handicap ; le vainqueur rapporte à son équipe les points ELO gagnés, une défaite ne rapporte rien. Classement de la poule au total des points, pas de money time. Nombre impair de joueurs : le prof titulaire complète."}
         {kind === "HANDICAP" && "Chacun contre chacun ; le moins bien classé commence chaque set avec des points d'avance pour rendre les matchs serrés. À l'ELO, ces matchs comptent comme entre deux joueurs de même niveau. L'avance se recalcule après chaque match joué, avec l'ELO du moment."}
@@ -273,19 +297,27 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
             </span>
           </div>
         )}
-        {kind !== "BRACKET" && !isTeams && !isDuo && (
+        {isDbl && (
+          <div>
+            <span className={ui.label}>Terrains</span>
+            <select value={dblCourts} onChange={(e) => setDblCourts(Number(e.target.value))} className={`${ui.input} w-auto`} aria-label="Terrains des doubles">
+              {COURT_COUNTS.map((n) => <option key={n} value={n}>{n} terrains de double</option>)}
+            </select>
+          </div>
+        )}
+        {kind !== "BRACKET" && !isTeams && !isDuo && !isDbl && (
           <div>
             <span className={ui.label}>Joueurs par poule</span>
             <div className={ui.segmented}>{TOUR_POOL_SIZES.map((n) => <button key={n} type="button" onClick={() => { setPoolSizes((s) => ({ ...s, [kind]: n })); setPoolCounts((s) => ({ ...s, [kind]: 0 })); setLayout(null); }} className={seg(!poolCount && poolSize === n)}>{n || "Tous"}</button>)}</div>
           </div>
         )}
-        {kind !== "BRACKET" && !isTeams && !isDuo && (
+        {kind !== "BRACKET" && !isTeams && !isDuo && !isDbl && (
           <div>
             <span className={ui.label}>… ou nombre de poules</span>
             <div className={ui.segmented}>{TOUR_POOL_COUNTS.map((n) => <button key={n} type="button" onClick={() => { setPoolCounts((s) => ({ ...s, [kind]: s[kind] === n ? 0 : n })); setLayout(null); }} className={seg(poolCount === n)}>{n}</button>)}</div>
           </div>
         )}
-        {!timed && <div>
+        {!timed && !isDbl && <div>
           <span className={ui.label}>Sets par match</span>
           <div className={ui.segmented}>
             <button type="button" onClick={() => setSets(1)} className={seg(settings.sets === 1)}>1 set</button>
@@ -360,7 +392,16 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
           <p className={ui.hint}>Total d&apos;ELO de chaque équipe à droite. Le handicap de chaque match est calculé au lancement sur les matchs déjà joués (comme le championnat à handicap). Changer les participants, la taille ou le mode des poules refait les équipes automatiques.</p>
         </div>
       )}
-      {preview.length > 1 && kind !== "BRACKET" && !isTeams && !isDuo && (
+      {isDbl && chosen.length >= 2 && (
+        <div className="space-y-2">
+          <span className={ui.label}>Aperçu : {dblData ? `${dblData.teams.length} équipes de 2 en ${new Set(dblData.teams.map((t) => t.pool)).size} poule${new Set(dblData.teams.map((t) => t.pool)).size > 1 ? "s" : ""}` : "pas encore d'équipes"}{dblAdd ? <> · nombre impair : <b>{dblAdd.name}</b> (prof titulaire) complète</> : null}</span>
+          {dblOdd && !dblAdd && <p className={ui.alertWarn}>Nombre impair de joueurs{titular ? " (prof titulaire compris)" : " et pas de prof titulaire pour compléter"} : cochez ou décochez un joueur.</p>}
+          {dblIds.length > 0 && dblIds.length < 4 && <p className={ui.alertWarn}>Il faut au moins 4 joueurs (2 équipes de 2).</p>}
+          {dblLost && <p className={ui.alertWarn}>Les participants ont changé : les équipes ont été refaites (proposition équilibrée dans chaque poule). Vos modifications précédentes ne s&apos;appliquent plus.</p>}
+          {dblData && <DoublesEditor key={dblKey} tournamentId="" data={dblData} compose={{ sessionId, startOpen: true, fresh: { points, deuce, cap: settings.cap, courts: dblCourts }, onTouched: () => { setDblTouched(dblKey); setDblLost(false); } }} />}
+        </div>
+      )}
+      {preview.length > 1 && kind !== "BRACKET" && !isTeams && !isDuo && !isDbl && (
         <PoolEditor groups={groups} manual={!!layout} onChange={setLayout} onReset={() => setLayout(null)} nm={nm} eloOf={(id) => byId.get(id)?.elo ?? 1000} handicap={kind === "HANDICAP" ? (top, me) => handicapOf(top, me, settings)[1] : null} />
       )}
       {isTeams && chosen.length >= 2 && (
@@ -391,7 +432,7 @@ function NewTournament({ sessionId, entrants, calibrations }: { sessionId: strin
       {tooSmall && <p className={ui.alertWarn}>Une poule n&apos;a qu&apos;un joueur : ajoutez-lui un adversaire, ou mettez ce joueur dans une autre poule.</p>}
       {isTeams && chosen.length >= 2 && nTeams < 2 && <p className={ui.alertWarn}>Il faut au moins 2 équipes.</p>}
       {isDuo && chosen.length >= 2 && duoPlan.teams.length < 2 && <p className={ui.alertWarn}>Il faut au moins 4 joueurs (2 équipes de 2).</p>}
-      <button type="button" disabled={pending || selected.size < 2 || tooSmall || (isTeams && nTeams < 2) || (isDuo && (duoPlan.teams.length < 2 || (duoOdd && !duoAdd) || duoThin))} onClick={launch} className={btn.primary}>{pending ? "Lancement…" : "🏆 Lancer le tournoi"}</button>
+      {!isDbl && <button type="button" disabled={pending || selected.size < 2 || tooSmall || (isTeams && nTeams < 2) || (isDuo && (duoPlan.teams.length < 2 || (duoOdd && !duoAdd) || duoThin))} onClick={launch} className={btn.primary}>{pending ? "Lancement…" : "🏆 Lancer le tournoi"}</button>}
       <p className={ui.hint}>Chaque élève voit son prochain adversaire sur son téléphone{isTeams ? " (et son équipe, son coach, le chrono)" : ""}. Les élèves encodent leurs matchs comme d&apos;habitude (ou un arbitre) ; ils comptent aussi au classement ELO.</p>
     </section>
   );

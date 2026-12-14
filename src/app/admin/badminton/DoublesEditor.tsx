@@ -18,7 +18,12 @@ export type DoublesEditTeam = { captain: string; partner: string | null; names: 
 export type DoublesEditData = { teams: DoublesEditTeam[]; lockedPools: string[] };
 type Held = { kind: "player"; id: string } | { kind: "team"; id: string } | null;
 
-export function DoublesEditor({ tournamentId, data: given, compose }: { tournamentId: string; data: DoublesEditData; compose?: { sessionId: string; startOpen?: boolean } }) {
+// compose.fresh (14/12, Sartay : « oui ajoute un bouton double et la possibilite de creer des equipes ») : doubles lances
+// DIRECTEMENT depuis « Nouveau tournoi » (pas de doubles precedents) ; la proposition (data) vient du lanceur, fresh = ses
+// reglages (points, fin du set, terrains). onTouched : le prof a modifie la proposition (le lanceur le signale si les cases
+// cochees changent ensuite et que la proposition est refaite).
+export type DoublesFresh = { points: number; deuce: boolean; cap: number; courts: number };
+export function DoublesEditor({ tournamentId, data: given, compose }: { tournamentId: string; data: DoublesEditData; compose?: { sessionId: string; startOpen?: boolean; fresh?: DoublesFresh; onTouched?: () => void } }) {
   const router = useRouter();
   // Joueurs (nom, ELO du moment) et etat local du mode composition.
   const people = useMemo(() => new Map(given.teams.flatMap((t) => [[t.captain, { name: t.names[0], elo: t.elos[0] }] as const, ...(t.partner ? [[t.partner, { name: t.names[1], elo: t.elos[1] }] as const] : [])])), [given]);
@@ -54,7 +59,7 @@ export function DoublesEditor({ tournamentId, data: given, compose }: { tourname
     if (compose) {
       const res = applyDoublesEdit(local.rows, local.doubles, { teams: [], pools: [] }, edit, (id) => people.get(id)?.elo ?? 0, (id) => people.get(id)?.name ?? "?");
       if ("error" in res) setError(res.error);
-      else { setLocal({ rows: res.rows, doubles: res.doubles }); setInfo(res.info); }
+      else { setLocal({ rows: res.rows, doubles: res.doubles }); setInfo(res.info); compose.onTouched?.(); }
       return;
     }
     start(async () => {
@@ -136,13 +141,11 @@ export function DoublesEditor({ tournamentId, data: given, compose }: { tourname
   function launch() {
     if (!compose) return;
     const groups = pools.map((p) => data.teams.filter((t) => t.pool === p && t.partner).sort((x, y) => x.seed - y.seed).map((t) => [t.captain, t.partner!] as [string, string]));
-    if (!confirm(`Lancer ces doubles (${groups.length} poule${groups.length > 1 ? "s" : ""}, ${groups.flat().length} équipes) ?
-
-Le tournoi de doubles en cours sera clos (il reste consultable, ses matchs restent comptés).`)) return;
+    if (!confirm(`Lancer ces doubles (${groups.length} poule${groups.length > 1 ? "s" : ""}, ${groups.flat().length} équipes) ?${compose.fresh ? "" : "\n\nLe tournoi de doubles en cours sera clos (il reste consultable, ses matchs restent comptés)."}`)) return;
     setError("");
     setInfo("");
     start(async () => {
-      const res = await launchDoublesAction(compose.sessionId, tournamentId, groups);
+      const res = compose.fresh ? await launchDoublesAction(compose.sessionId, null, groups, compose.fresh) : await launchDoublesAction(compose.sessionId, tournamentId, groups);
       if ("error" in res) setError(res.error);
       else { setInfo("ok" in res && res.info ? res.info : "Doubles lancés."); router.refresh(); }
     });
@@ -151,12 +154,13 @@ Le tournoi de doubles en cours sera clos (il reste consultable, ses matchs reste
   return (
     <div className={`${ui.cardPad} space-y-2`}>
       <button type="button" onClick={() => setOpen(!open)} className="flex w-full items-center justify-between gap-2 text-left">
-        <span className="font-bold text-sm">{compose ? "🏸 Nouveaux doubles : composer les équipes" : "✋ Équipes et poules des doubles"}</span>
+        <span className="font-bold text-sm">{compose?.fresh ? "🏸🏸 Équipes et poules des doubles" : compose ? "🏸 Nouveaux doubles : composer les équipes" : "✋ Équipes et poules des doubles"}</span>
         <span className={ui.hint}>{open ? "▲ replier" : compose ? "▼ composer" : "▼ modifier (avec / contre un ami)"}</span>
       </button>
       {open && (
         <>
-          {compose && <p className={ui.hint}>Un <b>nouveau</b> tournoi de doubles, avec les équipes et les poules de votre choix. Ci-dessous : celles des doubles actuels, à modifier. Rien n&apos;est enregistré avant « Lancer ces doubles » (les doubles actuels seront alors clos, ils restent consultables).</p>}
+          {compose?.fresh && <p className={ui.hint}>Proposition : poules <b>par niveau</b> (ELO du moment, 4 équipes par poule, les dernières à 3), et dans chaque poule le 1er avec le dernier, le 2e avec l&apos;avant-dernier… Modifiez-la si besoin : rien n&apos;est enregistré avant « Lancer ces doubles ».</p>}
+          {compose && !compose.fresh && <p className={ui.hint}>Un <b>nouveau</b> tournoi de doubles, avec les équipes et les poules de votre choix. Ci-dessous : celles des doubles actuels, à modifier. Rien n&apos;est enregistré avant « Lancer ces doubles » (les doubles actuels seront alors clos, ils restent consultables).</p>}
           <p className={ui.hint}>
             <b>Jouer avec un ami</b> : glissez un joueur sur un joueur d&apos;une autre équipe, ils s&apos;échangent. <b>Jouer contre un ami</b> : glissez une équipe (poignée ⠿) sur une équipe d&apos;une autre poule (elles s&apos;échangent) ou sur une poule (elle s&apos;y ajoute). Sur téléphone ou tablette : touchez, puis touchez la cible. {compose ? <>Le capitaine (le mieux classé) et le handicap (somme des ELO) se calculent au lancement.</> : <>C&apos;est appliqué tout de suite ; le capitaine (le mieux classé) et le handicap suivent. 🔒 = double déjà commencé ou joué.</>}
           </p>
@@ -246,7 +250,7 @@ Le tournoi de doubles en cours sera clos (il reste consultable, ses matchs reste
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" disabled={pending} onClick={launch} className={btn.primary}>🏸 Lancer ces doubles</button>
               <button type="button" disabled={pending} onClick={balance} className={btn.smGhost}>⚖️ Équilibrer les équipes dans chaque poule</button>
-              <button type="button" disabled={pending} onClick={() => { setLocal(initial()); setHeld(null); setError(""); setInfo(""); }} className={btn.smGhost}>↺ Repartir des équipes actuelles</button>
+              {!compose.fresh && <button type="button" disabled={pending} onClick={() => { setLocal(initial()); setHeld(null); setError(""); setInfo(""); }} className={btn.smGhost}>↺ Repartir des équipes actuelles</button>}
             </div>
           )}
           {pending && <p className={ui.hint}>Enregistrement…</p>}

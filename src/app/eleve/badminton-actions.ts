@@ -16,7 +16,7 @@ import { VOTE_NONE, latestVotes, opponentsToday, readCoachVotes, voteChangeable,
 import { betPair, betsAtCreation, headStartOf, readBet, readPendingBets, readSessionConstraints, type BmBets } from "@/lib/badminton-constraints";
 import { isTestClass } from "@/lib/session-roles";
 import { readDoublesEdit, type DoublesEdit } from "@/lib/badminton-doubles";
-import { editDoubles, launchDoubles } from "@/lib/badminton-doubles-server";
+import { editDoubles, launchDoubles, type DoublesLaunchOptions } from "@/lib/badminton-doubles-server";
 import { readTipIds } from "@/lib/badminton-tips";
 import { toMs } from "@/lib/scheduling";
 
@@ -557,12 +557,14 @@ export async function editDoublesAction(tournamentId: string, edit0: DoublesEdit
 
 // Nouveaux doubles composes par le prof (Sartay 11/12 15:27 : « mets l'outil en place pour que je puisse creer les equipes de
 // mon choix a la fin des matchs de poules ») : voir launchDoubles (src/lib/badminton-doubles-server.ts).
-export async function launchDoublesAction(sessionId: string, fromTournamentId: string, pools: [string, string][][]): Promise<BmResult> {
+// fromTournamentId null (14/12) : doubles lances directement depuis « Nouveau tournoi » (reglages du lanceur dans opts).
+export async function launchDoublesAction(sessionId: string, fromTournamentId: string | null, pools: [string, string][][], opts?: DoublesLaunchOptions): Promise<BmResult> {
   const c = await context(sessionId);
   if ("error" in c) return c;
   if (!c.staff) return { error: "Réservé aux profs." };
   if (c.free || !c.session) return { error: "Les doubles se lancent pendant un cours." };
-  const res = await launchDoubles(sessionId, String(fromTournamentId ?? ""), pools, c.userId);
+  const o = opts && typeof opts === "object" ? opts : {};
+  const res = await launchDoubles(sessionId, fromTournamentId ? String(fromTournamentId) : null, pools, c.userId, { points: Number(o.points) || undefined, deuce: o.deuce === true, cap: Number(o.cap) || 0, courts: Number(o.courts) || undefined });
   if ("error" in res) return res;
   done(sessionId);
   return { ok: true, info: `${res.label} lancés.` };
