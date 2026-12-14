@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { setsText } from "@/lib/badminton";
 import { PERF_GAP, type PerfReport, type PerfRow } from "@/lib/badminton-perf";
 import { EloCurve } from "./EloCurve";
@@ -6,7 +7,8 @@ import { cx, ui } from "@/lib/ui";
 // Progression ELO d'un joueur (Sartay 24/11, en vue de l'evaluation) : chiffres cles, courbe, cours par cours, 10 meilleures
 // et 10 moins bonnes perfs avec l'ELO de l'adversaire au moment du match et aujourd'hui. Regles : src/lib/badminton-perf.ts.
 // `me` : vue de l'eleve (« tu ») ; sinon vue du prof.
-type Names = Record<string, { name: string; className: string | null }>;
+// href (14/12, fiche eleve du prof : « naviguer d'une fiche a une autre en cliquant sur les noms des adversaires ») : lien vers sa fiche.
+type Names = Record<string, { name: string; className: string | null; href?: string | null }>;
 const TZ = "Europe/Brussels";
 const dd = (ms: number) => new Date(ms).toLocaleDateString("fr-BE", { day: "2-digit", month: "2-digit", timeZone: TZ });
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "±0");
@@ -27,7 +29,7 @@ export function BadmintonPerf({ report: r, names, me = false }: { report: PerfRe
           <div className="flex flex-wrap items-baseline justify-between gap-x-2">
             <span>
               <span className={cx("font-black mr-1", x.outcome === "W" ? "text-success-ink" : x.outcome === "L" ? "text-danger-ink" : "text-ink-2")}>{res(x.outcome)}</span>
-              <span className="tabular-nums font-bold">{setsText(x.sets)}</span> contre <b>{nm(x.opponentId)}</b> <span className="text-ink-3 text-xs">{names[x.opponentId]?.className ?? ""}</span>
+              <span className="tabular-nums font-bold">{setsText(x.sets)}</span> contre {names[x.opponentId]?.href ? <Link href={names[x.opponentId]!.href!} className="font-bold underline decoration-dotted underline-offset-2 hover:text-brand">{nm(x.opponentId)}</Link> : <b>{nm(x.opponentId)}</b>} <span className="text-ink-3 text-xs">{names[x.opponentId]?.className ?? ""}</span>
               {x.tag && <span className={cx(ui.chip, x.tag === "exploit" ? ui.chipOk : ui.chipWarn, "ml-1 text-[10px]")}>{x.tag === "exploit" ? "exploit" : "contre-perf"}</span>}
             </span>
             <span className={cx("font-display font-extrabold tabular-nums", good ? "text-success-ink" : "text-danger-ink")} title="Valeur de la perf (points ELO à K 20)">{signed(x.value)}</span>

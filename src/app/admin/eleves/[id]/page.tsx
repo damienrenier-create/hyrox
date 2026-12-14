@@ -48,7 +48,8 @@ export default async function EleveFichePage({ params, searchParams }: { params:
   const board = await loadEloBoard();
   const bmEntry = board.entries.get(s.id) ?? null;
   const bmReport = bmEntry && bmEntry.games ? perfReport(bmEntry, board.entries) : null;
-  const bmNames = bmReport ? Object.fromEntries([...new Set(bmReport.rows.map((x) => x.opponentId))].map((o) => [o, { name: board.people.get(o)?.name ?? "?", className: board.people.get(o)?.staff ? "prof" : board.people.get(o)?.className ?? null }])) : {};
+  // Noms des adversaires = liens vers leur fiche, a la section badminton (14/12) ; un prof n'a pas de fiche eleve.
+  const bmNames = bmReport ? Object.fromEntries([...new Set(bmReport.rows.map((x) => x.opponentId))].map((o) => [o, { name: board.people.get(o)?.name ?? "?", className: board.people.get(o)?.staff ? "prof" : board.people.get(o)?.className ?? null, href: board.people.get(o) && !board.people.get(o)?.staff ? `/admin/eleves/${o}#badminton` : null }])) : {};
   const bmScout = await loadPlayerScouting(s.id); // scouting (24/11) : impacts notes dans ses matchs, fiches des scouts
   // Pickleball (04/12) : les eleves du pickleball seulement (classement entre eux).
   const pkGroup = await pickleballGroup();
@@ -64,7 +65,7 @@ export default async function EleveFichePage({ params, searchParams }: { params:
       <TopBar
         title={`${s.firstName ?? ""} ${s.lastName ?? ""}`.trim()}
         subtitle={s.className ?? "sans classe"}
-        back={{ href: "/admin/eleves", label: "Élèves" }}
+        back={{ href: "/admin/eleves", label: "Élèves", history: true }}
         right={<span className="flex gap-2"><Link href={`/admin/voir-eleve?eleve=${s.id}`} className={btn.smGhost}>👁 Voir son compte</Link><Link href={`/admin/resultats?eleve=${encodeURIComponent(s.lastName ?? "")}`} className={btn.smGhost}>Ses résultats</Link></span>}
       />
       <main className={`${ui.container} py-6 space-y-5`}>
