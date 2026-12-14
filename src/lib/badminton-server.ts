@@ -10,7 +10,7 @@ import { BM_FREE, doublesOfMatch, isOfficial, matchState, readKind, readRole, re
 import { computeElo, type EloEntry, type EloGame } from "@/lib/badminton-elo";
 import { teamsOf } from "@/lib/badminton-teams";
 import { bracketOf, poolsOf, readGone, readLate, readTourKind, readTourSettings, type HandicapSample, type TourKind, type TourPlayer, type TourSettings } from "@/lib/badminton-tournament";
-import { scoutTargetOf, myRallies, readRally, undoneRallies, readScoutConfig, readStrokeSheet, type MyRally, type Rally, type ScoutConfig, type StrokeSheet } from "@/lib/badminton-scout";
+import { impactSourcesOf, myRallies, readRally, undoneRallies, readScoutConfig, readStrokeSheet, type MyRally, type Rally, type ScoutConfig, type StrokeSheet } from "@/lib/badminton-scout";
 import { BM_SELF_EVAL_WINDOW_MS } from "@/lib/self-eval-timing";
 import { betsOfMatch, handicapOfMatch } from "@/lib/badminton-constraints";
 import { strokeTapsOf, type StrokeTap } from "@/lib/badminton-strokes";
@@ -446,10 +446,11 @@ export async function loadPlayerScouting(playerId: string): Promise<{ rallies: M
   const matches = toMatches(rows, events, true).filter((m) => matchState(m).status !== "CANCELLED"); // observations de scouting comprises (26/11)
   const raw: { matchId: string; at: number; rally: Rally; side: 0 | 1 }[] = [];
   const latest = new Map<string, PlayerSheet>();
+  const keep = impactSourcesOf(matches, playerId); // 14/12 : impacts pour les deux joueurs, un releve par match (badminton-scout)
   for (const m of matches) {
     const side: 0 | 1 = m.playerAId === playerId ? 0 : 1;
     for (const e of m.events) {
-      if (e.kind === "RALLY" && !undoneRallies(m.events).has(e.id) && (!scoutTargetOf(m) || scoutTargetOf(m) === playerId)) { const r = readRally(e.data); if (r) raw.push({ matchId: m.id, at: e.at, rally: r, side }); }
+      if (e.kind === "RALLY" && !undoneRallies(m.events).has(e.id) && keep.has(m.id)) { const r = readRally(e.data); if (r) raw.push({ matchId: m.id, at: e.at, rally: r, side }); }
       if (e.kind === "SCOUT" && e.targetId === playerId) {
         const sheet = readStrokeSheet(e.data);
         const k = `${m.id}|${e.authorId}`;

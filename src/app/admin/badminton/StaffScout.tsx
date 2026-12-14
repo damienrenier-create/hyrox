@@ -20,7 +20,7 @@ export function StaffScout({ sessionId, roster, court, mine }: { sessionId: stri
   const router = useRouter();
   const [a, setA] = useState<string | null>(null);
   const [b, setB] = useState<string | null>(null);
-  const [who, setWho] = useState<string | null>(null); // joueur suivi ; null = les deux (mode 1)
+  const [who, setWho] = useState<string | null>(null); // joueur suivi en mode 2 (coups) ; le mode 1 note les deux (14/12)
   const [live, setLive] = useState<Live | null>(null);
   const [strokes, setStrokes] = useState<StrokeResume | null>(null);
   const [error, setError] = useState("");
@@ -32,9 +32,9 @@ export function StaffScout({ sessionId, roster, court, mine }: { sessionId: stri
   function impacts() {
     setError("");
     start(async () => {
-      const res = await startScoutingAction(sessionId, { playerAId: a ?? "", playerBId: b ?? "", ...(who ? { playerId: who } : {}) });
+      const res = await startScoutingAction(sessionId, { playerAId: a ?? "", playerBId: b ?? "" });
       if ("error" in res) { setError(res.error); return; }
-      if ("matchId" in res && res.matchId) setLive({ id: res.matchId, aName: name(a), bName: name(b), sets: res.sets ?? [[0, 0]], focus: who === a ? 0 : who === b ? 1 : null });
+      if ("matchId" in res && res.matchId) setLive({ id: res.matchId, aName: name(a), bName: name(b), sets: res.sets ?? [[0, 0]], focus: null });
     });
   }
   function strokeMode() {
@@ -70,9 +70,9 @@ export function StaffScout({ sessionId, roster, court, mine }: { sessionId: stri
       {ready && (
         <>
           <div>
-            <span className={ui.label}>Qui suivre ?</span>
-            <div className="grid grid-cols-3 gap-1.5">
-              {[{ id: a, label: first(a) }, { id: b, label: first(b) }, { id: null, label: "Les deux" }].map((x) => (
+            <span className={ui.label}>Mode 2 : qui suivre ?</span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {[{ id: a, label: first(a) }, { id: b, label: first(b) }].map((x) => (
                 <button key={x.id ?? "both"} type="button" onClick={() => setWho(x.id)} aria-pressed={who === x.id} className={cx("rounded-xl border-2 px-2 py-2 text-sm font-bold", who === x.id ? "border-brand bg-brand-soft text-brand-ink" : "border-line bg-paper")}>{x.label}</button>
               ))}
             </div>
@@ -81,7 +81,7 @@ export function StaffScout({ sessionId, roster, court, mine }: { sessionId: stri
             <button type="button" disabled={pending} onClick={impacts} className={cx(btn.lgPrimary, "w-full")}>📍 Mode 1 : impacts</button>
             <button type="button" disabled={pending || !who} onClick={strokeMode} className={cx(btn.ghost, "w-full border-2 border-accent font-extrabold")}>🏸 Mode 2 : coups{who ? ` de ${first(who)}` : ""}</button>
           </div>
-          <p className={ui.hint}>Mode 1 : où tombe le volant et comment le point finit. Mode 2 : chaque coup du joueur suivi et ce qu&apos;il donne (un seul joueur).</p>
+          <p className={ui.hint}>Mode 1 : où tombe le volant et comment le point finit, pour les deux joueurs. Mode 2 : chaque coup du joueur suivi et ce qu&apos;il donne (un seul joueur).</p>
         </>
       )}
       {error && <p className={ui.alertErr}>{error}</p>}

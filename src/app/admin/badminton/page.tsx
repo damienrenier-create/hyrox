@@ -119,7 +119,7 @@ export default async function AdminBadmintonPage({ searchParams }: { searchParam
   const obsName = (id: string) => obsPeople.get(id)?.name ?? "?";
   const scoutLive = liveObs.map((m) => {
     const undone = new Set(m.events.filter((e) => e.kind === "UNRALLY" && e.targetId).map((e) => e.targetId as string));
-    const target = scoutTargetOf(m);
+    const target = strokeScoutOf(m); // 14/12 : un scout d'impacts note le match (les deux joueurs) ; un scout de coups, un joueur
     return {
       id: m.id,
       scout: obsName(m.createdById),

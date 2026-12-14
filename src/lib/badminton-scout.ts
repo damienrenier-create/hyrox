@@ -276,9 +276,9 @@ export function strokeSummary(sheets: StrokeSheet[]): StrokeSummary[] {
 // winners = ses points GAGNES (volant tombe chez l'adversaire) ; serve / net / short / long / wide / miss = les points qu'il a CONCEDES.
 export type ScoutRow = { id: string; rallies: number; won: number; lost: number; winners: number; serve: number; net: number; short: number; long: number; wide: number; miss: number; sheets: number; levels: Partial<Record<StrokeId, string | null>>; gaveRallies: number; gaveSheets: number };
 type EvLike = { id?: string; kind: string; authorId: string; at: number; targetId?: string | null; data?: unknown };
-// UN JOUEUR PAR SCOUT (27/11, Sartay : « que le scout ne scoute pour le moment qu'un seul joueur de sa fiche ») : la ligne
-// SCOUTING d'une observation dit quel joueur le scout suit (impacts comme coups) ; ses impacts ne comptent QUE pour ce
-// joueur (deux scouts sur un match, un par joueur, ne comptent donc rien deux fois). Ancienne observation : les deux.
+// Le joueur suivi par une observation (ligne SCOUTING { player }), sinon null. 27/11 (Sartay : « que le scout ne scoute pour le
+// moment qu'un seul joueur de sa fiche ») : le scout d'impacts choisissait un joueur. 14/12 : plus pour les impacts (voir
+// impactSourcesOf) ; reste le joueur des coups, et le joueur choisi dans les anciennes observations d'impacts.
 export function scoutTargetOf(m: { events: { kind: string; data?: unknown }[] }): string | null {
   const d = m.events.find((e) => e.kind === "SCOUTING")?.data;
   const o = d && typeof d === "object" ? (d as Record<string, unknown>) : null;
@@ -287,22 +287,43 @@ export function scoutTargetOf(m: { events: { kind: string; data?: unknown }[] })
 // Les impacts annules d'un match (lignes UNRALLY, 26/11) : l'analyse les ignore.
 export const undoneRallies = (events: { kind: string; targetId?: string | null }[]): Set<string> => new Set(events.filter((e) => e.kind === "UNRALLY" && e.targetId).map((e) => e.targetId as string));
 type MatchLike = { id: string; playerAId: string; playerBId: string; events: EvLike[]; cancelled: boolean };
+// IMPACTS POUR LES DEUX JOUEURS (14/12, Sartay : « en mode impact, y a pas de raison [de choisir un eleve] : en scoutant les
+// impacts, les deux sont deja encodes » ; « tu sais aller rechercher retroactivement les infos ? ») : chaque echange note
+// (ou est tombe le volant, comment le point finit) est gagne par l'un et perdu par l'autre, il compte donc pour LES DEUX joueurs,
+// y compris dans les anciennes observations ou le scout avait choisi un joueur (retroactif, rien n'est reecrit).
+// Un seul releve par joueur et par match : si plusieurs scouts ont note le meme match (meme paire, echanges qui se recouvrent
+// dans le temps), on garde celui qui suivait ce joueur, sinon le plus complet (avant : deux scouts du meme joueur comptaient
+// deux fois). Renvoie les matchs / observations dont les echanges comptent pour ce joueur.
+export function impactSourcesOf(matches: { id: string; playerAId: string; playerBId: string; events: EvLike[]; cancelled?: boolean }[], playerId: string): Set<string> {
+  const src: { id: string; pair: string; t0: number; t1: number; n: number; mine: boolean }[] = [];
+  for (const m of matches) {
+    if (m.cancelled || (m.playerAId !== playerId && m.playerBId !== playerId)) continue;
+    const undone = undoneRallies(m.events);
+    const at = m.events.filter((e) => e.kind === "RALLY" && !(e.id && undone.has(e.id))).map((e) => e.at);
+    if (!at.length) continue;
+    src.push({ id: m.id, pair: [m.playerAId, m.playerBId].sort().join("|"), t0: Math.min(...at), t1: Math.max(...at), n: at.length, mine: scoutTargetOf(m) === playerId });
+  }
+  src.sort((x, y) => Number(y.mine) - Number(x.mine) || y.n - x.n || (x.id < y.id ? -1 : 1));
+  const kept: typeof src = [];
+  for (const s of src) if (!kept.some((k) => k.pair === s.pair && k.t0 <= s.t1 && s.t0 <= k.t1)) kept.push(s);
+  return new Set(kept.map((k) => k.id));
+}
 export function sessionScoutRows(matches: MatchLike[], ids: string[]): ScoutRow[] {
   return ids.map((id) => {
     const raw: { matchId: string; at: number; rally: Rally; side: 0 | 1 }[] = [];
     const latest = new Map<string, { at: number; sheet: StrokeSheet }>();
     let gaveRallies = 0, gaveSheets = 0;
+    const keep = impactSourcesOf(matches, id); // 14/12 : les impacts comptent pour les deux joueurs, un releve par match
     for (const m of matches) {
       if (m.cancelled) continue;
       const side = m.playerAId === id ? 0 : m.playerBId === id ? 1 : null;
       const undone = undoneRallies(m.events);
-      const target = scoutTargetOf(m); // observation d'UN joueur : ses impacts ne comptent que pour lui
       for (const e of m.events) {
         if (e.kind === "RALLY" && e.id && undone.has(e.id)) continue;
         if (e.kind === "RALLY" && e.authorId === id) gaveRallies++;
         if (e.kind === "SCOUT" && e.authorId === id) gaveSheets++;
         if (side === null) continue;
-        if (e.kind === "RALLY" && (!target || target === id)) { const r = readRally(e.data); if (r) raw.push({ matchId: m.id, at: e.at, rally: r, side }); }
+        if (e.kind === "RALLY" && keep.has(m.id)) { const r = readRally(e.data); if (r) raw.push({ matchId: m.id, at: e.at, rally: r, side }); }
         if (e.kind === "SCOUT" && e.targetId === id) {
           const s = readStrokeSheet(e.data);
           const k = `${m.id}|${e.authorId}`;

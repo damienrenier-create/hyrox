@@ -1206,7 +1206,9 @@ export async function badmintonPulseAction(sessionId: string, live = false): Pro
 // Ouvrir une OBSERVATION de scouting (26/11, Sartay : « le scouting n'est pas l'arbitrage ! il ne compte pas dans les points
 // ELO, les points sont a titre indicatif ») : un « match » marque SCOUTING, jamais charge avec les vrais matchs (ni ELO, ni
 // tournoi, ni liste, ni arbitrage) ; le tableau en direct y note le score indicatif et les impacts (RALLY).
-// playerId (27/11) : le joueur que le scout suit (un seul) ; sans (prof) : les deux joueurs.
+// playerId (27/11) : le joueur que le scout suivait (un seul). 14/12 (Sartay : « en mode impact, y a pas de raison : en scoutant
+// les impacts, les deux sont deja encodes ») : ignore, le scout d'impacts note le MATCH (les deux joueurs) ; un ecran ouvert
+// avant la mise en ligne peut encore l'envoyer.
 export async function startScoutingAction(sessionId: string, input: { playerAId: string; playerBId: string; playerId?: string }): Promise<BmResult> {
   const c = await context(sessionId);
   if ("error" in c) return c;
@@ -1215,16 +1217,13 @@ export async function startScoutingAction(sessionId: string, input: { playerAId:
   const a = String(input.playerAId ?? ""), b = String(input.playerBId ?? "");
   if (!a || !b || a === b) return { error: "Choisis les deux joueurs observés." };
   if (!c.staff && (a === c.userId || b === c.userId)) return { error: "Tu joues ce match : un autre élève doit te scouter." };
-  const target = input.playerId ? String(input.playerId) : null;
-  if (target !== null && target !== a && target !== b) return { error: "Choisis le joueur que tu scoutes." };
-  if (!c.staff && target === null) return { error: "Choisis le joueur que tu scoutes (un seul)." };
   const roster = await rosterIds(c);
   if (!roster.has(a) || !roster.has(b)) return { error: notFound(c) };
   // 30/11 (Sartay : « pas grave si plusieurs joueurs scoutent le meme match ») : plus de limite d'un scout par joueur.
   const role: BmRole = c.staff ? "STAFF" : "REFEREE";
   const match = await db.transaction(async (tx) => {
     const m = await tx.orm.public.BadmintonMatch.create({ sessionId: c.session!.id, playerAId: a, playerBId: b, createdById: c.userId, tournamentId: null });
-    await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: c.session!.id, kind: "SCOUTING", authorId: c.userId, role, sets: target ? { mode: "IMPACTS", player: target } : null, at: Temporal.Now.instant().subtract({ milliseconds: 1 }) });
+    await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: c.session!.id, kind: "SCOUTING", authorId: c.userId, role, sets: null, at: Temporal.Now.instant().subtract({ milliseconds: 1 }) });
     await tx.orm.public.BadmintonEvent.create({ matchId: m.id, sessionId: c.session!.id, kind: "LIVE", authorId: c.userId, role, sets: [[0, 0]], at: Temporal.Now.instant() });
     return m;
   });

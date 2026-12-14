@@ -98,9 +98,9 @@ export function BadmintonClient({ sessionId, meId, writable, roster, toSign, min
       if (d.scoutObs) { setLive({ id: d.scoutObs.id, aName: n.a.name, bName: n.b.name, sets: d.scoutObs.sets, focus: d.scoutObs.focus, scouting: true }); window.scrollTo({ top: 0 }); return; }
       setDuoErr("");
       startDuo(async () => {
-        const res = await startScoutingAction(sessionId, { playerAId: n.a.id, playerBId: n.b.id, playerId: n.target.id });
+        const res = await startScoutingAction(sessionId, { playerAId: n.a.id, playerBId: n.b.id }); // 14/12 : le match, pas un joueur
         if ("error" in res) { setDuoErr(res.error); router.refresh(); return; }
-        if ("matchId" in res && res.matchId) { setLive({ id: res.matchId, aName: n.a.name, bName: n.b.name, sets: res.sets ?? [[0, 0]], focus: n.target.id === n.a.id ? 0 : 1, scouting: true }); window.scrollTo({ top: 0 }); }
+        if ("matchId" in res && res.matchId) { setLive({ id: res.matchId, aName: n.a.name, bName: n.b.name, sets: res.sets ?? [[0, 0]], focus: null, scouting: true }); window.scrollTo({ top: 0 }); }
       });
     },
     referee: (d) => {
@@ -438,7 +438,7 @@ function DuoNow({ t, team, duo, canPlay, onPlay, act }: { t: TourCardData; team:
     head = (
       <div className="space-y-1.5">
         <p className="text-sm">🏸 <b>À toi de jouer !</b> Match {n.n}/4 contre <b className="text-base">{opp?.name ?? "?"}</b>{where(n.court)}.</p>
-        <p className={ui.hint}>{n.scout ? <>🔭 {first(n.scout)} te scoute · </> : null}🧑‍⚖️ {first(n.ref)} arbitre en direct : l&apos;arbitre compte les points.</p>
+        <p className={ui.hint}>{n.scout ? <>🔭 {first(n.scout)} scoute ton match · </> : null}🧑‍⚖️ {first(n.ref)} arbitre en direct : l&apos;arbitre compte les points.</p>
         {t.headStart && t.status === "todo" && <p className="text-sm rounded-lg bg-card px-2 py-1">⚖️ Handicap : {t.headStart.mine > 0 ? <b>tu commences le set avec <span className={BM_ADVANCE}>{t.headStart.mine} point{t.headStart.mine > 1 ? "s" : ""} d&apos;avance ({t.headStart.mine}-0)</span></b> : t.headStart.theirs > 0 ? <b>{first(opp?.name ?? "?")} commence le set avec <span className={BM_ADVANCE}>{t.headStart.theirs} point{t.headStart.theirs > 1 ? "s" : ""} d&apos;avance (0-{t.headStart.theirs})</span></b> : <b className={BM_ADVANCE}>aucun point d&apos;avance (0-0)</b>}.</p>}
         {t.status === "live" ? <p className="text-sm">Ton match est arbitré en direct.</p> : t.status === "disputed" ? <p className="text-sm">Ton match est contesté : ton prof va trancher.</p> : canPlay && opp && <button type="button" onClick={() => onPlay(opp.id)} className={cx(btn.ghost, "w-full text-sm")}>Pas d&apos;arbitre ? Encoder mon match contre {first(opp.name)}</button>}
       </div>
@@ -446,8 +446,8 @@ function DuoNow({ t, team, duo, canPlay, onPlay, act }: { t: TourCardData; team:
   } else if (duo.role === "scout") {
     head = (
       <div className="space-y-1.5">
-        <p className="text-sm">🔭 <b>À toi de scouter !</b> Match {n.n}/4 : {n.a.name} – {n.b.name}{where(n.court)}. Observe <b>{n.target.name}</b> : où tombe chaque volant, et comment le point se gagne ou se perd.</p>
-        {canPlay && act && <button type="button" disabled={act.pending} onClick={() => act.scout(duo)} className={cx(btn.primary, "w-full")}>{duo.scoutObs ? `↩ Reprendre mon scouting de ${first(n.target.name)}` : `🔭 Scouter ${first(n.target.name)}`}</button>}
+        <p className="text-sm">🔭 <b>À toi de scouter !</b> Match {n.n}/4 : {n.a.name} – {n.b.name}{where(n.court)}. Note où tombe chaque volant et comment le point finit, pour les deux joueurs.</p>
+        {canPlay && act && <button type="button" disabled={act.pending} onClick={() => act.scout(duo)} className={cx(btn.primary, "w-full")}>{duo.scoutObs ? "↩ Reprendre mon scouting" : "🔭 Scouter ce match"}</button>}
       </div>
     );
   } else if (duo.role === "ref") {
@@ -635,20 +635,19 @@ function ScoutSection({ anyone = false, pickLevel = null, playFirst = false, str
     startScout(async () => { const r = await cancelMatchAction(id); if ("error" in r) { setCancelErr(r.error); return; } onDone(); });
   };
   // Ouvre en direct le match choisi (le scout tient le score en touchant les impacts).
-  // UN joueur par scout (27/11, Sartay : « que le scout ne scoute pour le moment qu'un seul joueur de sa fiche »).
-  const go = (p: ScoutPickView, player: { id: string; name: string }) => {
+  // Le MATCH, pas un joueur (14/12, Sartay : « en mode impact, y a pas de raison : en scoutant les impacts, les deux sont deja
+  // encodes ») ; du 27/11 au 14/12, le scout choisissait UN joueur.
+  const go = (p: ScoutPickView) => {
     setScoutErr("");
     startScout(async () => {
       // Une OBSERVATION (26/11) : pas un match, pas un arbitrage ; le score est indicatif (ni ELO, ni tournoi).
-      const res = await startScoutingAction(sessionId, { playerAId: p.a.id, playerBId: p.b.id, playerId: player.id });
+      const res = await startScoutingAction(sessionId, { playerAId: p.a.id, playerBId: p.b.id });
       if ("error" in res) { setScoutErr(res.error); onDone(); return; }
-      if ("matchId" in res && res.matchId) onLive({ id: res.matchId, aName: p.a.name, bName: p.b.name, sets: res.sets ?? [[0, 0]], focus: player.id === p.a.id ? 0 : 1 });
+      if ("matchId" in res && res.matchId) onLive({ id: res.matchId, aName: p.a.name, bName: p.b.name, sets: res.sets ?? [[0, 0]], focus: null });
     });
   };
   const impactButtons = (p: ScoutPickView, big = true) => (
-    <div className="flex flex-wrap gap-1.5">
-      {[p.a, p.b].map((x) => <button key={x.id} type="button" disabled={starting} onClick={() => go(p, x)} className={cx(big ? btn.lgPrimary : btn.primary, "flex-1")}>📍 Scouter {shortName(x.name)}</button>)}
-    </div>
+    <button type="button" disabled={starting} onClick={() => go(p)} className={cx(big ? btn.lgPrimary : btn.primary, "w-full")}>📍 Scouter ce {p.doubles ? "double" : "match"}</button>
   );
   // Scouting des COUPS (etape 2, 26/11 soir) : un scout par joueur ; un joueur deja suivi par un autre scout n'est pas propose.
   const goStrokes = (p: ScoutPickView, player: { id: string; name: string }) => {
@@ -682,12 +681,12 @@ function ScoutSection({ anyone = false, pickLevel = null, playFirst = false, str
           <div className="rounded-xl bg-accent-soft/40 p-2 space-y-1.5">
             {picks.length === 0 ? <p className={ui.muted}>📍 Pas encore de match sûr à scouter : on ne propose qu&apos;un match dont les deux joueurs sont libres (ils ont fini leur match en cours). Reviens dans un moment.</p> : (
               <>
-                <p className="font-bold">📍 {picks[0].doubles ? "Double" : "Match"} à scouter : {shortName(picks[0].a.name)} – {shortName(picks[0].b.name)}{picks[0].court ? <> · terrain {picks[0].court}</> : null} <span className="font-normal text-ink-2">· choisis {picks[0].doubles ? "UNE équipe" : "UN joueur"}</span></p>
+                <p className="font-bold">📍 {picks[0].doubles ? "Double" : "Match"} à scouter : {shortName(picks[0].a.name)} – {shortName(picks[0].b.name)}{picks[0].court ? <> · terrain {picks[0].court}</> : null}</p>
                 {impactButtons(picks[0])}
-                <p className={ui.hint}>{picks[0].label}. {picks[0].started ? <>Rejoins le terrain et note à partir de maintenant ; « 🏁 Fin » quand le match s&apos;arrête, même si ton score n&apos;est pas complet.</> : <>Place-toi près du terrain avant le début.</>} Tu suis ce joueur : où tombe chaque volant, et comment il gagne ou perd le point. Ce n&apos;est pas un arbitrage : le score est indicatif, il ne compte ni à l&apos;ELO ni au tournoi.</p>
+                <p className={ui.hint}>{picks[0].label}. {picks[0].started ? <>Rejoins le terrain et note à partir de maintenant ; « 🏁 Fin » quand le match s&apos;arrête, même si ton score n&apos;est pas complet.</> : <>Place-toi près du terrain avant le début.</>} Tu notes où tombe chaque volant et comment le point finit, pour les deux {picks[0].doubles ? "équipes" : "joueurs"}. Ce n&apos;est pas un arbitrage : le score est indicatif, il ne compte ni à l&apos;ELO ni au tournoi.</p>
                 {strokeButtons(picks[0])}
                 {strokesOn && <p className={ui.hint}>🏸 Ou suis UN joueur et note chacun de ses coups (un scout par joueur).</p>}
-                {picks.length > 1 && <p className={ui.hint}>Ou : {picks.slice(1).map((p) => <span key={`${p.a.id}|${p.b.id}`} className="mr-2 whitespace-nowrap">{[p.a, p.b].map((x) => <button key={x.id} type="button" disabled={starting} onClick={() => go(p, x)} className="underline mr-1">📍 {shortName(x.name)}</button>)}</span>)}</p>}
+                {picks.length > 1 && <p className={ui.hint}>Ou : {picks.slice(1).map((p) => <button key={`${p.a.id}|${p.b.id}`} type="button" disabled={starting} onClick={() => go(p)} className="underline mr-2 whitespace-nowrap">📍 {shortName(p.a.name)} – {shortName(p.b.name)}</button>)}</p>}
               </>
             )}
             {scoutErr && <p className={ui.alertErr}>{scoutErr}</p>}
@@ -699,9 +698,9 @@ function ScoutSection({ anyone = false, pickLevel = null, playFirst = false, str
             <p className="font-bold">{picks ? "🎯 Ou choisis toi-même les joueurs" : "📍 Noter où tombent les volants"}</p>
             <PersonPicker people={roster} value={pa} onChange={setPa} exclude={pb ? [pb] : []} label="Joueur 1" placeholder="Tape un nom" />
             <PersonPicker people={roster} value={pb} onChange={setPb} exclude={pa ? [pa] : []} label="Joueur 2" placeholder="Tape un nom" />
-            {pa && pb ? impactButtons({ a: { id: pa, name: who(pa) }, b: { id: pb, name: who(pb) }, label: "" }) : <p className={ui.hint}>Choisis les deux joueurs, puis celui que tu scoutes.</p>}
+            {pa && pb ? impactButtons({ a: { id: pa, name: who(pa) }, b: { id: pb, name: who(pb) }, label: "" }) : <p className={ui.hint}>Choisis les deux joueurs.</p>}
             {pa && pb && strokeButtons({ a: { id: pa, name: who(pa) }, b: { id: pb, name: who(pb) }, label: "" })}
-            <p className={ui.hint}>Choisis un match qui va commencer, puis UN joueur : tu notes où tombe chaque volant et comment il gagne ou perd le point. Ce n&apos;est pas un arbitrage : le score est indicatif, il ne compte pas à l&apos;ELO.</p>
+            <p className={ui.hint}>Choisis un match qui va commencer : tu notes où tombe chaque volant et comment le point finit, pour les deux joueurs. Ce n&apos;est pas un arbitrage : le score est indicatif, il ne compte pas à l&apos;ELO.</p>
             {scoutErr && !picks && <p className={ui.alertErr}>{scoutErr}</p>}
           </div>
         )}

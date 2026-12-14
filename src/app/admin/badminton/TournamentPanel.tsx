@@ -1234,7 +1234,7 @@ function TeamsBoard({ st, t, onRule }: { st: TeamsState; t: TourView; onRule?: O
         {onRule && p.a && p.b && (p.status === "todo" || p.status === "disputed") && <MatchPoints t={t} a={p.a} b={p.b} onRule={onRule} />}
         {onRule && p.a && p.b && p.status === "todo" && <PairRulePick t={t} a={p.a} b={p.b} onRule={onRule} />}
         {p.a && p.b && <CourtTag t={t} a={p.a} b={p.b} />}
-        {p.duo && <span className="text-xs text-ink-3">{p.duo.scout ? `🔭 ${first(nm(p.duo.scout))} → ${first(nm(p.duo.target))} · ` : p.duo.slot ? `temps ${p.duo.slot}/6 · ` : ""}🧑‍⚖️ {first(nm(p.duo.ref))}</span>}
+        {p.duo && <span className="text-xs text-ink-3">{p.duo.scout ? `🔭 ${first(nm(p.duo.scout))} scoute · ` : p.duo.slot ? `temps ${p.duo.slot}/6 · ` : ""}🧑‍⚖️ {first(nm(p.duo.ref))}</span>}
       </p>
     );
   };

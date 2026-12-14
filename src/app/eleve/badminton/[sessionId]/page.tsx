@@ -376,10 +376,10 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
   const scoutMine = scoutOpen ? { court: dblTour ? ("DOUBLE" as const) : scoutCfg.court, level: studentLayer(me.id, scoutCfg, await loadScoutConfigs()) } : null;
   // Pendant un tournoi, le scout recoit le PROCHAIN match pas encore commence (26/11, voir badminton-scout-queue.ts).
   // Seules les observations d'IMPACTS « prennent » un match ; les scouts de coups (26/11 soir) suivent un joueur chacun.
-  // Un scout par JOUEUR (27/11) : un joueur deja suivi (impacts ou coups) n'est plus propose ; un match n'est « pris » que si
-  // ses deux joueurs le sont (ancienne observation sans joueur : les deux).
+  // Coups : un joueur deja suivi par un scout de coups n'est plus propose pour ses coups. 14/12 : le scout d'impacts note le MATCH
+  // (les deux joueurs), il ne prend plus le joueur de personne.
   const liveObs = scoutingObs.filter((m) => matchState(m).status === "LIVE" && m.createdById !== me.id);
-  const strokeTaken = liveObs.flatMap((m) => { const pr = [m.playerAId, m.playerBId].sort().join("|"); const tg = scoutTargetOf(m); return tg ? [`${pr}|${tg}`] : [`${pr}|${m.playerAId}`, `${pr}|${m.playerBId}`]; });
+  const strokeTaken = liveObs.flatMap((m) => { const pr = [m.playerAId, m.playerBId].sort().join("|"); const tg = strokeScoutOf(m); return tg ? [`${pr}|${tg}`] : []; });
   // 30/11 (Sartay : « proposer le scouting aux joueurs qui ont fini leurs matchs : certains eleves scoutent au lieu de jouer » ;
   // « pas grave si plusieurs joueurs scoutent le meme match ») : pendant le tournoi, un joueur qui a encore un match a jouer
   // ne recoit pas de match a scouter (sauf deverrouille par le prof pour lui seul) ; plus d'exclusion des matchs deja suivis.
@@ -388,10 +388,14 @@ export default async function BadmintonPupilPage({ params, searchParams }: { par
   // Scouting immediat (04/12, reglage du prof pour ce cours) : jamais bloque.
   const playFirst = scoutOpen && !scoutCfg.now && !scoutCfg.unlocked.includes(me.id) && !!meTour && !meTour.gone && !!tourNow && dueNow(tourNow, tm, tme);
   // Doubles (11/12) : le partenaire suit le tournoi comme son capitaine (jamais son propre double a scouter).
-  let scoutNext = scoutOpen && tourNow && !playFirst ? scoutQueue(tourNow, tm, tme).slice(0, 4) : null;
+  // 14/12 : un match qu'un autre eleve scoute deja (impacts) passe apres les autres, pour repartir les scouts ; il reste propose
+  // s'il n'y a rien d'autre.
+  const impactBusy = new Set(liveObs.filter((m) => !strokeScoutOf(m)).map((m) => pairKey(m.playerAId, m.playerBId)));
+  const freeFirst = <P extends { a: string; b: string; label: string }>(xs: P[]): P[] => [...xs.filter((p) => !impactBusy.has(pairKey(p.a, p.b))), ...xs.filter((p) => impactBusy.has(pairKey(p.a, p.b))).map((p) => ({ ...p, label: `${p.label} · déjà un scout dessus` }))];
+  let scoutNext = scoutOpen && tourNow && !playFirst ? freeFirst(scoutQueue(tourNow, tm, tme)).slice(0, 4) : null;
   // 01/12 soir (Sartay : « il doit toujours avoir une proposition de scout : soit le prochain match, soit celui qui a commence le
   // plus recemment ») : pas de match sur a venir → les matchs en cours, le plus recent d'abord.
-  if (scoutNext && !scoutNext.length && tourNow) scoutNext = scoutInProgress(tourNow, tm, matches, tme).slice(0, 4);
+  if (scoutNext && !scoutNext.length && tourNow) scoutNext = freeFirst(scoutInProgress(tourNow, tm, matches, tme)).slice(0, 4);
   let pickCourts = new Map<string, string | null>();
   if (scoutNext?.length && tourNow) { try { pickCourts = tourCourts(tourNow, tm); } catch { /* sans terrains */ } }
   // Mes observations en cours (a reprendre).
