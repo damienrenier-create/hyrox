@@ -88,6 +88,25 @@ export function BadmintonPerf({ report: r, names, me = false }: { report: PerfRe
           {list(r.worst, false)}
         </div>
       </div>
+      {!me && r.rows.length > 0 && (
+        // Tous ses matchs (14/12, Sartay : « je veux bien ») : du plus recent au plus ancien, chaque adversaire cliquable.
+        <details>
+          <summary className="cursor-pointer text-sm font-bold">📋 Tous ses matchs ({r.rows.length})</summary>
+          <ol className="mt-1 divide-y divide-line text-sm">
+            {[...r.rows].sort((a, b) => b.at - a.at).map((x) => (
+              <li key={x.matchId} className="flex flex-wrap items-baseline justify-between gap-x-2 py-1">
+                <span>
+                  <span className="text-ink-3 tabular-nums mr-1">{dd(x.at)}</span>
+                  <span className={cx("font-black mr-1", x.outcome === "W" ? "text-success-ink" : x.outcome === "L" ? "text-danger-ink" : "text-ink-2")}>{res(x.outcome)}</span>
+                  <span className="tabular-nums font-bold">{setsText(x.sets)}</span> contre {names[x.opponentId]?.href ? <Link href={names[x.opponentId]!.href!} className="font-bold underline decoration-dotted underline-offset-2 hover:text-brand">{nm(x.opponentId)}</Link> : <b>{nm(x.opponentId)}</b>} <span className="text-ink-3 text-xs">{names[x.opponentId]?.className ?? ""} · {x.theirs}</span>
+                  {x.even && <span className={cx(ui.chip, ui.chipMuted, "ml-1 text-[10px]")}>handicap</span>}
+                </span>
+                <span className="tabular-nums text-xs text-ink-2">{x.mine} → <b className="text-ink">{x.after}</b> <span className={x.delta > 0 ? "text-success-ink" : x.delta < 0 ? "text-danger-ink" : ""}>({signed(x.delta)})</span></span>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
       <p className={ui.hint}>
         Valeur d&apos;une perf : ce que le match aurait rapporté (ou coûté) à l&apos;ELO avec un K fixe de 20, selon les chances de gagner avant le match et l&apos;écart au score.
         Exploit : victoire ou égalité contre plus fort ; contre-perf : défaite ou égalité contre moins fort (au moins {PERF_GAP} d&apos;ELO d&apos;écart au moment du match).
