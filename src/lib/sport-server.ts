@@ -89,3 +89,25 @@ export async function loadSportSession(session: SessionLike & { id: string }) {
   const data = (await applyKeptTeams(session, sport, cfg, data0, rules, roster)) ? await loadTeams(session.id) : data0;
   return { sport, cfg, roster, rules, ...data };
 }
+
+// ===== Matchs / terrains (baseball, volley) =====
+// Un terrain : ses equipes dans l'ordre de depart (settings.teams, sinon A, B, C) et son journal.
+export type SportMatchData = { id: string; sport: string; teams: string[]; court: string | null; round: number | null; settings: Record<string, unknown>; createdAt: number; events: { id: string; kind: string; teamId: string | null; playerId: string | null; data: unknown; authorId: string; role: string; at: number }[] };
+export async function loadSportMatches(sessionId: string): Promise<SportMatchData[]> {
+  const [rows, events] = await Promise.all([db.orm.public.SportMatch.where({ sessionId }).all(), db.orm.public.SportEvent.where({ sessionId }).all()]);
+  return rows
+    .map((m) => {
+      const settings = (m.settings && typeof m.settings === "object" ? m.settings : {}) as Record<string, unknown>;
+      const teams = Array.isArray(settings.teams) && settings.teams.every((x) => typeof x === "string") ? (settings.teams as string[]) : [m.teamAId, m.teamBId, ...(m.teamCId ? [m.teamCId] : [])];
+      return {
+        id: m.id, sport: m.sport, teams, court: m.court ?? null, round: m.round ?? null, settings, createdAt: toMs(m.createdAt),
+        events: events.filter((e) => e.matchId === m.id).map((e) => ({ id: e.id, kind: e.kind, teamId: e.teamId ?? null, playerId: e.playerId ?? null, data: e.data ?? null, authorId: e.authorId, role: e.role, at: toMs(e.at) })).sort((a, b) => a.at - b.at),
+      };
+    })
+    .sort((a, b) => (a.round ?? 0) - (b.round ?? 0) || String(a.court ?? "").localeCompare(String(b.court ?? ""), "fr", { numeric: true }));
+}
+// Le tour en cours : les terrains du dernier tour lance.
+export function currentRound<M extends { round: number | null }>(matches: M[]): { round: number; matches: M[] } {
+  const round = Math.max(0, ...matches.map((m) => m.round ?? 0));
+  return { round, matches: matches.filter((m) => (m.round ?? 0) === round && round > 0) };
+}

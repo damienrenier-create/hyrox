@@ -8,9 +8,14 @@ import { loadSportSession, SPORT_STAFF_ROLES } from "@/lib/sport-server";
 import { isSport, keptRuleOf, problemText, ruleProblems, SPORTS, sportHeading, type Sport } from "@/lib/sport";
 import { TopBar } from "../../_components/TopBar";
 import { SportStaff, type StaffTeam } from "./SportStaff";
+import { BaseballStaff } from "./BaseballStaff";
+import { baseballView } from "@/lib/sport-baseball-server";
 import { cx, ui } from "@/lib/ui";
 
 export const dynamic = "force-dynamic";
+function currentTime(): number {
+  return Date.now();
+}
 
 // Sports collectifs, console du prof (Sartay 24/12 : « comme en hyrox, il y a une console pour le prof qui peut tout modifier
 // et eventuellement creer des restrictions »).
@@ -54,6 +59,7 @@ export default async function AdminSportPage({ searchParams }: { searchParams: P
   });
   const first = (id: string) => byId.get(id)?.firstName ?? "?";
   const problems = ruleProblems(data.views, data.rules).map((p) => ({ hard: p.hard, text: problemText(p, nm) }));
+  const baseball = sport === "BASEBALL" ? await baseballView(session, data.views, new Map(data.roster.map((p) => [p.id, p.name])), null, currentTime()) : null;
   const rules = data.rules.map((r) => ({ id: r.id, kind: r.kind, names: r.userIds.map(first), note: r.note, sport: r.sport }));
 
   return (
@@ -61,6 +67,7 @@ export default async function AdminSportPage({ searchParams }: { searchParams: P
       <TopBar title={sportHeading(sport)} subtitle={`${readSessionClasses(session.settings).join(" + ")} · ${isSessionOpen(session) ? "en cours" : "terminée"}`} back={back} />
       <main className={`${ui.container} py-5 space-y-4`}>
         {nav}
+        {baseball && <BaseballStaff sessionId={session.id} view={baseball} />}
         <SportStaff
           sessionId={session.id}
           sport={sport}

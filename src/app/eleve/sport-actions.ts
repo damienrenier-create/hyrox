@@ -8,7 +8,8 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/session-server";
 import { inPreview, PREVIEW_READ_ONLY } from "@/lib/preview";
 import { pupilWindowOpen } from "@/lib/badminton-server";
-import { ensureTeam, loadRules, loadTeams, sportId, sportRoster, SPORT_STAFF_ROLES, SPORT_TEACHER_ROLES, studentInSportSession, teamIdOf } from "@/lib/sport-server";
+import { currentRound, ensureTeam, loadRules, loadSportMatches, loadTeams, sportId, sportRoster, SPORT_STAFF_ROLES, SPORT_TEACHER_ROLES, studentInSportSession, teamIdOf, type SportMatchData } from "@/lib/sport-server";
+import { fieldState, makeGroups, picksOf, playersOn, readBaseballConfig, rotateDue, STAT_LAYERS, type BaseballConfig, type MatchLike as BbMatch, type StatType } from "@/lib/sport-baseball";
 import { inTeam, isSport, joinProblem, MAX_TEAMS, MAX_TEAMS_PER_STUDENT, newHardProblems, problemText, readTeamsConfig, ruleProblems, RULE_KINDS, sportSettings, teamsOfStudent, togetherFollowers, withMember, withoutMember, type RuleKind, type Sport, type TeamView } from "@/lib/sport";
 
 export type SportResult = { error: string } | { ok: true; info?: string; warnings?: string[] };
@@ -284,4 +285,174 @@ export async function sportPulseAction(sessionId: string): Promise<string> {
   } catch {
     return "";
   }
+}
+
+// ===== BASEBALL (regles : src/lib/sport-baseball.ts) =====
+
+const baseballMatch = (m: SportMatchData): BbMatch => ({ id: m.id, teams: m.teams, court: m.court, round: m.round, createdAt: m.createdAt, events: m.events });
+async function roundOf(sessionId: string) {
+  const all = (await loadSportMatches(sessionId)).filter((m) => m.sport === "BASEBALL");
+  return currentRound(all);
+}
+// Le role d'un eleve sur un terrain : l'equipe pour laquelle il joue (choix s'il est dans deux equipes du tour).
+async function myTeamOn(sessionId: string, m: SportMatchData, roundMatches: SportMatchData[], userId: string): Promise<{ teamId: string } | { error: string }> {
+  const { views } = await loadTeams(sessionId);
+  const roundTeams = new Set(roundMatches.flatMap((x) => x.teams));
+  const mine = views.filter((t) => roundTeams.has(t.id) && inTeam(t, userId));
+  if (!mine.length) return { error: "Tu n'es dans aucune équipe de ces terrains." };
+  let team = mine[0];
+  if (mine.length > 1) {
+    const picks = picksOf(roundMatches.flatMap((x) => x.events));
+    const chosen = mine.find((t) => t.id === picks[userId]);
+    if (!chosen) return { error: "Tu es dans deux équipes : choisis d'abord pour laquelle tu joues." };
+    team = chosen;
+  }
+  if (!m.teams.includes(team.id)) return { error: "Ton équipe ne joue pas sur ce terrain." };
+  return { teamId: team.id };
+}
+async function addSportEvent(c: Ctx, matchId: string | null, kind: string, fields: { teamId?: string | null; playerId?: string | null; data?: unknown; id?: string }) {
+  const row = { ...(fields.id ? { id: fields.id } : {}), sessionId: c.session.id, matchId, kind, teamId: fields.teamId ?? null, playerId: fields.playerId ?? null, data: fields.data === undefined ? null : JSON.parse(JSON.stringify(fields.data)), authorId: c.userId, role: c.staff ? "STAFF" : "PLAYER" };
+  return (await db.orm.public.SportEvent.create(row)).id;
+}
+// Changement de roles : une seule ligne par manche (identifiant fixe) : deux sifflets en meme temps ne font qu'un changement.
+async function rotate(c: Ctx, m: SportMatchData, phase: number, why: string): Promise<boolean> {
+  try {
+    await addSportEvent(c, m.id, "ROTATE", { id: sportId(`rotate:${m.id}:${phase}`), data: { phase: phase + 1, why } });
+    return true;
+  } catch {
+    return false;
+  }
+}
+// Joueurs de l'attaque (pour « tous les joueurs ont frappe ») et verification des declencheurs apres une saisie.
+async function autoRotate(c: Ctx, matchId: string): Promise<string | null> {
+  const { matches } = await roundOf(c.session.id);
+  const m = matches.find((x) => x.id === matchId);
+  if (!m) return null;
+  const st = fieldState(baseballMatch(m));
+  const { views } = await loadTeams(c.session.id);
+  const attackers = playersOn(views.find((t) => t.id === st.attack), new Set(matches.flatMap((x) => x.teams)), views, picksOf(matches.flatMap((x) => x.events))).playing;
+  const why = rotateDue(readBaseballConfig(c.session.settings), st, attackers, Date.now());
+  if (!why) return null;
+  return (await rotate(c, m, st.phase, why)) ? why : null;
+}
+
+// Prof : terrains, essais, declencheurs, couches de stats.
+export async function setBaseballConfigAction(sessionId: string, patch: Partial<BaseballConfig>): Promise<SportResult> {
+  const c = await staffCtx(sessionId);
+  if ("error" in c) return c;
+  if (c.sport !== "BASEBALL") return { error: "Ce n'est pas une séance de baseball." };
+  const cur = readBaseballConfig(c.session.settings);
+  const next = readBaseballConfig({ sport: { baseball: { ...cur, ...patch } } });
+  await writeSportSettings(c, { baseball: next });
+  done(c.session.id);
+  return { ok: true };
+}
+
+// Prof : lancer les terrains (un nouveau tour : les groupes changent ; le tour d'avant est clos, ses stats restent).
+export async function launchBaseballAction(sessionId: string): Promise<SportResult> {
+  const c = await staffCtx(sessionId);
+  if ("error" in c) return c;
+  if (c.sport !== "BASEBALL") return { error: "Ce n'est pas une séance de baseball." };
+  const cfg = readBaseballConfig(c.session.settings);
+  const { views } = await loadTeams(c.session.id);
+  const ready = views.filter((t) => t.members.length > 0);
+  if (ready.length < 2) return { error: "Il faut au moins deux équipes avec des joueurs." };
+  const { round, matches } = await roundOf(c.session.id);
+  const groups = makeGroups(ready.map((t) => t.id), cfg.courts, round + 1);
+  const id = sportId(`baseball:${c.session.id}:${round + 1}`);
+  try {
+    await db.transaction(async (tx) => {
+      for (const [i, g] of groups.entries()) {
+        await tx.orm.public.SportMatch.create({ id: i === 0 ? id : sportId(`baseball:${c.session.id}:${round + 1}:${i}`), sessionId: c.session.id, sport: "BASEBALL", teamAId: g[0], teamBId: g[1], teamCId: g[2] ?? null, court: String(i + 1), round: round + 1, settings: { teams: g }, createdById: c.userId });
+      }
+      for (const m of matches) await tx.orm.public.SportEvent.create({ sessionId: c.session.id, matchId: m.id, kind: "END", authorId: c.userId, role: "STAFF" });
+    });
+  } catch {
+    return { error: "Ce tour vient d'être lancé (double clic ?)." };
+  }
+  done(c.session.id);
+  return { ok: true, info: `Tour ${round + 1} : ${groups.length} terrain${groups.length > 1 ? "s" : ""}.` };
+}
+
+// Changement au sifflet du prof : un terrain, ou tous (matchId null).
+export async function whistleAction(sessionId: string, matchId: string | null): Promise<SportResult> {
+  const c = await staffCtx(sessionId);
+  if ("error" in c) return c;
+  const { matches } = await roundOf(c.session.id);
+  const list = matches.filter((m) => (!matchId || m.id === matchId) && !m.events.some((e) => e.kind === "END"));
+  if (!list.length) return { error: "Aucun terrain en cours." };
+  for (const m of list) await rotate(c, m, fieldState(baseballMatch(m)).phase, "sifflet du prof");
+  done(c.session.id);
+  return { ok: true };
+}
+
+// Un eleve dans deux equipes du tour choisit pour laquelle il joue (avant de jouer ou d'encoder).
+export async function pickTeamAction(sessionId: string, teamId: string): Promise<SportResult> {
+  const c = await context(sessionId);
+  if ("error" in c) return c;
+  const { matches } = await roundOf(c.session.id);
+  const m = matches.find((x) => x.teams.includes(String(teamId ?? "")));
+  const { views } = await loadTeams(c.session.id);
+  const t = views.find((x) => x.id === teamId);
+  if (!m || !t || !inTeam(t, c.userId)) return { error: "Cette équipe n'est pas la tienne, ou elle ne joue pas." };
+  await addSportEvent(c, m.id, "PICK", { teamId: t.id, playerId: c.userId });
+  done(c.session.id);
+  return { ok: true };
+}
+
+// Une stat (par un joueur en defense ou au repos sur ce terrain, ou un prof).
+export async function baseballStatAction(sessionId: string, matchId: string, input: { type: StatType; playerId: string; try?: number }): Promise<SportResult> {
+  const c = await context(sessionId);
+  if ("error" in c) return c;
+  if (c.sport !== "BASEBALL") return { error: "Ce n'est pas une séance de baseball." };
+  const cfg = readBaseballConfig(c.session.settings);
+  const type = STAT_LAYERS.find((l) => l.id === input?.type)?.id;
+  if (!type || !cfg.layers.includes(type)) return { error: "Cette stat n'est pas ouverte aujourd'hui." };
+  const { matches } = await roundOf(c.session.id);
+  const m = matches.find((x) => x.id === matchId);
+  if (!m) return { error: "Ce terrain n'est plus en cours : la page se met à jour." };
+  const st = fieldState(baseballMatch(m));
+  if (st.ended) return { error: "Ce terrain est terminé." };
+  if (!c.staff) {
+    const mine = await myTeamOn(c.session.id, m, matches, c.userId);
+    if ("error" in mine) return mine;
+    if (st.roles[mine.teamId] === "ATTACK") return { error: "Ton équipe est à l'attaque : ce sont la défense et l'équipe au repos qui encodent." };
+  }
+  const { views } = await loadTeams(c.session.id);
+  const roundTeams = new Set(matches.flatMap((x) => x.teams));
+  const picks = picksOf(matches.flatMap((x) => x.events));
+  const teamId = type === "CATCH" ? st.defense : st.attack;
+  const players = playersOn(views.find((t) => t.id === teamId), roundTeams, views, picks).playing;
+  const playerId = String(input.playerId ?? "");
+  if (!players.includes(playerId)) return { error: type === "CATCH" ? "Ce joueur n'est pas en défense." : "Ce joueur n'est pas à l'attaque." };
+  const t = Math.round(Number(input.try));
+  if (type === "BAT" && !(t >= 0 && t <= cfg.tries)) return { error: "Essai impossible." };
+  await addSportEvent(c, m.id, "STAT", { teamId, playerId, data: { type, ...(type === "BAT" ? { try: t } : {}), phase: st.phase } });
+  const why = await autoRotate(c, m.id);
+  done(c.session.id);
+  return { ok: true, info: why ? `🔁 Changement ! (${why})` : undefined };
+}
+
+// Annuler ma derniere saisie sur ce terrain (dans la manche en cours).
+export async function undoStatAction(sessionId: string, matchId: string): Promise<SportResult> {
+  const c = await context(sessionId);
+  if ("error" in c) return c;
+  const { matches } = await roundOf(c.session.id);
+  const m = matches.find((x) => x.id === matchId);
+  if (!m) return { error: "Ce terrain n'est plus en cours." };
+  const st = fieldState(baseballMatch(m));
+  const last = [...st.stats].reverse().find((s) => s.authorId === c.userId && s.phase === st.phase);
+  if (!last) return { error: "Rien à annuler dans cette manche." };
+  await addSportEvent(c, m.id, "UNDO", { data: { target: last.id } });
+  done(c.session.id);
+  return { ok: true, info: "Dernière saisie annulée." };
+}
+
+// Fin du temps (declencheur « au temps ») : le telephone qui voit le compte a rebours a zero le signale ; le serveur verifie.
+export async function checkRotateAction(sessionId: string, matchId: string): Promise<SportResult> {
+  const c = await context(sessionId);
+  if ("error" in c) return c;
+  const why = await autoRotate(c, String(matchId ?? ""));
+  if (why) done(c.session.id);
+  return { ok: true, info: why ? `🔁 Changement ! (${why})` : undefined };
 }
