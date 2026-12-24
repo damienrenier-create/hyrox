@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { toMs } from "@/lib/scheduling";
 import { badmintonRoster, type BmPerson } from "@/lib/badminton-server";
 import { readSessionClasses, readSessionGuests, readSessionSex } from "@/lib/session-roles";
-import { isSport, keptRuleOf, keptToApply, KEPT_BY, readRuleKind, readTeamsConfig, readUserIds, rulesForSport, teamsNow, type MemberRow, type Rule, type Sport, type TeamRow, type TeamView, type TeamsConfig } from "@/lib/sport";
+import { isSport, keptRuleOf, keptToApply, KEPT_BY, MAX_TEAMS, readRuleKind, readTeamsConfig, readUserIds, rulesForSport, sportSettings, teamsNow, type MemberRow, type Rule, type Sport, type TeamRow, type TeamView, type TeamsConfig } from "@/lib/sport";
 
 export const SPORT_STAFF_ROLES = ["MASTER_ADMIN", "ADMIN", "GREFFIER"];
 export const SPORT_TEACHER_ROLES = ["MASTER_ADMIN", "ADMIN"];
@@ -81,11 +81,24 @@ export async function applyKeptTeams(session: SessionLike & { id: string }, spor
   return true;
 }
 
+// Nombre d'equipes de depart d'une seance de VOLLEY selon son effectif (24/12 : jusqu'a ~50 eleves garcons et filles ensemble ;
+// 6 equipes de 6 ne suffisaient pas) : assez de places a 6 par equipe. Ecrit une fois dans la seance (le prof le change ensuite).
+async function ensureTeamsDefault(session: { id: string; settings?: unknown }, sport: Sport, rosterSize: number): Promise<unknown> {
+  if (sport !== "VOLLEY" || sportSettings(session.settings).teams !== undefined) return session.settings;
+  const teams = Math.min(MAX_TEAMS, Math.max(readTeamsConfig(session.settings, sport).teams, Math.ceil(rosterSize / 6)));
+  const fresh = await db.orm.public.Session.where({ id: session.id }).first();
+  const base = (fresh?.settings && typeof fresh.settings === "object" ? fresh.settings : {}) as Record<string, unknown>;
+  if (sportSettings(base).teams !== undefined) return base;
+  const next = { ...base, sport: { ...sportSettings(base), teams } };
+  await db.orm.public.Session.where({ id: session.id }).update({ settings: JSON.parse(JSON.stringify(next)) });
+  return next;
+}
+
 // Tout ce qu'il faut pour afficher une seance de sport (eleve ou prof).
 export async function loadSportSession(session: SessionLike & { id: string }) {
   const sport = session.wodType as Sport;
-  const cfg = readTeamsConfig(session.settings, sport);
   const [roster, rules, data0] = await Promise.all([sportRoster(session), loadRules(sport), loadTeams(session.id)]);
+  const cfg = readTeamsConfig(await ensureTeamsDefault(session, sport, roster.length), sport);
   const data = (await applyKeptTeams(session, sport, cfg, data0, rules, roster)) ? await loadTeams(session.id) : data0;
   return { sport, cfg, roster, rules, ...data };
 }
