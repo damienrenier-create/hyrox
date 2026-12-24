@@ -9,6 +9,9 @@ import { getSession } from "@/lib/session-server";
 import { inPreview, PREVIEW_READ_ONLY } from "@/lib/preview";
 import { pupilWindowOpen } from "@/lib/badminton-server";
 import { currentRound, ensureTeam, loadRules, loadSportMatches, loadTeams, sportId, sportRoster, SPORT_STAFF_ROLES, SPORT_TEACHER_ROLES, studentInSportSession, teamIdOf, type SportMatchData } from "@/lib/sport-server";
+import { planRound, reached, readVolleyConfig, VOLLEY_START, type VMatch, type VolleyConfig } from "@/lib/sport-volley";
+import { lineupAt, loadVolleyElo, stateOf, toVMatch } from "@/lib/sport-volley-server";
+import { toMs } from "@/lib/scheduling";
 import { fieldState, makeGroups, picksOf, playersOn, readBaseballConfig, rotateDue, STAT_LAYERS, type BaseballConfig, type MatchLike as BbMatch, type StatType } from "@/lib/sport-baseball";
 import { inTeam, isSport, joinProblem, MAX_TEAMS, MAX_TEAMS_PER_STUDENT, newHardProblems, problemText, readTeamsConfig, ruleProblems, RULE_KINDS, sportSettings, teamsOfStudent, togetherFollowers, withMember, withoutMember, type RuleKind, type Sport, type TeamView } from "@/lib/sport";
 
@@ -290,8 +293,8 @@ export async function sportPulseAction(sessionId: string): Promise<string> {
 // ===== BASEBALL (regles : src/lib/sport-baseball.ts) =====
 
 const baseballMatch = (m: SportMatchData): BbMatch => ({ id: m.id, teams: m.teams, court: m.court, round: m.round, createdAt: m.createdAt, events: m.events });
-async function roundOf(sessionId: string) {
-  const all = (await loadSportMatches(sessionId)).filter((m) => m.sport === "BASEBALL");
+async function roundOf(sessionId: string, sport: Sport = "BASEBALL") {
+  const all = (await loadSportMatches(sessionId)).filter((m) => m.sport === sport);
   return currentRound(all);
 }
 // Le role d'un eleve sur un terrain : l'equipe pour laquelle il joue (choix s'il est dans deux equipes du tour).
@@ -390,7 +393,7 @@ export async function whistleAction(sessionId: string, matchId: string | null): 
 export async function pickTeamAction(sessionId: string, teamId: string): Promise<SportResult> {
   const c = await context(sessionId);
   if ("error" in c) return c;
-  const { matches } = await roundOf(c.session.id);
+  const { matches } = await roundOf(c.session.id, c.sport);
   const m = matches.find((x) => x.teams.includes(String(teamId ?? "")));
   const { views } = await loadTeams(c.session.id);
   const t = views.find((x) => x.id === teamId);
@@ -455,4 +458,191 @@ export async function checkRotateAction(sessionId: string, matchId: string): Pro
   const why = await autoRotate(c, String(matchId ?? ""));
   if (why) done(c.session.id);
   return { ok: true, info: why ? `🔁 Changement ! (${why})` : undefined };
+}
+
+// ===== VOLLEY (regles : src/lib/sport-volley.ts) =====
+
+async function volleyRound(c: Ctx) {
+  const { round, matches } = await roundOf(c.session.id, "VOLLEY");
+  return { round, matches, vm: matches.map(toVMatch) };
+}
+async function volleyMembers(sessionId: string) {
+  const rows = await db.orm.public.SportTeamMember.where({ sessionId }).all();
+  return rows.map((x) => ({ teamId: x.teamId, userId: x.userId, at: toMs(x.at), leftAt: x.leftAt ? toMs(x.leftAt) : null }));
+}
+// Qui suis-je pour ce match : joueur d'une des deux equipes, arbitre (equipe au repos designee), prof, ou personne.
+async function volleyRole(c: Ctx, m: VMatch): Promise<{ team: string | null; referee: boolean } | { error: string }> {
+  if (c.staff) return { team: null, referee: true };
+  const members = await volleyMembers(c.session.id);
+  const now = Date.now();
+  const team = m.teams.find((t) => lineupAt(m, t, now, members).includes(c.userId)) ?? null;
+  if (team) return { team, referee: false };
+  const inBoth = m.teams.every((t) => members.some((x) => x.teamId === t && x.userId === c.userId && x.leftAt === null));
+  if (inBoth) return { error: "Tu es dans les deux équipes : choisis d'abord pour laquelle tu joues." };
+  const { views } = await loadTeams(c.session.id);
+  if (m.ref && views.some((t) => t.id === m.ref && inTeam(t, c.userId))) return { team: null, referee: true };
+  return { error: "Tu ne joues pas ce match et tu ne l'arbitres pas." };
+}
+async function endMatch(c: Ctx, m: VMatch, why: string) {
+  try {
+    await addSportEvent(c, m.id, "END", { id: sportId(`end:${m.id}`), data: { why } });
+  } catch {
+    /* deja fini */
+  }
+}
+const isEnded = (m: VMatch) => m.events.some((e) => e.kind === "END");
+
+export async function setVolleyConfigAction(sessionId: string, patch: Partial<VolleyConfig>): Promise<SportResult> {
+  const c = await staffCtx(sessionId);
+  if ("error" in c) return c;
+  if (c.sport !== "VOLLEY") return { error: "Ce n'est pas une séance de volley." };
+  const next = readVolleyConfig({ sport: { volley: { ...readVolleyConfig(c.session.settings), ...patch } } });
+  await writeSportSettings(c, { volley: next });
+  done(c.session.id);
+  return { ok: true };
+}
+
+// Prof : une nouvelle ronde (les equipes deux par deux, de force voisine, sans rejouer un adversaire du cours si possible ;
+// les equipes en trop au repos arbitrent). Les matchs encore en cours de la ronde d'avant s'arretent.
+export async function launchVolleyRoundAction(sessionId: string): Promise<SportResult> {
+  const c = await staffCtx(sessionId);
+  if ("error" in c) return c;
+  if (c.sport !== "VOLLEY") return { error: "Ce n'est pas une séance de volley." };
+  const cfg = readVolleyConfig(c.session.settings);
+  const tcfg = readTeamsConfig(c.session.settings, c.sport);
+  const { views } = await loadTeams(c.session.id);
+  const ready = views.filter((t) => t.members.length >= Math.max(1, tcfg.min));
+  if (ready.length < 2) return { error: `Il faut au moins deux équipes d'au moins ${tcfg.min} joueurs.` };
+  const elo = await loadVolleyElo();
+  const force = (t: TeamView) => t.members.reduce((s, m) => s + (elo.get(m.userId)?.rating ?? VOLLEY_START), 0) / t.members.length;
+  const all = (await loadSportMatches(c.session.id)).filter((m) => m.sport === "VOLLEY");
+  const { round, matches } = currentRound(all);
+  const played = new Set(all.map((m) => [m.teams[0], m.teams[1]].sort().join("|")));
+  const plan = planRound(ready.map((t) => ({ id: t.id, force: force(t) })), cfg.courts, played, round + 1, cfg.referees);
+  try {
+    await db.transaction(async (tx) => {
+      for (const [i, p] of plan.courts.entries()) {
+        await tx.orm.public.SportMatch.create({ id: sportId(`volley:${c.session.id}:${round + 1}:${i}`), sessionId: c.session.id, sport: "VOLLEY", teamAId: p.a, teamBId: p.b, teamCId: null, court: String(i + 1), round: round + 1, settings: { teams: [p.a, p.b], ref: p.ref, format: cfg.format, points: cfg.points, minutes: cfg.minutes }, createdById: c.userId });
+      }
+      for (const m of matches.map(toVMatch).filter((x) => !isEnded(x))) await tx.orm.public.SportEvent.create({ id: sportId(`end:${m.id}`), sessionId: c.session.id, matchId: m.id, kind: "END", data: { why: "nouvelle ronde" }, authorId: c.userId, role: "STAFF" });
+    });
+  } catch {
+    return { error: "Cette ronde vient d'être lancée (double clic ?)." };
+  }
+  done(c.session.id);
+  return { ok: true, info: `Ronde ${round + 1} : ${plan.courts.length} match${plan.courts.length > 1 ? "s" : ""}${plan.rest.length ? `, ${plan.rest.length} équipe${plan.rest.length > 1 ? "s" : ""} au repos` : ""}.` };
+}
+
+// Prof : coup de sifflet (fin d'un match, ou de tous les matchs de la ronde).
+export async function volleyWhistleAction(sessionId: string, matchId: string | null): Promise<SportResult> {
+  const c = await staffCtx(sessionId);
+  if ("error" in c) return c;
+  const { vm } = await volleyRound(c);
+  const list = vm.filter((m) => (!matchId || m.id === matchId) && !isEnded(m));
+  if (!list.length) return { error: "Aucun match en cours." };
+  for (const m of list) await endMatch(c, m, "sifflet du prof");
+  done(c.session.id);
+  return { ok: true, info: "Fin des matchs : les équipes encodent le résultat." };
+}
+
+// Score en direct (couche « score en direct ») : arbitre, joueur du match ou prof. Le format aux points arrete le match (ou
+// tous les matchs : « premiere equipe a X points »).
+// +1 / -1 pour une equipe (side 0 ou 1) : le serveur part du dernier score enregistre (deux appuis rapides comptent deux points).
+export async function volleyScoreAction(sessionId: string, matchId: string, side: number, delta: number): Promise<SportResult> {
+  const c = await context(sessionId);
+  if ("error" in c) return c;
+  const cfg = readVolleyConfig(c.session.settings);
+  if (!cfg.layers.includes("LIVE") && !c.staff) return { error: "Le score en direct n'est pas ouvert aujourd'hui." };
+  const { vm } = await volleyRound(c);
+  const m = vm.find((x) => x.id === matchId);
+  if (!m) return { error: "Ce match n'est plus en cours : la page se met à jour." };
+  if (isEnded(m)) return { error: "Le match est fini : encode le résultat." };
+  const who = await volleyRole(c, m);
+  if ("error" in who) return who;
+  // Un arbitre designe compte seul (deux telephones qui comptent en meme temps s'ecraseraient).
+  if (m.ref && !c.staff && !who.referee) return { error: "C'est l'arbitre qui compte les points." };
+  if (!(side === 0 || side === 1) || !(delta === 1 || delta === -1)) return { error: "Score impossible." };
+  const cur = stateOf(m, await volleyMembers(c.session.id)).live;
+  const sa = Math.max(0, cur[0] + (side === 0 ? delta : 0)), sb = Math.max(0, cur[1] + (side === 1 ? delta : 0));
+  if (sa > 99 || sb > 99) return { error: "Score impossible." };
+  await addSportEvent(c, m.id, "SCORE", { data: { a: sa, b: sb } });
+  const fmt = (m.settings.format as string) ?? cfg.format;
+  const pts = Number(m.settings.points) || cfg.points;
+  let info: string | undefined;
+  if ((fmt === "POINTS" || fmt === "FIRST") && reached([sa, sb], pts)) {
+    if (fmt === "FIRST") { for (const x of vm.filter((y) => !isEnded(y))) await endMatch(c, x, `${pts} points sur le terrain ${m.court}`); info = "🏁 Score atteint : fin de tous les matchs !"; }
+    else { await endMatch(c, m, `${pts} points`); info = "🏁 Score atteint : fin du match."; }
+  }
+  done(c.session.id);
+  return { ok: true, info };
+}
+
+// Fin du temps (format au temps) : un telephone a zero le signale, le serveur verifie.
+export async function volleyTimeAction(sessionId: string): Promise<SportResult> {
+  const c = await context(sessionId);
+  if ("error" in c) return c;
+  const cfg = readVolleyConfig(c.session.settings);
+  const { vm } = await volleyRound(c);
+  let n = 0;
+  for (const m of vm.filter((x) => !isEnded(x))) {
+    const min = Number(m.settings.minutes) || cfg.minutes;
+    if ((m.settings.format ?? cfg.format) === "TIME" && Date.now() >= m.createdAt + min * 60_000) { await endMatch(c, m, `${min} min`); n++; }
+  }
+  if (n) done(c.session.id);
+  return { ok: true };
+}
+
+// Resultat (match fini) : arbitre ou prof = valide ; joueur = a confirmer par l'autre equipe.
+export async function volleyResultAction(sessionId: string, matchId: string, a: number, b: number): Promise<SportResult> {
+  const c = await context(sessionId);
+  if ("error" in c) return c;
+  const { vm } = await volleyRound(c);
+  const all = vm.find((x) => x.id === matchId) ? vm : (await loadSportMatches(c.session.id)).filter((m) => m.sport === "VOLLEY").map(toVMatch);
+  const m = all.find((x) => x.id === matchId);
+  if (!m) return { error: "Match introuvable." };
+  if (!c.staff && !isEnded(m)) return { error: "Le match n'est pas fini : le résultat s'encode après le coup de sifflet." };
+  const who = await volleyRole(c, m);
+  if ("error" in who) return who;
+  if (!c.staff && stateOf(m, await volleyMembers(c.session.id)).status === "VALIDATED") return { error: "Le résultat est déjà validé : demande au prof pour le corriger." };
+  const sa = Math.round(Number(a)), sb = Math.round(Number(b));
+  if (!(sa >= 0 && sb >= 0 && sa <= 99 && sb <= 99)) return { error: "Score impossible." };
+  await db.orm.public.SportEvent.create({ sessionId: c.session.id, matchId: m.id, kind: "RESULT", teamId: who.team, data: { a: sa, b: sb }, authorId: c.userId, role: c.staff ? "STAFF" : who.referee ? "REFEREE" : "PLAYER" });
+  if (c.staff && !isEnded(m)) await endMatch(c, m, "résultat du prof");
+  done(c.session.id);
+  return { ok: true, info: who.team ? "Résultat envoyé : l'autre équipe doit le confirmer." : "Résultat enregistré." };
+}
+export async function volleyConfirmAction(sessionId: string, matchId: string): Promise<SportResult> {
+  const c = await context(sessionId);
+  if ("error" in c) return c;
+  const m = (await loadSportMatches(c.session.id)).filter((x) => x.sport === "VOLLEY").map(toVMatch).find((x) => x.id === matchId);
+  if (!m) return { error: "Match introuvable." };
+  const who = await volleyRole(c, m);
+  if ("error" in who) return who;
+  const st = stateOf(m, await volleyMembers(c.session.id));
+  if (!st.result) return { error: "Aucun résultat à confirmer." };
+  if (who.team && st.result.byTeam === who.team) return { error: "C'est l'autre équipe qui confirme." };
+  await addSportEvent(c, m.id, "CONFIRM", { teamId: who.team });
+  done(c.session.id);
+  return { ok: true, info: "Résultat confirmé." };
+}
+
+// Votes MVP (apres le match) : le MVP de mon equipe (pas moi) et celui de l'equipe adverse. Le dernier vote compte.
+export async function volleyMvpAction(sessionId: string, matchId: string, own: string, opp: string): Promise<SportResult> {
+  const c = await context(sessionId);
+  if ("error" in c) return c;
+  if (c.staff) return { error: "Les joueurs votent." };
+  if (!readVolleyConfig(c.session.settings).layers.includes("MVP")) return { error: "Les votes MVP ne sont pas ouverts aujourd'hui." };
+  const m = (await loadSportMatches(c.session.id)).filter((x) => x.sport === "VOLLEY").map(toVMatch).find((x) => x.id === matchId);
+  if (!m) return { error: "Match introuvable." };
+  if (!isEnded(m)) return { error: "On vote à la fin du match." };
+  const members = await volleyMembers(c.session.id);
+  const t = m.events.find((e) => e.kind === "END")?.at ?? Date.now();
+  const mine = m.teams.find((x) => lineupAt(m, x, t, members).includes(c.userId));
+  if (!mine) return { error: "Seuls les joueurs du match votent." };
+  const other = m.teams.find((x) => x !== mine)!;
+  if (!own || own === c.userId || !lineupAt(m, mine, t, members).includes(own)) return { error: "Choisis le MVP de ton équipe (pas toi)." };
+  if (!opp || !lineupAt(m, other, t, members).includes(opp)) return { error: "Choisis le MVP de l'équipe adverse." };
+  await addSportEvent(c, m.id, "MVP", { teamId: mine, data: { own, opp } });
+  done(c.session.id);
+  return { ok: true, info: "Merci pour ton vote !" };
 }

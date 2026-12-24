@@ -9,6 +9,7 @@ import { toMs } from "@/lib/scheduling";
 import { TopBar } from "../../../_components/TopBar";
 import { SportClient, type SportTeamCard } from "./SportClient";
 import { baseballView } from "@/lib/sport-baseball-server";
+import { volleyView } from "@/lib/sport-volley-server";
 
 export const dynamic = "force-dynamic";
 // Heure de la lecture (hors du rendu, regle react-hooks/purity).
@@ -50,6 +51,7 @@ export default async function SportPupilPage({ params }: { params: Promise<{ ses
   });
   const nowMs = currentTime();
   const baseball = sport === "BASEBALL" ? await baseballView(session, data.views, new Map(data.roster.map((p) => [p.id, p.name])), me.id, nowMs) : null;
+  const volley = sport === "VOLLEY" ? await volleyView(session, data.views, new Map(data.roster.map((p) => [p.id, p.name])), data.roster.map((p) => p.id), me.id) : null;
   const placed = new Set(data.views.flatMap((t) => t.members.map((m) => m.userId)));
   const closes = session.closesAt ? new Date(toMs(session.closesAt)).toLocaleTimeString("fr-BE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Brussels" }) : null;
 
@@ -67,6 +69,7 @@ export default async function SportPupilPage({ params }: { params: Promise<{ ses
         teamCount={Object.fromEntries(data.roster.map((p) => [p.id, data.views.filter((t) => t.members.some((m) => m.userId === p.id)).length]))}
         noTeam={data.roster.filter((p) => !placed.has(p.id)).map((p) => p.name)}
         baseball={baseball}
+        volley={volley}
         serverNow={nowMs}
       />
     </div>

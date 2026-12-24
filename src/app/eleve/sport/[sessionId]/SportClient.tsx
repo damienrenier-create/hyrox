@@ -10,6 +10,8 @@ import type { BmPersonRef } from "@/lib/badminton";
 import { btn, cx, ui } from "@/lib/ui";
 import type { BaseballView } from "@/lib/sport-baseball-server";
 import { BaseballPanel } from "./BaseballPanel";
+import type { VolleyView } from "@/lib/sport-volley-server";
+import { VolleyPanel } from "./VolleyPanel";
 
 export type SportTeamCard = {
   id: string | null; // null : personne ne l'a encore rejointe
@@ -21,7 +23,7 @@ export type SportTeamCard = {
 
 const title = (t: { number: number; name: string | null }) => t.name || `Équipe ${t.number}`;
 
-export function SportClient({ sessionId, sport, meId, writable, cfg, teams, roster, teamCount, noTeam, baseball = null, serverNow }: { sessionId: string; sport: Sport; meId: string; writable: boolean; cfg: TeamsConfig; teams: SportTeamCard[]; roster: BmPersonRef[]; teamCount: Record<string, number>; noTeam: string[]; baseball?: BaseballView | null; serverNow: number }) {
+export function SportClient({ sessionId, sport, meId, writable, cfg, teams, roster, teamCount, noTeam, baseball = null, volley = null, serverNow }: { sessionId: string; sport: Sport; meId: string; writable: boolean; cfg: TeamsConfig; teams: SportTeamCard[]; roster: BmPersonRef[]; teamCount: Record<string, number>; noTeam: string[]; baseball?: BaseballView | null; volley?: VolleyView | null; serverNow: number }) {
   const router = useRouter();
   const pulse = useCallback(() => sportPulseAction(sessionId), [sessionId]);
   // busy seulement pendant l'action (le rafraichissement de la page suit sans bloquer les boutons).
@@ -54,6 +56,7 @@ export function SportClient({ sessionId, sport, meId, writable, cfg, teams, rost
   return (
     <main className="max-w-xl mx-auto p-4 space-y-4">
       {baseball && <BaseballPanel sessionId={sessionId} view={baseball} writable={writable} serverNow={serverNow} />}
+      {volley && <VolleyPanel sessionId={sessionId} meId={meId} view={volley} writable={writable} serverNow={serverNow} />}
       <section className={cx(ui.card, "p-4 space-y-2", mine.length ? "border-brand" : "border-accent")}>
         <h2 className="font-display font-extrabold text-lg">{mine.length > 1 ? "Mes équipes" : mine.length ? "Mon équipe" : "Choisis ton équipe"}</h2>
         {mine.length ? (
@@ -70,7 +73,7 @@ export function SportClient({ sessionId, sport, meId, writable, cfg, teams, rost
       </section>
 
       {/* Terrains lances : la grille des equipes se replie (on peut encore changer d'equipe). */}
-      <details open={!baseball || baseball.round === 0} className="space-y-3">
+      <details open={!(baseball?.round || volley?.round)} className="space-y-3">
       <summary className="cursor-pointer font-bold text-sm text-ink-2">Les équipes du cours</summary>
       <div className="grid gap-3 sm:grid-cols-2 mt-3">
         {teams.map((t) => {

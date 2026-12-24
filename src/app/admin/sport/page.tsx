@@ -10,6 +10,8 @@ import { TopBar } from "../../_components/TopBar";
 import { SportStaff, type StaffTeam } from "./SportStaff";
 import { BaseballStaff } from "./BaseballStaff";
 import { baseballView } from "@/lib/sport-baseball-server";
+import { volleyView } from "@/lib/sport-volley-server";
+import { VolleyStaff } from "./VolleyStaff";
 import { cx, ui } from "@/lib/ui";
 
 export const dynamic = "force-dynamic";
@@ -60,6 +62,7 @@ export default async function AdminSportPage({ searchParams }: { searchParams: P
   const first = (id: string) => byId.get(id)?.firstName ?? "?";
   const problems = ruleProblems(data.views, data.rules).map((p) => ({ hard: p.hard, text: problemText(p, nm) }));
   const baseball = sport === "BASEBALL" ? await baseballView(session, data.views, new Map(data.roster.map((p) => [p.id, p.name])), null, currentTime()) : null;
+  const volley = sport === "VOLLEY" ? await volleyView(session, data.views, new Map(data.roster.map((p) => [p.id, p.name])), data.roster.map((p) => p.id), null) : null;
   const rules = data.rules.map((r) => ({ id: r.id, kind: r.kind, names: r.userIds.map(first), note: r.note, sport: r.sport }));
 
   return (
@@ -68,6 +71,7 @@ export default async function AdminSportPage({ searchParams }: { searchParams: P
       <main className={`${ui.container} py-5 space-y-4`}>
         {nav}
         {baseball && <BaseballStaff sessionId={session.id} view={baseball} />}
+        {volley && <VolleyStaff sessionId={session.id} view={volley} />}
         <SportStaff
           sessionId={session.id}
           sport={sport}
