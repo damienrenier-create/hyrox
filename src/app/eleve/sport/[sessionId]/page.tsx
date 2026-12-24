@@ -51,7 +51,7 @@ export default async function SportPupilPage({ params }: { params: Promise<{ ses
   });
   const nowMs = currentTime();
   const baseball = sport === "BASEBALL" ? await baseballView(session, data.views, new Map(data.roster.map((p) => [p.id, p.name])), me.id, nowMs) : null;
-  const volley = sport === "VOLLEY" ? await volleyView(session, data.views, new Map(data.roster.map((p) => [p.id, p.name])), data.roster.map((p) => p.id), me.id) : null;
+  const volley = sport === "VOLLEY" ? await volleyView(session, data.views, new Map(data.roster.map((p) => [p.id, p.name])), data.roster.map((p) => p.id), me.id, data.cfg.min) : null;
   const placed = new Set(data.views.flatMap((t) => t.members.map((m) => m.userId)));
   const closes = session.closesAt ? new Date(toMs(session.closesAt)).toLocaleTimeString("fr-BE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Brussels" }) : null;
 

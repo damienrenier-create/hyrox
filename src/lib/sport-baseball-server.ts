@@ -1,6 +1,6 @@
 // Baseball (Sartay 24/12) : ce que voient l'eleve et le prof (regles : src/lib/sport-baseball.ts).
 import { currentRound, loadSportMatches, type SportMatchData } from "@/lib/sport-server";
-import { batText, fieldState, picksOf, playersOn, playerStats, readBaseballConfig, rotateDue, STAT_LAYERS, triggerText, type BaseballConfig, type PlayerStats, type Role, type Stat } from "@/lib/sport-baseball";
+import { batText, fieldState, makeGroups, picksOf, playersOn, playerStats, readBaseballConfig, rotateDue, STAT_LAYERS, triggerText, type BaseballConfig, type PlayerStats, type Role, type Stat } from "@/lib/sport-baseball";
 import { inTeam, teamShort, type TeamView } from "@/lib/sport";
 
 export type BbPlayer = { id: string; name: string; batted: boolean; undecided?: boolean };
@@ -20,6 +20,9 @@ export type BaseballView = {
   mine: PlayerStats | null;
   // Prof : stats de tous les joueurs du cours (tous les tours)
   table: { id: string; name: string; s: PlayerStats }[];
+  // Prof : les equipes qui ont des joueurs et la repartition automatique du prochain tour (apercu modifiable).
+  ready: { id: string; label: string; players: number }[];
+  preview: string[][];
 };
 
 const statText = (s: Stat, nm: (id: string) => string, tries: number) => {
@@ -73,6 +76,8 @@ export async function baseballView(session: { id: string; settings?: unknown }, 
   }
   return {
     cfg, triggers: triggerText(cfg), round, fields, pick, myField, myTeam, canUndo,
+    ready: views.filter((t) => t.members.length > 0).map((t) => ({ id: t.id, label: teamShort(t), players: t.members.length })),
+    preview: makeGroups(views.filter((t) => t.members.length > 0).map((t) => t.id), cfg.courts, round + 1),
     mine: viewerId ? playerStats(allStats, viewerId) : null,
     table: ids.map((id) => ({ id, name: nm(id), s: playerStats(allStats, id) })).sort((a, b) => b.s.points - a.s.points || a.name.localeCompare(b.name, "fr")),
   };

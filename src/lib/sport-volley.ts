@@ -27,10 +27,21 @@ export const VOLLEY_LAYERS: { id: VolleyLayer; name: string; hint: string }[] = 
 ];
 // handicap (Sartay 24/12 : « en fonction des ELO : des points de handicap OU des regles de handicap ») : voir handicapFor.
 export type HandicapMode = "NONE" | "POINTS" | "RULES";
-export type VolleyConfig = { courts: number; format: VolleyFormat; points: number; minutes: number; layers: VolleyLayer[]; referees: boolean; handicap: HandicapMode; perPoint: number; step: number };
-export const VOLLEY_DEFAULTS: VolleyConfig = { courts: 3, format: "WHISTLE", points: 15, minutes: 8, layers: ["LIVE", "MVP"], referees: true, handicap: "NONE", perPoint: 25, step: 50 };
+// ORGANISATION (Sartay 24/12 : « je dois pouvoir choisir le nombre de terrains ou le nombre d'equipes ; je dois pouvoir faire des
+// poules, des drag n drop, des championnats etc » ; « premiere seance de volley : on fera certainement un enfer paradis »).
+export type VolleyMode = "LADDER" | "ROUNDS" | "CHAMP";
+export const MODES: { id: VolleyMode; name: string; hint: string }[] = [
+  { id: "LADDER", name: "🔥 Enfer-Paradis", hint: "Terrains classés du Paradis (terrain 1) à l'Enfer (le dernier) : à chaque ronde, le gagnant monte d'un terrain, le perdant descend." },
+  { id: "ROUNDS", name: "🔁 Rondes de niveau", hint: "À chaque ronde, des équipes de force voisine, sans rejouer un adversaire du cours quand c'est possible." },
+  { id: "CHAMP", name: "🏆 Championnat par poules", hint: "Chaque poule joue tous ses matchs (aller, ou aller-retour) sur ses terrains, avec son classement." },
+];
+export type PoolKind = "LEVEL" | "MIXED";
+export type VolleyConfig = { courts: number; format: VolleyFormat; points: number; minutes: number; layers: VolleyLayer[]; referees: boolean; handicap: HandicapMode; perPoint: number; step: number; mode: VolleyMode; pools: number; poolKind: PoolKind; legs: 1 | 2 };
+export const VOLLEY_DEFAULTS: VolleyConfig = { courts: 3, format: "WHISTLE", points: 15, minutes: 8, layers: ["LIVE", "MVP"], referees: true, handicap: "NONE", perPoint: 25, step: 50, mode: "ROUNDS", pools: 2, poolKind: "LEVEL", legs: 1 };
+// Une seance-type qui s'appelle « Enfer - Paradis » demarre en Enfer-Paradis.
+export const isLadderLabel = (label: string | null | undefined) => !!label && /enfer|paradis/i.test(label);
 const nat = (v: unknown, lo: number, hi: number, d: number) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : d; };
-export function readVolleyConfig(settings: unknown): VolleyConfig {
+export function readVolleyConfig(settings: unknown, label: string | null = null): VolleyConfig {
   const o = (sportSettings(settings).volley ?? {}) as Record<string, unknown>;
   const d = VOLLEY_DEFAULTS;
   return {
@@ -43,10 +54,125 @@ export function readVolleyConfig(settings: unknown): VolleyConfig {
     handicap: o.handicap === "POINTS" || o.handicap === "RULES" ? o.handicap : "NONE",
     perPoint: nat(o.perPoint, 5, 200, d.perPoint),
     step: nat(o.step, 10, 300, d.step),
+    mode: MODES.some((m) => m.id === o.mode) ? (o.mode as VolleyMode) : isLadderLabel(label) ? "LADDER" : d.mode,
+    pools: nat(o.pools, 1, 8, d.pools),
+    poolKind: o.poolKind === "MIXED" ? "MIXED" : "LEVEL",
+    legs: Number(o.legs) === 2 ? 2 : 1,
   };
 }
 export function formatText(c: { format: VolleyFormat; points: number; minutes: number }): string {
   return c.format === "POINTS" ? `en ${c.points} points` : c.format === "FIRST" ? `la première équipe à ${c.points} points arrête tous les matchs` : c.format === "TIME" ? `${c.minutes} minutes` : "au sifflet du prof";
+}
+
+// ===== Organisation : la premiere ronde (ou les poules), composee par le prof =====
+// Une disposition = des groupes d'equipes. LADDER / ROUNDS : un groupe par terrain (2 equipes) + un dernier groupe « en attente /
+// au repos ». CHAMP : un groupe par poule.
+export function courtsUsable(n: number, courts: number) { return Math.max(1, Math.min(courts, Math.floor(n / 2))); }
+export function pairLayout(sorted: string[], courts: number): string[][] {
+  const c = courtsUsable(sorted.length, courts);
+  return [...Array.from({ length: c }, (_, i) => sorted.slice(2 * i, 2 * i + 2)), sorted.slice(2 * c)];
+}
+export function poolLayout(sorted: string[], pools: number, kind: PoolKind): string[][] {
+  const p = Math.max(1, Math.min(pools, Math.floor(sorted.length / 2)));
+  const out: string[][] = Array.from({ length: p }, () => []);
+  if (kind === "LEVEL") {
+    // Poules de niveau : les plus fortes ensemble (tailles aussi egales que possible).
+    let k = 0;
+    for (let i = 0; i < p; i++) { const size = Math.floor(sorted.length / p) + (i < sorted.length % p ? 1 : 0); out[i] = sorted.slice(k, k + size); k += size; }
+  } else {
+    // Poules equilibrees : en serpentin (1, 2, 3, 3, 2, 1…).
+    sorted.forEach((id, i) => { const r = Math.floor(i / p); const j = i % p; out[r % 2 === 0 ? j : p - 1 - j].push(id); });
+  }
+  return out;
+}
+export function checkLayout(mode: VolleyMode, groups: string[][], ready: string[], courts: number): string | null {
+  const all = groups.flat();
+  if (new Set(all).size !== all.length) return "Une équipe est à deux endroits.";
+  if (all.some((id) => !ready.includes(id))) return "Une de ces équipes n'a plus assez de joueurs : la page se met à jour.";
+  if (ready.some((id) => !all.includes(id))) return "Une équipe n'est placée nulle part.";
+  if (mode === "CHAMP") {
+    if (!groups.length || groups.some((g) => g.length < 2)) return "Il faut au moins deux équipes par poule.";
+    if (groups.length > courts) return "Plus de poules que de terrains.";
+    return null;
+  }
+  const fields = groups.slice(0, -1);
+  if (!fields.length || fields.some((g) => g.length !== 2)) return "Il faut exactement deux équipes par terrain (les autres en attente).";
+  if (fields.length > courts) return "Plus de matchs que de terrains.";
+  return null;
+}
+
+// ===== Enfer-Paradis (montante-descendante) =====
+// Terrain 1 = Paradis, dernier = Enfer. Apres la ronde : le gagnant du terrain 1 reste, celui du terrain 2 monte au 1 ; le perdant
+// du terrain k descend au k+1 et le gagnant du k+1 monte au k ; le perdant de l'Enfer sort (s'il y a des equipes en attente : la
+// premiere entre a l'Enfer, il va au bout de la file) ou y reste. Egalite (ou pas de score) : l'equipe du haut (a) compte gagnante.
+export function ladderNext(prev: { a: string; b: string; winner: string | null }[], waiting: string[]): { courts: [string, string][]; waiting: string[] } {
+  const C = prev.length;
+  const W = prev.map((p) => (p.winner === p.b ? p.b : p.a));
+  const L = prev.map((p) => (p.winner === p.b ? p.a : p.b));
+  const queue = [...waiting];
+  const courts: [string, string][] = [];
+  if (C === 1) {
+    const inc = queue.shift();
+    if (inc) { queue.push(L[0]); courts.push([W[0], inc]); } else courts.push([W[0], L[0]]);
+    return { courts, waiting: queue };
+  }
+  courts.push([W[0], W[1]]);
+  for (let k = 1; k < C - 1; k++) courts.push([L[k - 1], W[k + 1]]);
+  const inc = queue.shift();
+  if (inc) { queue.push(L[C - 1]); courts.push([L[C - 2], inc]); } else courts.push([L[C - 2], L[C - 1]]);
+  return { courts, waiting: queue };
+}
+export const ladderTitle = (court: number, courts: number) => (courts > 1 && court === 1 ? "😇 Paradis" : courts > 1 && court === courts ? "🔥 Enfer" : "");
+
+// ===== Championnat par poules =====
+export const POOL_NAMES = "ABCDEFGH";
+export type Champ = { pools: string[][]; courts: number[]; legs: 1 | 2; first: number };
+export function readChamp(settings: unknown): Champ | null {
+  const o = ((sportSettings(settings).volley ?? {}) as Record<string, unknown>).champ as Partial<Champ> | undefined;
+  if (!o || !Array.isArray(o.pools) || !Array.isArray(o.courts) || !Number.isFinite(Number(o.first))) return null;
+  return { pools: o.pools.map((g) => (Array.isArray(g) ? g.map(String) : [])), courts: o.courts.map((n) => Math.max(1, Math.round(Number(n)) || 1)), legs: Number(o.legs) === 2 ? 2 : 1, first: Math.round(Number(o.first)) };
+}
+// Terrains par poule : au prorata des matchs qu'elle peut jouer en meme temps (au moins 1).
+export function courtsPerPool(pools: string[][], courts: number): number[] {
+  const want = pools.map((g) => Math.max(1, Math.floor(g.length / 2)));
+  const out = pools.map(() => 1);
+  let left = courts - pools.length;
+  while (left > 0) {
+    let best = -1;
+    for (let i = 0; i < pools.length; i++) if (out[i] < want[i] && (best < 0 || want[i] / out[i] > want[best] / out[best])) best = i;
+    if (best < 0) break;
+    out[best]++; left--;
+  }
+  return out;
+}
+// Les rondes du championnat : dans chaque poule, la methode « du cercle » (chacun rencontre chacun, aller puis retour) ; une ronde
+// de poule plus large que ses terrains se coupe en plusieurs rondes. Ronde globale r = la r-ieme ronde de chaque poule ; les
+// equipes de la poule qui ne jouent pas arbitrent ses matchs.
+export type ChampMatch = { pool: number; a: string; b: string; court: number; ref: string | null };
+export function champRounds(ch: Pick<Champ, "pools" | "courts" | "legs">, referees: boolean): ChampMatch[][] {
+  const perPool = ch.pools.map((teams, k) => {
+    const t: (string | null)[] = teams.length % 2 ? [...teams, null] : [...teams];
+    const n = t.length;
+    const circle: [string, string][][] = [];
+    for (let r = 0; r < n - 1; r++) {
+      const pairs: [string, string][] = [];
+      for (let i = 0; i < n / 2; i++) { const x = t[i], y = t[n - 1 - i]; if (x && y) pairs.push(r % 2 ? [y, x] : [x, y]); }
+      circle.push(pairs);
+      t.splice(1, 0, t.pop()!); // rotation (la premiere reste)
+    }
+    const legs = ch.legs === 2 ? [...circle, ...circle.map((p) => p.map(([x, y]) => [y, x] as [string, string]))] : circle;
+    const cap = ch.courts[k] ?? 1;
+    const slots: [string, string][][] = [];
+    for (const pairs of legs) for (let i = 0; i < pairs.length; i += cap) slots.push(pairs.slice(i, i + cap));
+    return slots;
+  });
+  const offset = ch.courts.map((_, k) => ch.courts.slice(0, k).reduce((s, x) => s + x, 0));
+  const rounds = Math.max(0, ...perPool.map((s) => s.length));
+  return Array.from({ length: rounds }, (_, r) => perPool.flatMap((slots, k) => {
+    const pairs = slots[r] ?? [];
+    const idle = referees ? ch.pools[k].filter((id) => !pairs.some(([x, y]) => x === id || y === id)) : [];
+    return pairs.map(([a, b], j) => ({ pool: k, a, b, court: offset[k] + j + 1, ref: idle[j] ?? null }));
+  }));
 }
 
 // ===== Une ronde : les equipes deux par deux sur les terrains =====
@@ -190,6 +316,21 @@ export function mvpTally(m: VMatch): { counts: Map<string, number>; top: string[
 // Force d'une equipe = moyenne des ELO de ses joueurs. Chaque joueur de l'equipe recoit le meme ecart (delta) :
 // K x (resultat - attendu), resultat 1 / 0,5 (egalite) / 0. K plus fort pour les premiers matchs (classement qui se place vite).
 export const VOLLEY_START = 1000;
+// DEPART (Sartay 24/12 : « les garcons gardent les tiers comme tu les as prevus, les filles demarrent a 1000 ») : 5 tiers tires
+// de l'ELO de badminton (quintiles des 3e-6e au 24/12, figes pour que le depart ne bouge plus) ; tier 1 = les meilleurs.
+// Les filles (presque aucune n'a d'ELO de badminton) et les garcons sans match de badminton partent a 1000.
+export const TIER_BOUNDS = [1098, 1020, 962, 902];
+export const TIER_START = [1100, 1050, 1000, 950, 900];
+export function badmintonTier(rating: number | null): number | null {
+  if (rating === null) return null;
+  const i = TIER_BOUNDS.findIndex((b) => rating >= b);
+  return i < 0 ? 5 : i + 1;
+}
+export function volleyStart(sex: string | null, bmRating: number | null): { start: number; tier: number | null } {
+  if (sex === "F") return { start: VOLLEY_START, tier: null };
+  const tier = badmintonTier(bmRating);
+  return { start: tier ? TIER_START[tier - 1] : VOLLEY_START, tier };
+}
 export const kVolley = (games: number) => (games < 5 ? 40 : games < 15 ? 28 : 20);
 export type VEntry = { id: string; rating: number; games: number; won: number; lost: number; draws: number; last: number | null };
 export type VGame = { at: number; a: string[]; b: string[]; sa: number; sb: number };

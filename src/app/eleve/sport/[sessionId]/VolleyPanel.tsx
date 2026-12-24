@@ -55,11 +55,17 @@ export function VolleyPanel({ sessionId, meId, view, writable, serverNow }: { se
       <details className={ui.hint}>
         <summary className="cursor-pointer">Tous les matchs (ronde {view.round})</summary>
         <ul className="mt-1 space-y-0.5">
-          {view.matches.map((x) => <li key={x.id}>Terrain {x.court} : {x.a.label} {x.result ? `${x.result.a}-${x.result.b}` : x.status === "LIVE" ? `${x.live[0]}-${x.live[1]}` : "–"} {x.b.label}{x.ref ? ` · arbitre ${x.ref.label}` : ""} · {STATUS[x.status]}</li>)}
+          {view.matches.map((x) => <li key={x.id}>Terrain {x.court}{x.title ? ` (${x.title})` : ""} : {x.a.label} {x.result ? `${x.result.a}-${x.result.b}` : x.status === "LIVE" ? `${x.live[0]}-${x.live[1]}` : "–"} {x.b.label}{x.ref ? ` · arbitre ${x.ref.label}` : ""} · {STATUS[x.status]}</li>)}
           {view.rest.length > 0 && <li>Au repos : {view.rest.map((t) => t.label).join(", ")}</li>}
         </ul>
       </details>
-      {view.standings.length > 0 && (
+      {view.champ && (
+        <details className={ui.hint} open>
+          <summary className="cursor-pointer">Classement des poules</summary>
+          {view.champ.pools.map((p) => <div key={p.name} className="mt-1"><b>{p.name}</b>{p.standings.length ? <ol className="list-decimal pl-5">{p.standings.map((x) => <li key={x.label}>{x.label} : {x.pts} pt{x.pts > 1 ? "s" : ""} ({x.won} V, {x.draws} N, {x.lost} D, {x.diff >= 0 ? "+" : ""}{x.diff})</li>)}</ol> : <span> : pas encore de résultat.</span>}</div>)}
+        </details>
+      )}
+      {!view.champ && view.standings.length > 0 && (
         <details className={ui.hint}>
           <summary className="cursor-pointer">Classement des équipes du cours</summary>
           <ol className="mt-1 list-decimal pl-5">{view.standings.map((x) => <li key={x.label}>{x.label} : {x.pts} pt{x.pts > 1 ? "s" : ""} ({x.won} V, {x.draws} N, {x.lost} D, {x.diff >= 0 ? "+" : ""}{x.diff})</li>)}</ol>
@@ -90,10 +96,10 @@ function MyMatch({ sessionId, meId, view, m, team, referee, myVote, writable, bu
   return (
     <div className={cx(ui.card, "p-4 space-y-3 border-2", referee ? "border-sea" : "border-brand")}>
       <div className="flex items-baseline justify-between gap-2">
-        <h2 className="font-display font-extrabold text-lg">Terrain {m.court}{referee ? " · 🧑‍⚖️ tu arbitres" : ""}</h2>
+        <h2 className="font-display font-extrabold text-lg">Terrain {m.court}{m.title ? ` · ${m.title}` : ""}{referee ? " · 🧑‍⚖️ tu arbitres" : ""}</h2>
         <span className={cx(ui.chip, m.status === "VALIDATED" ? ui.chipOk : m.status === "DISPUTED" ? ui.chipErr : ui.chipMuted)}>{STATUS[m.status]}</span>
       </div>
-      <p className={ui.hint}>Ronde {view.round} · {view.formatText}{m.ref && !referee ? ` · arbitre : ${m.ref.label}` : ""}</p>
+      <p className={ui.hint}>{view.champ ? `Championnat · ronde ${view.champ.round}/${view.champ.total}` : view.cfg.mode === "LADDER" ? `Enfer-Paradis · ronde ${view.round} : le gagnant monte d'un terrain, le perdant descend` : `Ronde ${view.round}`} · {view.formatText}{m.ref && !referee ? ` · arbitre : ${m.ref.label}` : ""}</p>
       {m.handicap.length > 0 && <div className={cx(ui.alertInfo, "space-y-0.5")}><p className="font-bold">⚖️ Handicap</p>{m.handicap.map((h) => <p key={h}>{h}</p>)}</div>}
       {cfg.format === "TIME" && live && <Countdown key={m.id} sessionId={sessionId} endsAt={m.createdAt + cfg.minutes * 60_000} serverNow={serverNow} />}
       {[m.a, m.b].map((t, i) => (

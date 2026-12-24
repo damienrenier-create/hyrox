@@ -9,10 +9,11 @@ import { getSession } from "@/lib/session-server";
 import { inPreview, PREVIEW_READ_ONLY } from "@/lib/preview";
 import { pupilWindowOpen } from "@/lib/badminton-server";
 import { currentRound, ensureTeam, loadRules, loadSportMatches, loadTeams, sportId, sportRoster, SPORT_STAFF_ROLES, SPORT_TEACHER_ROLES, studentInSportSession, teamIdOf, type SportMatchData } from "@/lib/sport-server";
-import { handicapFor, planRound, reached, readVolleyConfig, VOLLEY_START, type VMatch, type VolleyConfig } from "@/lib/sport-volley";
-import { lineupAt, loadVolleyElo, stateOf, toVMatch } from "@/lib/sport-volley-server";
+import { reached, readVolleyConfig, type VMatch, type VolleyConfig } from "@/lib/sport-volley";
+import { lineupAt, stateOf, toVMatch } from "@/lib/sport-volley-server";
+import { launchVolley, nextVolleyRound } from "@/lib/sport-volley-launch";
 import { toMs } from "@/lib/scheduling";
-import { fieldState, makeGroups, picksOf, playersOn, readBaseballConfig, rotateDue, STAT_LAYERS, type BaseballConfig, type MatchLike as BbMatch, type StatType } from "@/lib/sport-baseball";
+import { checkGroups, fieldState, makeGroups, picksOf, playersOn, readBaseballConfig, rotateDue, STAT_LAYERS, type BaseballConfig, type MatchLike as BbMatch, type StatType } from "@/lib/sport-baseball";
 import { inTeam, isSport, joinProblem, MAX_TEAMS, MAX_TEAMS_PER_STUDENT, newHardProblems, problemText, readTeamsConfig, ruleProblems, RULE_KINDS, sportSettings, teamsOfStudent, togetherFollowers, withMember, withoutMember, type RuleKind, type Sport, type TeamView } from "@/lib/sport";
 
 export type SportResult = { error: string } | { ok: true; info?: string; warnings?: string[] };
@@ -352,7 +353,8 @@ export async function setBaseballConfigAction(sessionId: string, patch: Partial<
 }
 
 // Prof : lancer les terrains (un nouveau tour : les groupes changent ; le tour d'avant est clos, ses stats restent).
-export async function launchBaseballAction(sessionId: string): Promise<SportResult> {
+// groups : la repartition du prof (apercu modifie a la main) ; sans : la repartition automatique.
+export async function launchBaseballAction(sessionId: string, groups0: string[][] | null = null): Promise<SportResult> {
   const c = await staffCtx(sessionId);
   if ("error" in c) return c;
   if (c.sport !== "BASEBALL") return { error: "Ce n'est pas une séance de baseball." };
@@ -361,7 +363,9 @@ export async function launchBaseballAction(sessionId: string): Promise<SportResu
   const ready = views.filter((t) => t.members.length > 0);
   if (ready.length < 2) return { error: "Il faut au moins deux équipes avec des joueurs." };
   const { round, matches } = await roundOf(c.session.id);
-  const groups = makeGroups(ready.map((t) => t.id), cfg.courts, round + 1);
+  const groups = groups0 ? groups0.map((g) => g.map(String)) : makeGroups(ready.map((t) => t.id), cfg.courts, round + 1);
+  const bad = checkGroups(groups, ready.map((t) => t.id));
+  if (bad) return { error: bad };
   const id = sportId(`baseball:${c.session.id}:${round + 1}`);
   try {
     await db.transaction(async (tx) => {
@@ -496,47 +500,30 @@ export async function setVolleyConfigAction(sessionId: string, patch: Partial<Vo
   const c = await staffCtx(sessionId);
   if ("error" in c) return c;
   if (c.sport !== "VOLLEY") return { error: "Ce n'est pas une séance de volley." };
-  const next = readVolleyConfig({ sport: { volley: { ...readVolleyConfig(c.session.settings), ...patch } } });
-  await writeSportSettings(c, { volley: next });
+  const next = readVolleyConfig({ sport: { volley: { ...readVolleyConfig(c.session.settings, c.session.label ?? null), ...patch } } });
+  const champ = (sportSettings(c.session.settings).volley as { champ?: unknown } | undefined)?.champ; // le championnat lance reste
+  await writeSportSettings(c, { volley: { ...next, ...(champ ? { champ } : {}) } });
   done(c.session.id);
   return { ok: true };
 }
 
-// Prof : une nouvelle ronde (les equipes deux par deux, de force voisine, sans rejouer un adversaire du cours si possible ;
-// les equipes en trop au repos arbitrent). Les matchs encore en cours de la ronde d'avant s'arretent.
+// Prof : lancer avec SA disposition (Sartay 24/12 : « choisir le nombre de terrains ou le nombre d'equipes ; des poules, des drag
+// n drop, des championnats ») ; la ronde suivante selon l'organisation. Logique : src/lib/sport-volley-launch.ts.
+export async function launchVolleyAction(sessionId: string, layout: string[][] | null = null): Promise<SportResult> {
+  const c = await staffCtx(sessionId);
+  if ("error" in c) return c;
+  if (c.sport !== "VOLLEY") return { error: "Ce n'est pas une séance de volley." };
+  const r = await launchVolley(c, Array.isArray(layout) ? layout : null);
+  done(c.session.id);
+  return r;
+}
 export async function launchVolleyRoundAction(sessionId: string): Promise<SportResult> {
   const c = await staffCtx(sessionId);
   if ("error" in c) return c;
   if (c.sport !== "VOLLEY") return { error: "Ce n'est pas une séance de volley." };
-  const cfg = readVolleyConfig(c.session.settings);
-  const tcfg = readTeamsConfig(c.session.settings, c.sport);
-  const { views } = await loadTeams(c.session.id);
-  const ready = views.filter((t) => t.members.length >= Math.max(1, tcfg.min));
-  if (ready.length < 2) return { error: `Il faut au moins deux équipes d'au moins ${tcfg.min} joueurs.` };
-  const elo = await loadVolleyElo();
-  const force = (t: TeamView) => t.members.reduce((s, m) => s + (elo.get(m.userId)?.rating ?? VOLLEY_START), 0) / t.members.length;
-  const all = (await loadSportMatches(c.session.id)).filter((m) => m.sport === "VOLLEY");
-  const { round, matches } = currentRound(all);
-  const played = new Set(all.map((m) => [m.teams[0], m.teams[1]].sort().join("|")));
-  const plan = planRound(ready.map((t) => ({ id: t.id, force: force(t) })), cfg.courts, played, round + 1, cfg.referees);
-  // Handicap fige dans le match (ecart des forces au lancement).
-  const handicapOf = (a: string, b: string) => {
-    const A = ready.find((t) => t.id === a)!, B = ready.find((t) => t.id === b)!;
-    const fa = force(A), fb = force(B);
-    return handicapFor(cfg, fa, fb, (fa >= fb ? A : B).members.length);
-  };
-  try {
-    await db.transaction(async (tx) => {
-      for (const [i, p] of plan.courts.entries()) {
-        await tx.orm.public.SportMatch.create({ id: sportId(`volley:${c.session.id}:${round + 1}:${i}`), sessionId: c.session.id, sport: "VOLLEY", teamAId: p.a, teamBId: p.b, teamCId: null, court: String(i + 1), round: round + 1, settings: JSON.parse(JSON.stringify({ teams: [p.a, p.b], ref: p.ref, format: cfg.format, points: cfg.points, minutes: cfg.minutes, handicap: handicapOf(p.a, p.b) })), createdById: c.userId });
-      }
-      for (const m of matches.map(toVMatch).filter((x) => !isEnded(x))) await tx.orm.public.SportEvent.create({ id: sportId(`end:${m.id}`), sessionId: c.session.id, matchId: m.id, kind: "END", data: { why: "nouvelle ronde" }, authorId: c.userId, role: "STAFF" });
-    });
-  } catch {
-    return { error: "Cette ronde vient d'être lancée (double clic ?)." };
-  }
+  const r = await nextVolleyRound(c);
   done(c.session.id);
-  return { ok: true, info: `Ronde ${round + 1} : ${plan.courts.length} match${plan.courts.length > 1 ? "s" : ""}${plan.rest.length ? `, ${plan.rest.length} équipe${plan.rest.length > 1 ? "s" : ""} au repos` : ""}.` };
+  return r;
 }
 
 // Prof : coup de sifflet (fin d'un match, ou de tous les matchs de la ronde).

@@ -76,14 +76,26 @@ export function makeGroups(teamIds: string[], courts: number, round = 1): string
   if (n < 2) return [];
   const shift = ((round - 1) * 2) % n;
   const ids = [...teamIds.slice(shift), ...teamIds.slice(0, shift)];
-  // Nombre de groupes : des groupes de 3 (ou 2), sans depasser le nombre de terrains (faute de terrains : 4 equipes ou plus
-  // sur un terrain, les autres au repos).
-  const g = Math.max(1, Math.min(courts, Math.ceil(n / 3), Math.floor(n / 2)));
+  // Nombre de groupes = le nombre de terrains choisi par le prof (Sartay 24/12 : « je dois choisir moi-meme le nombre d'equipes
+  // et le nombre de terrains (pools) ») ; seulement s'il manque d'equipes, moins de terrains (2 equipes au moins par terrain).
+  // 4 equipes ou plus sur un terrain : une en attaque, une en defense, les autres au repos.
+  const g = Math.max(1, Math.min(courts, Math.floor(n / 2)));
   const sizes = Array.from({ length: g }, (_, i) => Math.floor(n / g) + (i < n % g ? 1 : 0));
   const out: string[][] = [];
   let k = 0;
   for (const s of sizes) { out.push(ids.slice(k, k + s)); k += s; }
   return out;
+}
+
+// Repartition choisie a la main par le prof : chaque equipe avec des joueurs une fois, au moins 2 equipes par terrain.
+export function checkGroups(groups: string[][], ready: string[]): string | null {
+  const all = groups.flat();
+  if (!groups.length) return "Aucun terrain.";
+  if (groups.some((g) => g.length < 2)) return "Il faut au moins deux équipes par terrain.";
+  if (new Set(all).size !== all.length) return "Une équipe est sur deux terrains.";
+  if (all.some((id) => !ready.includes(id))) return "Une de ces équipes n'a plus de joueurs : la page se met à jour.";
+  if (ready.some((id) => !all.includes(id))) return "Une équipe n'a pas de terrain.";
+  return null;
 }
 
 // Role d'une equipe (position i dans le groupe de k equipes) a la manche p : 0 = attaque, 1 = defense, 2 = repos.

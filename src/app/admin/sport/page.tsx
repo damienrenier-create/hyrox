@@ -62,7 +62,7 @@ export default async function AdminSportPage({ searchParams }: { searchParams: P
   const first = (id: string) => byId.get(id)?.firstName ?? "?";
   const problems = ruleProblems(data.views, data.rules).map((p) => ({ hard: p.hard, text: problemText(p, nm) }));
   const baseball = sport === "BASEBALL" ? await baseballView(session, data.views, new Map(data.roster.map((p) => [p.id, p.name])), null, currentTime()) : null;
-  const volley = sport === "VOLLEY" ? await volleyView(session, data.views, new Map(data.roster.map((p) => [p.id, p.name])), data.roster.map((p) => p.id), null) : null;
+  const volley = sport === "VOLLEY" ? await volleyView(session, data.views, new Map(data.roster.map((p) => [p.id, p.name])), data.roster.map((p) => p.id), null, data.cfg.min) : null;
   const rules = data.rules.map((r) => ({ id: r.id, kind: r.kind, names: r.userIds.map(first), note: r.note, sport: r.sport }));
 
   return (
@@ -70,8 +70,8 @@ export default async function AdminSportPage({ searchParams }: { searchParams: P
       <TopBar title={sportHeading(sport)} subtitle={`${readSessionClasses(session.settings).join(" + ")} · ${isSessionOpen(session) ? "en cours" : "terminée"}`} back={back} />
       <main className={`${ui.container} py-5 space-y-4`}>
         {nav}
-        {baseball && <BaseballStaff sessionId={session.id} view={baseball} />}
-        {volley && <VolleyStaff sessionId={session.id} view={volley} />}
+        {baseball && <BaseballStaff sessionId={session.id} view={baseball} teamCount={data.cfg.teams} />}
+        {volley && <VolleyStaff sessionId={session.id} view={volley} teamCount={data.cfg.teams} />}
         <SportStaff
           sessionId={session.id}
           sport={sport}

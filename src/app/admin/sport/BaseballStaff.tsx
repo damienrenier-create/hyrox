@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { checkRotateAction, launchBaseballAction, setBaseballConfigAction, whistleAction, type SportResult } from "../../eleve/sport-actions";
+import { checkRotateAction, launchBaseballAction, setBaseballConfigAction, setTeamsConfigAction, whistleAction, type SportResult } from "../../eleve/sport-actions";
+import { MAX_TEAMS } from "@/lib/sport";
+import { PoolBoard } from "./PoolBoard";
 import { ROLE_TEXT, STAT_LAYERS, type BaseballConfig, type StatType } from "@/lib/sport-baseball";
 import type { BaseballView } from "@/lib/sport-baseball-server";
 import { btn, cx, ui } from "@/lib/ui";
@@ -11,7 +13,7 @@ const hm = (ms: number) => new Date(ms).toLocaleTimeString("fr-BE", { hour: "2-d
 
 // Baseball, console du prof (Sartay 24/12) : terrains, declencheurs du changement, couches de stats ; lancer les terrains,
 // siffler le changement, suivre les scores et les stats.
-export function BaseballStaff({ sessionId, view }: { sessionId: string; view: BaseballView }) {
+export function BaseballStaff({ sessionId, view, teamCount }: { sessionId: string; view: BaseballView; teamCount: number }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -49,10 +51,15 @@ export function BaseballStaff({ sessionId, view }: { sessionId: string; view: Ba
       <div className={cx(ui.card, "p-3 space-y-3")}>
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-display font-extrabold text-lg mr-auto">⚾ Terrains {view.round ? `· tour ${view.round}` : ""}</h2>
-          <button type="button" disabled={busy} onClick={() => { if (!view.round || confirm("Refaire les groupes ? Les terrains en cours s'arrêtent (leurs stats restent).")) run(() => launchBaseballAction(sessionId)); }} className={view.round ? btn.ghost : btn.primary}>{view.round ? "🔀 Nouveaux groupes" : "▶️ Lancer les terrains"}</button>
           {live.length > 0 && <button type="button" disabled={busy} onClick={() => run(() => whistleAction(sessionId, null))} className={btn.accent}>📣 Changement partout</button>}
         </div>
         {msg && <p className={msg.ok ? ui.alertOk : ui.alertErr}>{msg.text}</p>}
+        {view.round ? (
+          <details>
+            <summary className="cursor-pointer text-sm font-bold text-ink-2">🔀 Préparer le tour suivant (équipes, terrains, poules)</summary>
+            <div className="mt-2"><PoolsEditor sessionId={sessionId} view={view} teamCount={teamCount} busy={busy} run={run} /></div>
+          </details>
+        ) : <PoolsEditor sessionId={sessionId} view={view} teamCount={teamCount} busy={busy} run={run} />}
         <Settings cfg={cfg} set={set} busy={busy} />
       </div>
 
@@ -115,7 +122,7 @@ function Settings({ cfg, set, busy }: { cfg: BaseballConfig; set: (p: Partial<Ba
   const layer = (id: StatType) => cfg.layers.includes(id);
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-x-5 gap-y-2">{step("Terrains", "courts", 1, 8)}{step("Essais à la batte", "tries", 1, 5)}</div>
+      <div className="flex flex-wrap gap-x-5 gap-y-2">{step("Essais à la batte", "tries", 1, 5)}</div>
       <div>
         <p className={ui.label}>Changement de rôles (attaque → défense → repos) : le premier atteint ; le sifflet marche toujours</p>
         <div className="flex flex-wrap gap-x-5 gap-y-1.5">
@@ -132,6 +139,50 @@ function Settings({ cfg, set, busy }: { cfg: BaseballConfig; set: (p: Partial<Ba
           {STAT_LAYERS.map((l) => <button key={l.id} type="button" disabled={busy} title={l.hint} onClick={() => set({ layers: layer(l.id) ? cfg.layers.filter((x) => x !== l.id) : [...cfg.layers, l.id] })} className={cx(ui.pill, layer(l.id) ? ui.pillOn : ui.pillOff)}>{l.icon} {l.name}</button>)}
         </div>
       </div>
+    </div>
+  );
+}
+
+// Les terrains (poules) du prochain tour (Sartay 24/12 : « je dois choisir moi-meme le nombre d'equipes et le nombre de terrains
+// (pools) ») : nombre d'equipes et de terrains cote a cote, apercu de la repartition, modifiable a la main (toucher une equipe
+// puis une autre pour les echanger, ou un terrain pour l'y mettre) avant de lancer.
+function PoolsEditor({ sessionId, view, teamCount, busy, run }: { sessionId: string; view: BaseballView; teamCount: number; busy: boolean; run: (f: () => Promise<SportResult>) => void }) {
+  const sig = `${view.round}|${view.cfg.courts}|${view.ready.map((t) => t.id).join(",")}`;
+  const [state, setState] = useState<{ sig: string; layout: string[][] | null }>({ sig, layout: null });
+  // Les equipes ou le nombre de terrains ont change : on repart de la repartition automatique.
+  if (state.sig !== sig) setState({ sig, layout: null });
+  const layout = state.sig === sig && state.layout ? state.layout : view.preview;
+  const label = (id: string) => view.ready.find((t) => t.id === id)?.label ?? "?";
+  const size = (id: string) => view.ready.find((t) => t.id === id)?.players ?? 0;
+  const put = (next: string[][]) => setState({ sig, layout: next });
+  const short = layout.some((g) => g.length < 2);
+  const setTeams = (n: number) => run(() => setTeamsConfigAction(sessionId, { teams: n }));
+  const setCourts = (n: number) => run(() => setBaseballConfigAction(sessionId, { courts: n }));
+  const stepper = (label: string, v: number, lo: number, hi: number, on: (n: number) => void) => (
+    <label className="flex items-center gap-1.5 text-sm">
+      <span className="text-ink-2">{label}</span>
+      <button type="button" disabled={busy || v <= lo} onClick={() => on(v - 1)} className={btn.smGhost}>−</button>
+      <b className="w-5 text-center">{v}</b>
+      <button type="button" disabled={busy || v >= hi} onClick={() => on(v + 1)} className={btn.smGhost}>＋</button>
+    </label>
+  );
+  const fewer = layout.length < view.cfg.courts;
+  return (
+    <div className={cx(ui.inset, "p-3 space-y-2")}>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <b className="text-sm">{view.round ? `Tour ${view.round + 1}` : "Les terrains"}</b>
+        {stepper("Équipes", teamCount, 2, MAX_TEAMS, setTeams)}
+        {stepper("Terrains (poules)", view.cfg.courts, 1, 8, setCourts)}
+        {state.layout && <button type="button" onClick={() => put(view.preview)} className={btn.smGhost}>↺ Répartition automatique</button>}
+      </div>
+      {view.ready.length < 2 ? <p className={ui.muted}>Il faut au moins deux équipes avec des joueurs.</p> : (
+        <>
+          <PoolBoard groups={layout} title={(i) => `Terrain ${i + 1}`} label={label} sub={(id) => `(${size(id)})`} onChange={(g) => put(g)} />
+          {(fewer || layout.some((g) => g.length > 3)) && <p className={ui.hint}>{fewer ? `Seulement ${layout.length} terrain${layout.length > 1 ? "s" : ""} : il faut au moins deux équipes par terrain.` : ""}{layout.some((g) => g.length > 3) ? " À 4 équipes ou plus sur un terrain : une en attaque, une en défense, les autres au repos." : ""}</p>}
+          {short && <p className={ui.alertErr}>Un terrain a moins de deux équipes.</p>}
+          <button type="button" disabled={busy || short} onClick={() => { if (!view.round || confirm("Lancer ce nouveau tour ? Les terrains en cours s'arrêtent (leurs stats restent).")) run(() => launchBaseballAction(sessionId, layout)); }} className={view.round ? btn.ghost : btn.primary}>{view.round ? "🔀 Lancer ce nouveau tour" : "▶️ Lancer ces terrains"}</button>
+        </>
+      )}
     </div>
   );
 }
