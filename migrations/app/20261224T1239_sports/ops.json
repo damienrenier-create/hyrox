@@ -1,0 +1,1082 @@
+[
+  {
+    "id": "dropCheckConstraint.cyclePlan.cyclePlan_wodType_check_a74eed95",
+    "label": "Drop check constraint \"cyclePlan_wodType_check_a74eed95\" on \"cyclePlan\"",
+    "operationClass": "destructive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "cyclePlan_wodType_check_a74eed95",
+        "table": "cyclePlan"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"cyclePlan_wodType_check_a74eed95\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "cyclePlan_wodType_check_a74eed95",
+          "public",
+          "\"public\".\"cyclePlan\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop check constraint \"cyclePlan_wodType_check_a74eed95\"",
+        "sql": "ALTER TABLE \"public\".\"cyclePlan\" DROP CONSTRAINT \"cyclePlan_wodType_check_a74eed95\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"cyclePlan_wodType_check_a74eed95\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "cyclePlan_wodType_check_a74eed95",
+          "public",
+          "\"public\".\"cyclePlan\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "dropCheckConstraint.session.session_wodType_check_a74eed95",
+    "label": "Drop check constraint \"session_wodType_check_a74eed95\" on \"session\"",
+    "operationClass": "destructive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "session_wodType_check_a74eed95",
+        "table": "session"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"session_wodType_check_a74eed95\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "session_wodType_check_a74eed95",
+          "public",
+          "\"public\".\"session\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop check constraint \"session_wodType_check_a74eed95\"",
+        "sql": "ALTER TABLE \"public\".\"session\" DROP CONSTRAINT \"session_wodType_check_a74eed95\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"session_wodType_check_a74eed95\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "session_wodType_check_a74eed95",
+          "public",
+          "\"public\".\"session\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "table.sportEvent",
+    "label": "Create table \"sportEvent\"",
+    "summary": "Creates table \"sportEvent\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "sportEvent"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"sportEvent\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportEvent\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"sportEvent\"",
+        "sql": "CREATE TABLE \"public\".\"sportEvent\" (\n  \"at\" timestamptz DEFAULT (now()) NOT NULL,\n  \"authorId\" text NOT NULL,\n  \"data\" json,\n  \"id\" text NOT NULL,\n  \"kind\" text NOT NULL,\n  \"matchId\" text,\n  \"playerId\" text,\n  \"role\" text NOT NULL,\n  \"schoolId\" text,\n  \"sessionId\" text NOT NULL,\n  \"teamId\" text,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"sportEvent\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportEvent\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "table.sportMatch",
+    "label": "Create table \"sportMatch\"",
+    "summary": "Creates table \"sportMatch\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "sportMatch"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"sportMatch\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportMatch\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"sportMatch\"",
+        "sql": "CREATE TABLE \"public\".\"sportMatch\" (\n  \"court\" text,\n  \"createdAt\" timestamptz DEFAULT (now()) NOT NULL,\n  \"createdById\" text NOT NULL,\n  \"id\" text NOT NULL,\n  \"round\" int4,\n  \"schoolId\" text,\n  \"sessionId\" text NOT NULL,\n  \"settings\" json,\n  \"sport\" text NOT NULL,\n  \"teamAId\" text NOT NULL,\n  \"teamBId\" text NOT NULL,\n  \"teamCId\" text,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"sportMatch\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportMatch\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "table.sportRule",
+    "label": "Create table \"sportRule\"",
+    "summary": "Creates table \"sportRule\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "sportRule"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"sportRule\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportRule\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"sportRule\"",
+        "sql": "CREATE TABLE \"public\".\"sportRule\" (\n  \"createdAt\" timestamptz DEFAULT (now()) NOT NULL,\n  \"createdById\" text NOT NULL,\n  \"endedAt\" timestamptz,\n  \"endedBy\" text,\n  \"id\" text NOT NULL,\n  \"kind\" text NOT NULL,\n  \"note\" text,\n  \"schoolId\" text,\n  \"sport\" text,\n  \"userIds\" json NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"sportRule\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportRule\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "table.sportTeam",
+    "label": "Create table \"sportTeam\"",
+    "summary": "Creates table \"sportTeam\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "sportTeam"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"sportTeam\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportTeam\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"sportTeam\"",
+        "sql": "CREATE TABLE \"public\".\"sportTeam\" (\n  \"closedAt\" timestamptz,\n  \"closedBy\" text,\n  \"createdAt\" timestamptz DEFAULT (now()) NOT NULL,\n  \"createdById\" text NOT NULL,\n  \"id\" text NOT NULL,\n  \"name\" text,\n  \"number\" int4 NOT NULL,\n  \"schoolId\" text,\n  \"sessionId\" text NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"sportTeam\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportTeam\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "table.sportTeamMember",
+    "label": "Create table \"sportTeamMember\"",
+    "summary": "Creates table \"sportTeamMember\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "sportTeamMember"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"sportTeamMember\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportTeamMember\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"sportTeamMember\"",
+        "sql": "CREATE TABLE \"public\".\"sportTeamMember\" (\n  \"addedById\" text NOT NULL,\n  \"at\" timestamptz DEFAULT (now()) NOT NULL,\n  \"id\" text NOT NULL,\n  \"leftAt\" timestamptz,\n  \"leftById\" text,\n  \"schoolId\" text,\n  \"sessionId\" text NOT NULL,\n  \"teamId\" text NOT NULL,\n  \"userId\" text NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"sportTeamMember\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportTeamMember\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.cyclePlan.cyclePlan_wodType_check_3b2ba0d0",
+    "label": "Add check constraint \"cyclePlan_wodType_check_3b2ba0d0\" on \"cyclePlan\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "cyclePlan_wodType_check_3b2ba0d0",
+        "table": "cyclePlan"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"cyclePlan_wodType_check_3b2ba0d0\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "cyclePlan_wodType_check_3b2ba0d0",
+          "public",
+          "\"public\".\"cyclePlan\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"cyclePlan_wodType_check_3b2ba0d0\"",
+        "sql": "ALTER TABLE \"public\".\"cyclePlan\" ADD CONSTRAINT \"cyclePlan_wodType_check_3b2ba0d0\" CHECK (\"wodType\" IN ('PYRAMIDE_CLASSIQUE', 'RELAIS_SPRINT', 'TOUCHE_COULE_HYROX', 'FETE_FORAINE', 'LEVEL', 'HYROX', 'AMRAP', 'BADMINTON', 'VOLLEY', 'BASEBALL'))"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"cyclePlan_wodType_check_3b2ba0d0\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "cyclePlan_wodType_check_3b2ba0d0",
+          "public",
+          "\"public\".\"cyclePlan\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.session.session_wodType_check_3b2ba0d0",
+    "label": "Add check constraint \"session_wodType_check_3b2ba0d0\" on \"session\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "session_wodType_check_3b2ba0d0",
+        "table": "session"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"session_wodType_check_3b2ba0d0\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "session_wodType_check_3b2ba0d0",
+          "public",
+          "\"public\".\"session\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"session_wodType_check_3b2ba0d0\"",
+        "sql": "ALTER TABLE \"public\".\"session\" ADD CONSTRAINT \"session_wodType_check_3b2ba0d0\" CHECK (\"wodType\" IN ('PYRAMIDE_CLASSIQUE', 'RELAIS_SPRINT', 'TOUCHE_COULE_HYROX', 'FETE_FORAINE', 'LEVEL', 'HYROX', 'AMRAP', 'BADMINTON', 'VOLLEY', 'BASEBALL'))"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"session_wodType_check_3b2ba0d0\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "session_wodType_check_3b2ba0d0",
+          "public",
+          "\"public\".\"session\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.sportEvent.sportEvent_matchId_idx_4caf5ecc",
+    "label": "Create index \"sportEvent_matchId_idx_4caf5ecc\" on \"sportEvent\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "sportEvent_matchId_idx_4caf5ecc",
+        "table": "sportEvent"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"sportEvent_matchId_idx_4caf5ecc\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportEvent_matchId_idx_4caf5ecc\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"sportEvent_matchId_idx_4caf5ecc\"",
+        "sql": "CREATE INDEX \"sportEvent_matchId_idx_4caf5ecc\" ON \"public\".\"sportEvent\" (\"matchId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"sportEvent_matchId_idx_4caf5ecc\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportEvent_matchId_idx_4caf5ecc\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.sportEvent.sportEvent_playerId_idx_710cf1aa",
+    "label": "Create index \"sportEvent_playerId_idx_710cf1aa\" on \"sportEvent\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "sportEvent_playerId_idx_710cf1aa",
+        "table": "sportEvent"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"sportEvent_playerId_idx_710cf1aa\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportEvent_playerId_idx_710cf1aa\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"sportEvent_playerId_idx_710cf1aa\"",
+        "sql": "CREATE INDEX \"sportEvent_playerId_idx_710cf1aa\" ON \"public\".\"sportEvent\" (\"playerId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"sportEvent_playerId_idx_710cf1aa\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportEvent_playerId_idx_710cf1aa\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.sportEvent.sportEvent_schoolId_idx_82b454d7",
+    "label": "Create index \"sportEvent_schoolId_idx_82b454d7\" on \"sportEvent\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "sportEvent_schoolId_idx_82b454d7",
+        "table": "sportEvent"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"sportEvent_schoolId_idx_82b454d7\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportEvent_schoolId_idx_82b454d7\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"sportEvent_schoolId_idx_82b454d7\"",
+        "sql": "CREATE INDEX \"sportEvent_schoolId_idx_82b454d7\" ON \"public\".\"sportEvent\" (\"schoolId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"sportEvent_schoolId_idx_82b454d7\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportEvent_schoolId_idx_82b454d7\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.sportEvent.sportEvent_sessionId_idx_29f415d4",
+    "label": "Create index \"sportEvent_sessionId_idx_29f415d4\" on \"sportEvent\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "sportEvent_sessionId_idx_29f415d4",
+        "table": "sportEvent"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"sportEvent_sessionId_idx_29f415d4\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportEvent_sessionId_idx_29f415d4\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"sportEvent_sessionId_idx_29f415d4\"",
+        "sql": "CREATE INDEX \"sportEvent_sessionId_idx_29f415d4\" ON \"public\".\"sportEvent\" (\"sessionId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"sportEvent_sessionId_idx_29f415d4\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportEvent_sessionId_idx_29f415d4\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.sportMatch.sportMatch_schoolId_idx_82b454d7",
+    "label": "Create index \"sportMatch_schoolId_idx_82b454d7\" on \"sportMatch\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "sportMatch_schoolId_idx_82b454d7",
+        "table": "sportMatch"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"sportMatch_schoolId_idx_82b454d7\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportMatch_schoolId_idx_82b454d7\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"sportMatch_schoolId_idx_82b454d7\"",
+        "sql": "CREATE INDEX \"sportMatch_schoolId_idx_82b454d7\" ON \"public\".\"sportMatch\" (\"schoolId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"sportMatch_schoolId_idx_82b454d7\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportMatch_schoolId_idx_82b454d7\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.sportMatch.sportMatch_sessionId_idx_29f415d4",
+    "label": "Create index \"sportMatch_sessionId_idx_29f415d4\" on \"sportMatch\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "sportMatch_sessionId_idx_29f415d4",
+        "table": "sportMatch"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"sportMatch_sessionId_idx_29f415d4\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportMatch_sessionId_idx_29f415d4\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"sportMatch_sessionId_idx_29f415d4\"",
+        "sql": "CREATE INDEX \"sportMatch_sessionId_idx_29f415d4\" ON \"public\".\"sportMatch\" (\"sessionId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"sportMatch_sessionId_idx_29f415d4\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportMatch_sessionId_idx_29f415d4\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.sportRule.sportRule_schoolId_idx_82b454d7",
+    "label": "Create index \"sportRule_schoolId_idx_82b454d7\" on \"sportRule\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "sportRule_schoolId_idx_82b454d7",
+        "table": "sportRule"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"sportRule_schoolId_idx_82b454d7\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportRule_schoolId_idx_82b454d7\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"sportRule_schoolId_idx_82b454d7\"",
+        "sql": "CREATE INDEX \"sportRule_schoolId_idx_82b454d7\" ON \"public\".\"sportRule\" (\"schoolId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"sportRule_schoolId_idx_82b454d7\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportRule_schoolId_idx_82b454d7\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.sportTeam.sportTeam_schoolId_idx_82b454d7",
+    "label": "Create index \"sportTeam_schoolId_idx_82b454d7\" on \"sportTeam\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "sportTeam_schoolId_idx_82b454d7",
+        "table": "sportTeam"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"sportTeam_schoolId_idx_82b454d7\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportTeam_schoolId_idx_82b454d7\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"sportTeam_schoolId_idx_82b454d7\"",
+        "sql": "CREATE INDEX \"sportTeam_schoolId_idx_82b454d7\" ON \"public\".\"sportTeam\" (\"schoolId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"sportTeam_schoolId_idx_82b454d7\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportTeam_schoolId_idx_82b454d7\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.sportTeam.sportTeam_sessionId_idx_29f415d4",
+    "label": "Create index \"sportTeam_sessionId_idx_29f415d4\" on \"sportTeam\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "sportTeam_sessionId_idx_29f415d4",
+        "table": "sportTeam"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"sportTeam_sessionId_idx_29f415d4\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportTeam_sessionId_idx_29f415d4\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"sportTeam_sessionId_idx_29f415d4\"",
+        "sql": "CREATE INDEX \"sportTeam_sessionId_idx_29f415d4\" ON \"public\".\"sportTeam\" (\"sessionId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"sportTeam_sessionId_idx_29f415d4\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportTeam_sessionId_idx_29f415d4\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.sportTeamMember.sportTeamMember_schoolId_idx_82b454d7",
+    "label": "Create index \"sportTeamMember_schoolId_idx_82b454d7\" on \"sportTeamMember\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "sportTeamMember_schoolId_idx_82b454d7",
+        "table": "sportTeamMember"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"sportTeamMember_schoolId_idx_82b454d7\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportTeamMember_schoolId_idx_82b454d7\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"sportTeamMember_schoolId_idx_82b454d7\"",
+        "sql": "CREATE INDEX \"sportTeamMember_schoolId_idx_82b454d7\" ON \"public\".\"sportTeamMember\" (\"schoolId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"sportTeamMember_schoolId_idx_82b454d7\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportTeamMember_schoolId_idx_82b454d7\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.sportTeamMember.sportTeamMember_sessionId_idx_29f415d4",
+    "label": "Create index \"sportTeamMember_sessionId_idx_29f415d4\" on \"sportTeamMember\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "sportTeamMember_sessionId_idx_29f415d4",
+        "table": "sportTeamMember"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"sportTeamMember_sessionId_idx_29f415d4\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportTeamMember_sessionId_idx_29f415d4\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"sportTeamMember_sessionId_idx_29f415d4\"",
+        "sql": "CREATE INDEX \"sportTeamMember_sessionId_idx_29f415d4\" ON \"public\".\"sportTeamMember\" (\"sessionId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"sportTeamMember_sessionId_idx_29f415d4\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportTeamMember_sessionId_idx_29f415d4\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.sportTeamMember.sportTeamMember_teamId_idx_f2b72ab3",
+    "label": "Create index \"sportTeamMember_teamId_idx_f2b72ab3\" on \"sportTeamMember\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "sportTeamMember_teamId_idx_f2b72ab3",
+        "table": "sportTeamMember"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"sportTeamMember_teamId_idx_f2b72ab3\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportTeamMember_teamId_idx_f2b72ab3\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"sportTeamMember_teamId_idx_f2b72ab3\"",
+        "sql": "CREATE INDEX \"sportTeamMember_teamId_idx_f2b72ab3\" ON \"public\".\"sportTeamMember\" (\"teamId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"sportTeamMember_teamId_idx_f2b72ab3\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportTeamMember_teamId_idx_f2b72ab3\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.sportTeamMember.sportTeamMember_userId_idx_a489d58a",
+    "label": "Create index \"sportTeamMember_userId_idx_a489d58a\" on \"sportTeamMember\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "sportTeamMember_userId_idx_a489d58a",
+        "table": "sportTeamMember"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"sportTeamMember_userId_idx_a489d58a\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportTeamMember_userId_idx_a489d58a\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"sportTeamMember_userId_idx_a489d58a\"",
+        "sql": "CREATE INDEX \"sportTeamMember_userId_idx_a489d58a\" ON \"public\".\"sportTeamMember\" (\"userId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"sportTeamMember_userId_idx_a489d58a\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"sportTeamMember_userId_idx_a489d58a\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.sportEvent.sportEvent_sessionId_fkey",
+    "label": "Add foreign key \"sportEvent_sessionId_fkey\" on \"sportEvent\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "sportEvent_sessionId_fkey",
+        "table": "sportEvent"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"sportEvent_sessionId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "sportEvent_sessionId_fkey",
+          "public",
+          "\"public\".\"sportEvent\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"sportEvent_sessionId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"sportEvent\"\nADD CONSTRAINT \"sportEvent_sessionId_fkey\"\nFOREIGN KEY (\"sessionId\")\nREFERENCES \"public\".\"session\" (\"id\")\nON DELETE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"sportEvent_sessionId_fkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "sportEvent_sessionId_fkey",
+          "public",
+          "\"public\".\"sportEvent\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.sportEvent.sportEvent_matchId_fkey",
+    "label": "Add foreign key \"sportEvent_matchId_fkey\" on \"sportEvent\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "sportEvent_matchId_fkey",
+        "table": "sportEvent"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"sportEvent_matchId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "sportEvent_matchId_fkey",
+          "public",
+          "\"public\".\"sportEvent\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"sportEvent_matchId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"sportEvent\"\nADD CONSTRAINT \"sportEvent_matchId_fkey\"\nFOREIGN KEY (\"matchId\")\nREFERENCES \"public\".\"sportMatch\" (\"id\")\nON DELETE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"sportEvent_matchId_fkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "sportEvent_matchId_fkey",
+          "public",
+          "\"public\".\"sportEvent\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.sportMatch.sportMatch_sessionId_fkey",
+    "label": "Add foreign key \"sportMatch_sessionId_fkey\" on \"sportMatch\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "sportMatch_sessionId_fkey",
+        "table": "sportMatch"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"sportMatch_sessionId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "sportMatch_sessionId_fkey",
+          "public",
+          "\"public\".\"sportMatch\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"sportMatch_sessionId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"sportMatch\"\nADD CONSTRAINT \"sportMatch_sessionId_fkey\"\nFOREIGN KEY (\"sessionId\")\nREFERENCES \"public\".\"session\" (\"id\")\nON DELETE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"sportMatch_sessionId_fkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "sportMatch_sessionId_fkey",
+          "public",
+          "\"public\".\"sportMatch\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.sportTeam.sportTeam_sessionId_fkey",
+    "label": "Add foreign key \"sportTeam_sessionId_fkey\" on \"sportTeam\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "sportTeam_sessionId_fkey",
+        "table": "sportTeam"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"sportTeam_sessionId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "sportTeam_sessionId_fkey",
+          "public",
+          "\"public\".\"sportTeam\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"sportTeam_sessionId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"sportTeam\"\nADD CONSTRAINT \"sportTeam_sessionId_fkey\"\nFOREIGN KEY (\"sessionId\")\nREFERENCES \"public\".\"session\" (\"id\")\nON DELETE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"sportTeam_sessionId_fkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "sportTeam_sessionId_fkey",
+          "public",
+          "\"public\".\"sportTeam\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.sportTeamMember.sportTeamMember_teamId_fkey",
+    "label": "Add foreign key \"sportTeamMember_teamId_fkey\" on \"sportTeamMember\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "sportTeamMember_teamId_fkey",
+        "table": "sportTeamMember"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"sportTeamMember_teamId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "sportTeamMember_teamId_fkey",
+          "public",
+          "\"public\".\"sportTeamMember\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"sportTeamMember_teamId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"sportTeamMember\"\nADD CONSTRAINT \"sportTeamMember_teamId_fkey\"\nFOREIGN KEY (\"teamId\")\nREFERENCES \"public\".\"sportTeam\" (\"id\")\nON DELETE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"sportTeamMember_teamId_fkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "sportTeamMember_teamId_fkey",
+          "public",
+          "\"public\".\"sportTeamMember\""
+        ]
+      }
+    ]
+  }
+]

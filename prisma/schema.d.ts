@@ -34,9 +34,9 @@ import type {
 } from '@prisma/orm-postgres/contract/types';
 
 export type StorageHash =
-  StorageHashBase<'d7cdabfa4f83eea8a132e5beaf404f643caea834d88f48f2ad357ac51771d102'>;
+  StorageHashBase<'aeeacc3e204e6197f9d2c496b7e9da2ada9b9cadb7b0b7ab2c36b61082cab4b4'>;
 export type ExecutionHash =
-  ExecutionHashBase<'e3cd973e158de99286d4f0da2a220b53a57be93dcfa1620b51dfa81d9a5f0894'>;
+  ExecutionHashBase<'6696cc8fb1c0c4ea6cd918778fcf6703ce05fd2158f6bdc357849520d4b13a47'>;
 export type ProfileHash =
   ProfileHashBase<'3916f444a8a17ad749191acf9e08dad97d1a327b88c2f1d45d12f240296aa8b2'>;
 
@@ -337,7 +337,9 @@ export type FieldOutputTypes = {
         | 'LEVEL'
         | 'HYROX'
         | 'AMRAP'
-        | 'BADMINTON';
+        | 'BADMINTON'
+        | 'VOLLEY'
+        | 'BASEBALL';
       readonly label: CodecTypes['pg/text@1']['output'];
       readonly order: CodecTypes['pg/int4@1']['output'];
       readonly isCurrent: CodecTypes['pg/bool@1']['output'];
@@ -552,7 +554,9 @@ export type FieldOutputTypes = {
         | 'LEVEL'
         | 'HYROX'
         | 'AMRAP'
-        | 'BADMINTON';
+        | 'BADMINTON'
+        | 'VOLLEY'
+        | 'BASEBALL';
       readonly isActive: CodecTypes['pg/bool@1']['output'];
       readonly refereeMode: CodecTypes['pg/bool@1']['output'];
       readonly settings: CodecTypes['pg/json@1']['output'] | null;
@@ -590,6 +594,67 @@ export type FieldOutputTypes = {
       readonly evaluationId: CodecTypes['pg/text@1']['output'];
       readonly phase: 'DURING_WOD' | 'POST_WOD';
       readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
+    };
+    readonly SportEvent: {
+      readonly id: CodecTypes['pg/text@1']['output'];
+      readonly schoolId: CodecTypes['pg/text@1']['output'] | null;
+      readonly sessionId: CodecTypes['pg/text@1']['output'];
+      readonly matchId: CodecTypes['pg/text@1']['output'] | null;
+      readonly kind: CodecTypes['pg/text@1']['output'];
+      readonly teamId: CodecTypes['pg/text@1']['output'] | null;
+      readonly playerId: CodecTypes['pg/text@1']['output'] | null;
+      readonly data: CodecTypes['pg/json@1']['output'] | null;
+      readonly authorId: CodecTypes['pg/text@1']['output'];
+      readonly role: CodecTypes['pg/text@1']['output'];
+      readonly at: CodecTypes['pg/timestamptz-temporal@1']['output'];
+    };
+    readonly SportMatch: {
+      readonly id: CodecTypes['pg/text@1']['output'];
+      readonly schoolId: CodecTypes['pg/text@1']['output'] | null;
+      readonly sessionId: CodecTypes['pg/text@1']['output'];
+      readonly sport: CodecTypes['pg/text@1']['output'];
+      readonly teamAId: CodecTypes['pg/text@1']['output'];
+      readonly teamBId: CodecTypes['pg/text@1']['output'];
+      readonly teamCId: CodecTypes['pg/text@1']['output'] | null;
+      readonly court: CodecTypes['pg/text@1']['output'] | null;
+      readonly round: CodecTypes['pg/int4@1']['output'] | null;
+      readonly settings: CodecTypes['pg/json@1']['output'] | null;
+      readonly createdById: CodecTypes['pg/text@1']['output'];
+      readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
+    };
+    readonly SportRule: {
+      readonly id: CodecTypes['pg/text@1']['output'];
+      readonly schoolId: CodecTypes['pg/text@1']['output'] | null;
+      readonly sport: CodecTypes['pg/text@1']['output'] | null;
+      readonly kind: CodecTypes['pg/text@1']['output'];
+      readonly userIds: CodecTypes['pg/json@1']['output'];
+      readonly note: CodecTypes['pg/text@1']['output'] | null;
+      readonly createdById: CodecTypes['pg/text@1']['output'];
+      readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
+      readonly endedAt: CodecTypes['pg/timestamptz-temporal@1']['output'] | null;
+      readonly endedBy: CodecTypes['pg/text@1']['output'] | null;
+    };
+    readonly SportTeam: {
+      readonly id: CodecTypes['pg/text@1']['output'];
+      readonly schoolId: CodecTypes['pg/text@1']['output'] | null;
+      readonly sessionId: CodecTypes['pg/text@1']['output'];
+      readonly number: CodecTypes['pg/int4@1']['output'];
+      readonly name: CodecTypes['pg/text@1']['output'] | null;
+      readonly createdById: CodecTypes['pg/text@1']['output'];
+      readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
+      readonly closedAt: CodecTypes['pg/timestamptz-temporal@1']['output'] | null;
+      readonly closedBy: CodecTypes['pg/text@1']['output'] | null;
+    };
+    readonly SportTeamMember: {
+      readonly id: CodecTypes['pg/text@1']['output'];
+      readonly schoolId: CodecTypes['pg/text@1']['output'] | null;
+      readonly teamId: CodecTypes['pg/text@1']['output'];
+      readonly sessionId: CodecTypes['pg/text@1']['output'];
+      readonly userId: CodecTypes['pg/text@1']['output'];
+      readonly addedById: CodecTypes['pg/text@1']['output'];
+      readonly at: CodecTypes['pg/timestamptz-temporal@1']['output'];
+      readonly leftAt: CodecTypes['pg/timestamptz-temporal@1']['output'] | null;
+      readonly leftById: CodecTypes['pg/text@1']['output'] | null;
     };
     readonly StationEvent: {
       readonly id: CodecTypes['pg/text@1']['output'];
@@ -756,7 +821,9 @@ export type FieldInputTypes = {
         | 'LEVEL'
         | 'HYROX'
         | 'AMRAP'
-        | 'BADMINTON';
+        | 'BADMINTON'
+        | 'VOLLEY'
+        | 'BASEBALL';
       readonly label: CodecTypes['pg/text@1']['input'];
       readonly order: CodecTypes['pg/int4@1']['input'];
       readonly isCurrent: CodecTypes['pg/bool@1']['input'];
@@ -971,7 +1038,9 @@ export type FieldInputTypes = {
         | 'LEVEL'
         | 'HYROX'
         | 'AMRAP'
-        | 'BADMINTON';
+        | 'BADMINTON'
+        | 'VOLLEY'
+        | 'BASEBALL';
       readonly isActive: CodecTypes['pg/bool@1']['input'];
       readonly refereeMode: CodecTypes['pg/bool@1']['input'];
       readonly settings: CodecTypes['pg/json@1']['input'] | null;
@@ -1009,6 +1078,67 @@ export type FieldInputTypes = {
       readonly evaluationId: CodecTypes['pg/text@1']['input'];
       readonly phase: 'DURING_WOD' | 'POST_WOD';
       readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['input'];
+    };
+    readonly SportEvent: {
+      readonly id: CodecTypes['pg/text@1']['input'];
+      readonly schoolId: CodecTypes['pg/text@1']['input'] | null;
+      readonly sessionId: CodecTypes['pg/text@1']['input'];
+      readonly matchId: CodecTypes['pg/text@1']['input'] | null;
+      readonly kind: CodecTypes['pg/text@1']['input'];
+      readonly teamId: CodecTypes['pg/text@1']['input'] | null;
+      readonly playerId: CodecTypes['pg/text@1']['input'] | null;
+      readonly data: CodecTypes['pg/json@1']['input'] | null;
+      readonly authorId: CodecTypes['pg/text@1']['input'];
+      readonly role: CodecTypes['pg/text@1']['input'];
+      readonly at: CodecTypes['pg/timestamptz-temporal@1']['input'];
+    };
+    readonly SportMatch: {
+      readonly id: CodecTypes['pg/text@1']['input'];
+      readonly schoolId: CodecTypes['pg/text@1']['input'] | null;
+      readonly sessionId: CodecTypes['pg/text@1']['input'];
+      readonly sport: CodecTypes['pg/text@1']['input'];
+      readonly teamAId: CodecTypes['pg/text@1']['input'];
+      readonly teamBId: CodecTypes['pg/text@1']['input'];
+      readonly teamCId: CodecTypes['pg/text@1']['input'] | null;
+      readonly court: CodecTypes['pg/text@1']['input'] | null;
+      readonly round: CodecTypes['pg/int4@1']['input'] | null;
+      readonly settings: CodecTypes['pg/json@1']['input'] | null;
+      readonly createdById: CodecTypes['pg/text@1']['input'];
+      readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['input'];
+    };
+    readonly SportRule: {
+      readonly id: CodecTypes['pg/text@1']['input'];
+      readonly schoolId: CodecTypes['pg/text@1']['input'] | null;
+      readonly sport: CodecTypes['pg/text@1']['input'] | null;
+      readonly kind: CodecTypes['pg/text@1']['input'];
+      readonly userIds: CodecTypes['pg/json@1']['input'];
+      readonly note: CodecTypes['pg/text@1']['input'] | null;
+      readonly createdById: CodecTypes['pg/text@1']['input'];
+      readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['input'];
+      readonly endedAt: CodecTypes['pg/timestamptz-temporal@1']['input'] | null;
+      readonly endedBy: CodecTypes['pg/text@1']['input'] | null;
+    };
+    readonly SportTeam: {
+      readonly id: CodecTypes['pg/text@1']['input'];
+      readonly schoolId: CodecTypes['pg/text@1']['input'] | null;
+      readonly sessionId: CodecTypes['pg/text@1']['input'];
+      readonly number: CodecTypes['pg/int4@1']['input'];
+      readonly name: CodecTypes['pg/text@1']['input'] | null;
+      readonly createdById: CodecTypes['pg/text@1']['input'];
+      readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['input'];
+      readonly closedAt: CodecTypes['pg/timestamptz-temporal@1']['input'] | null;
+      readonly closedBy: CodecTypes['pg/text@1']['input'] | null;
+    };
+    readonly SportTeamMember: {
+      readonly id: CodecTypes['pg/text@1']['input'];
+      readonly schoolId: CodecTypes['pg/text@1']['input'] | null;
+      readonly teamId: CodecTypes['pg/text@1']['input'];
+      readonly sessionId: CodecTypes['pg/text@1']['input'];
+      readonly userId: CodecTypes['pg/text@1']['input'];
+      readonly addedById: CodecTypes['pg/text@1']['input'];
+      readonly at: CodecTypes['pg/timestamptz-temporal@1']['input'];
+      readonly leftAt: CodecTypes['pg/timestamptz-temporal@1']['input'] | null;
+      readonly leftById: CodecTypes['pg/text@1']['input'] | null;
     };
     readonly StationEvent: {
       readonly id: CodecTypes['pg/text@1']['input'];
@@ -1181,7 +1311,9 @@ export type StorageColumnTypes = {
         | 'LEVEL'
         | 'HYROX'
         | 'AMRAP'
-        | 'BADMINTON';
+        | 'BADMINTON'
+        | 'VOLLEY'
+        | 'BASEBALL';
     };
     readonly evaluation: {
       readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
@@ -1405,7 +1537,9 @@ export type StorageColumnTypes = {
         | 'LEVEL'
         | 'HYROX'
         | 'AMRAP'
-        | 'BADMINTON';
+        | 'BADMINTON'
+        | 'VOLLEY'
+        | 'BASEBALL';
     };
     readonly sessionReferee: {
       readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
@@ -1428,6 +1562,67 @@ export type StorageColumnTypes = {
       readonly sessionId: CodecTypes['pg/text@1']['output'];
       readonly targetExerciseId: CodecTypes['pg/text@1']['output'];
       readonly targetTeamId: CodecTypes['pg/text@1']['output'];
+    };
+    readonly sportEvent: {
+      readonly at: CodecTypes['pg/timestamptz-temporal@1']['output'];
+      readonly authorId: CodecTypes['pg/text@1']['output'];
+      readonly data: CodecTypes['pg/json@1']['output'] | null;
+      readonly id: CodecTypes['pg/text@1']['output'];
+      readonly kind: CodecTypes['pg/text@1']['output'];
+      readonly matchId: CodecTypes['pg/text@1']['output'] | null;
+      readonly playerId: CodecTypes['pg/text@1']['output'] | null;
+      readonly role: CodecTypes['pg/text@1']['output'];
+      readonly schoolId: CodecTypes['pg/text@1']['output'] | null;
+      readonly sessionId: CodecTypes['pg/text@1']['output'];
+      readonly teamId: CodecTypes['pg/text@1']['output'] | null;
+    };
+    readonly sportMatch: {
+      readonly court: CodecTypes['pg/text@1']['output'] | null;
+      readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
+      readonly createdById: CodecTypes['pg/text@1']['output'];
+      readonly id: CodecTypes['pg/text@1']['output'];
+      readonly round: CodecTypes['pg/int4@1']['output'] | null;
+      readonly schoolId: CodecTypes['pg/text@1']['output'] | null;
+      readonly sessionId: CodecTypes['pg/text@1']['output'];
+      readonly settings: CodecTypes['pg/json@1']['output'] | null;
+      readonly sport: CodecTypes['pg/text@1']['output'];
+      readonly teamAId: CodecTypes['pg/text@1']['output'];
+      readonly teamBId: CodecTypes['pg/text@1']['output'];
+      readonly teamCId: CodecTypes['pg/text@1']['output'] | null;
+    };
+    readonly sportRule: {
+      readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
+      readonly createdById: CodecTypes['pg/text@1']['output'];
+      readonly endedAt: CodecTypes['pg/timestamptz-temporal@1']['output'] | null;
+      readonly endedBy: CodecTypes['pg/text@1']['output'] | null;
+      readonly id: CodecTypes['pg/text@1']['output'];
+      readonly kind: CodecTypes['pg/text@1']['output'];
+      readonly note: CodecTypes['pg/text@1']['output'] | null;
+      readonly schoolId: CodecTypes['pg/text@1']['output'] | null;
+      readonly sport: CodecTypes['pg/text@1']['output'] | null;
+      readonly userIds: CodecTypes['pg/json@1']['output'];
+    };
+    readonly sportTeam: {
+      readonly closedAt: CodecTypes['pg/timestamptz-temporal@1']['output'] | null;
+      readonly closedBy: CodecTypes['pg/text@1']['output'] | null;
+      readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
+      readonly createdById: CodecTypes['pg/text@1']['output'];
+      readonly id: CodecTypes['pg/text@1']['output'];
+      readonly name: CodecTypes['pg/text@1']['output'] | null;
+      readonly number: CodecTypes['pg/int4@1']['output'];
+      readonly schoolId: CodecTypes['pg/text@1']['output'] | null;
+      readonly sessionId: CodecTypes['pg/text@1']['output'];
+    };
+    readonly sportTeamMember: {
+      readonly addedById: CodecTypes['pg/text@1']['output'];
+      readonly at: CodecTypes['pg/timestamptz-temporal@1']['output'];
+      readonly id: CodecTypes['pg/text@1']['output'];
+      readonly leftAt: CodecTypes['pg/timestamptz-temporal@1']['output'] | null;
+      readonly leftById: CodecTypes['pg/text@1']['output'] | null;
+      readonly schoolId: CodecTypes['pg/text@1']['output'] | null;
+      readonly sessionId: CodecTypes['pg/text@1']['output'];
+      readonly teamId: CodecTypes['pg/text@1']['output'];
+      readonly userId: CodecTypes['pg/text@1']['output'];
     };
     readonly stationEvent: {
       readonly at: CodecTypes['pg/timestamptz-temporal@1']['output'];
@@ -1600,7 +1795,9 @@ export type StorageColumnInputTypes = {
         | 'LEVEL'
         | 'HYROX'
         | 'AMRAP'
-        | 'BADMINTON';
+        | 'BADMINTON'
+        | 'VOLLEY'
+        | 'BASEBALL';
     };
     readonly evaluation: {
       readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['input'];
@@ -1824,7 +2021,9 @@ export type StorageColumnInputTypes = {
         | 'LEVEL'
         | 'HYROX'
         | 'AMRAP'
-        | 'BADMINTON';
+        | 'BADMINTON'
+        | 'VOLLEY'
+        | 'BASEBALL';
     };
     readonly sessionReferee: {
       readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['input'];
@@ -1847,6 +2046,67 @@ export type StorageColumnInputTypes = {
       readonly sessionId: CodecTypes['pg/text@1']['input'];
       readonly targetExerciseId: CodecTypes['pg/text@1']['input'];
       readonly targetTeamId: CodecTypes['pg/text@1']['input'];
+    };
+    readonly sportEvent: {
+      readonly at: CodecTypes['pg/timestamptz-temporal@1']['input'];
+      readonly authorId: CodecTypes['pg/text@1']['input'];
+      readonly data: CodecTypes['pg/json@1']['input'] | null;
+      readonly id: CodecTypes['pg/text@1']['input'];
+      readonly kind: CodecTypes['pg/text@1']['input'];
+      readonly matchId: CodecTypes['pg/text@1']['input'] | null;
+      readonly playerId: CodecTypes['pg/text@1']['input'] | null;
+      readonly role: CodecTypes['pg/text@1']['input'];
+      readonly schoolId: CodecTypes['pg/text@1']['input'] | null;
+      readonly sessionId: CodecTypes['pg/text@1']['input'];
+      readonly teamId: CodecTypes['pg/text@1']['input'] | null;
+    };
+    readonly sportMatch: {
+      readonly court: CodecTypes['pg/text@1']['input'] | null;
+      readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['input'];
+      readonly createdById: CodecTypes['pg/text@1']['input'];
+      readonly id: CodecTypes['pg/text@1']['input'];
+      readonly round: CodecTypes['pg/int4@1']['input'] | null;
+      readonly schoolId: CodecTypes['pg/text@1']['input'] | null;
+      readonly sessionId: CodecTypes['pg/text@1']['input'];
+      readonly settings: CodecTypes['pg/json@1']['input'] | null;
+      readonly sport: CodecTypes['pg/text@1']['input'];
+      readonly teamAId: CodecTypes['pg/text@1']['input'];
+      readonly teamBId: CodecTypes['pg/text@1']['input'];
+      readonly teamCId: CodecTypes['pg/text@1']['input'] | null;
+    };
+    readonly sportRule: {
+      readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['input'];
+      readonly createdById: CodecTypes['pg/text@1']['input'];
+      readonly endedAt: CodecTypes['pg/timestamptz-temporal@1']['input'] | null;
+      readonly endedBy: CodecTypes['pg/text@1']['input'] | null;
+      readonly id: CodecTypes['pg/text@1']['input'];
+      readonly kind: CodecTypes['pg/text@1']['input'];
+      readonly note: CodecTypes['pg/text@1']['input'] | null;
+      readonly schoolId: CodecTypes['pg/text@1']['input'] | null;
+      readonly sport: CodecTypes['pg/text@1']['input'] | null;
+      readonly userIds: CodecTypes['pg/json@1']['input'];
+    };
+    readonly sportTeam: {
+      readonly closedAt: CodecTypes['pg/timestamptz-temporal@1']['input'] | null;
+      readonly closedBy: CodecTypes['pg/text@1']['input'] | null;
+      readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['input'];
+      readonly createdById: CodecTypes['pg/text@1']['input'];
+      readonly id: CodecTypes['pg/text@1']['input'];
+      readonly name: CodecTypes['pg/text@1']['input'] | null;
+      readonly number: CodecTypes['pg/int4@1']['input'];
+      readonly schoolId: CodecTypes['pg/text@1']['input'] | null;
+      readonly sessionId: CodecTypes['pg/text@1']['input'];
+    };
+    readonly sportTeamMember: {
+      readonly addedById: CodecTypes['pg/text@1']['input'];
+      readonly at: CodecTypes['pg/timestamptz-temporal@1']['input'];
+      readonly id: CodecTypes['pg/text@1']['input'];
+      readonly leftAt: CodecTypes['pg/timestamptz-temporal@1']['input'] | null;
+      readonly leftById: CodecTypes['pg/text@1']['input'] | null;
+      readonly schoolId: CodecTypes['pg/text@1']['input'] | null;
+      readonly sessionId: CodecTypes['pg/text@1']['input'];
+      readonly teamId: CodecTypes['pg/text@1']['input'];
+      readonly userId: CodecTypes['pg/text@1']['input'];
     };
     readonly stationEvent: {
       readonly at: CodecTypes['pg/timestamptz-temporal@1']['input'];
@@ -1968,7 +2228,9 @@ export namespace Models {
       | 'LEVEL'
       | 'HYROX'
       | 'AMRAP'
-      | 'BADMINTON';
+      | 'BADMINTON'
+      | 'VOLLEY'
+      | 'BASEBALL';
     label: CodecTypes['pg/text@1']['output'];
     order: CodecTypes['pg/int4@1']['output'];
     isCurrent: CodecTypes['pg/bool@1']['output'];
@@ -2003,7 +2265,9 @@ export namespace Models {
       | 'LEVEL'
       | 'HYROX'
       | 'AMRAP'
-      | 'BADMINTON';
+      | 'BADMINTON'
+      | 'VOLLEY'
+      | 'BASEBALL';
     isActive: CodecTypes['pg/bool@1']['output'];
     refereeMode: CodecTypes['pg/bool@1']['output'];
     settings: CodecTypes['pg/json@1']['output'] | null;
@@ -2033,6 +2297,9 @@ export namespace Models {
     referees: public_SessionReferee[];
     selfEvaluations: public_SelfEvaluation[];
     shots: public_Shot[];
+    sportEvents: public_SportEvent[];
+    sportMatches: public_SportMatch[];
+    sportTeams: public_SportTeam[];
     stationEvents: public_StationEvent[];
     teams: public_Team[];
     readonly [RelationKeys]?:
@@ -2050,6 +2317,9 @@ export namespace Models {
       | 'referees'
       | 'selfEvaluations'
       | 'shots'
+      | 'sportEvents'
+      | 'sportMatches'
+      | 'sportTeams'
       | 'stationEvents'
       | 'teams';
   };
@@ -2455,6 +2725,79 @@ export namespace Models {
     opens: CodecTypes['pg/int4@1']['output'];
     readonly [RelationKeys]?: never;
   };
+  export type public_SportTeam = {
+    id: CodecTypes['pg/text@1']['output'];
+    schoolId: CodecTypes['pg/text@1']['output'] | null;
+    sessionId: CodecTypes['pg/text@1']['output'];
+    number: CodecTypes['pg/int4@1']['output'];
+    name: CodecTypes['pg/text@1']['output'] | null;
+    createdById: CodecTypes['pg/text@1']['output'];
+    createdAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
+    closedAt: CodecTypes['pg/timestamptz-temporal@1']['output'] | null;
+    closedBy: CodecTypes['pg/text@1']['output'] | null;
+    members: public_SportTeamMember[];
+    session: public_Session;
+    readonly [RelationKeys]?: 'members' | 'session';
+  };
+  export type public_SportTeamMember = {
+    id: CodecTypes['pg/text@1']['output'];
+    schoolId: CodecTypes['pg/text@1']['output'] | null;
+    teamId: CodecTypes['pg/text@1']['output'];
+    sessionId: CodecTypes['pg/text@1']['output'];
+    userId: CodecTypes['pg/text@1']['output'];
+    addedById: CodecTypes['pg/text@1']['output'];
+    at: CodecTypes['pg/timestamptz-temporal@1']['output'];
+    leftAt: CodecTypes['pg/timestamptz-temporal@1']['output'] | null;
+    leftById: CodecTypes['pg/text@1']['output'] | null;
+    team: public_SportTeam;
+    readonly [RelationKeys]?: 'team';
+  };
+  export type public_SportMatch = {
+    id: CodecTypes['pg/text@1']['output'];
+    schoolId: CodecTypes['pg/text@1']['output'] | null;
+    sessionId: CodecTypes['pg/text@1']['output'];
+    sport: CodecTypes['pg/text@1']['output'];
+    teamAId: CodecTypes['pg/text@1']['output'];
+    teamBId: CodecTypes['pg/text@1']['output'];
+    teamCId: CodecTypes['pg/text@1']['output'] | null;
+    court: CodecTypes['pg/text@1']['output'] | null;
+    round: CodecTypes['pg/int4@1']['output'] | null;
+    settings: CodecTypes['pg/json@1']['output'] | null;
+    createdById: CodecTypes['pg/text@1']['output'];
+    createdAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
+    events: public_SportEvent[];
+    session: public_Session;
+    readonly [RelationKeys]?: 'events' | 'session';
+  };
+  export type public_SportEvent = {
+    id: CodecTypes['pg/text@1']['output'];
+    schoolId: CodecTypes['pg/text@1']['output'] | null;
+    sessionId: CodecTypes['pg/text@1']['output'];
+    matchId: CodecTypes['pg/text@1']['output'] | null;
+    kind: CodecTypes['pg/text@1']['output'];
+    teamId: CodecTypes['pg/text@1']['output'] | null;
+    playerId: CodecTypes['pg/text@1']['output'] | null;
+    data: CodecTypes['pg/json@1']['output'] | null;
+    authorId: CodecTypes['pg/text@1']['output'];
+    role: CodecTypes['pg/text@1']['output'];
+    at: CodecTypes['pg/timestamptz-temporal@1']['output'];
+    match: public_SportMatch | null;
+    session: public_Session;
+    readonly [RelationKeys]?: 'match' | 'session';
+  };
+  export type public_SportRule = {
+    id: CodecTypes['pg/text@1']['output'];
+    schoolId: CodecTypes['pg/text@1']['output'] | null;
+    sport: CodecTypes['pg/text@1']['output'] | null;
+    kind: CodecTypes['pg/text@1']['output'];
+    userIds: CodecTypes['pg/json@1']['output'];
+    note: CodecTypes['pg/text@1']['output'] | null;
+    createdById: CodecTypes['pg/text@1']['output'];
+    createdAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
+    endedAt: CodecTypes['pg/timestamptz-temporal@1']['output'] | null;
+    endedBy: CodecTypes['pg/text@1']['output'] | null;
+    readonly [RelationKeys]?: never;
+  };
 }
 
 export declare const models: {
@@ -2496,6 +2839,11 @@ export declare const models: {
     StudentNote: Models.public_StudentNote;
     NotePeriod: Models.public_NotePeriod;
     AppOpen: Models.public_AppOpen;
+    SportTeam: Models.public_SportTeam;
+    SportTeamMember: Models.public_SportTeamMember;
+    SportMatch: Models.public_SportMatch;
+    SportEvent: Models.public_SportEvent;
+    SportRule: Models.public_SportRule;
   };
 };
 
@@ -4966,6 +5314,453 @@ type ContractBase = Omit<
                 },
               ];
             };
+            readonly sportEvent: {
+              columns: {
+                readonly id: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly schoolId: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
+                readonly sessionId: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly matchId: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
+                readonly kind: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly teamId: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
+                readonly playerId: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
+                readonly data: {
+                  readonly nativeType: 'json';
+                  readonly codecId: 'pg/json@1';
+                  readonly nullable: true;
+                };
+                readonly authorId: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly role: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly at: {
+                  readonly nativeType: 'timestamptz';
+                  readonly codecId: 'pg/timestamptz-temporal@1';
+                  readonly nullable: false;
+                  readonly default: { readonly kind: 'function'; readonly expression: 'now()' };
+                };
+              };
+              primaryKey: { readonly columns: readonly ['id'] };
+              uniques: readonly [];
+              indexes: readonly [
+                {
+                  readonly name: 'sportEvent_sessionId_idx_29f415d4';
+                  readonly prefix: 'sportEvent_sessionId_idx';
+                  readonly columns: readonly ['sessionId'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'sportEvent_matchId_idx_4caf5ecc';
+                  readonly prefix: 'sportEvent_matchId_idx';
+                  readonly columns: readonly ['matchId'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'sportEvent_playerId_idx_710cf1aa';
+                  readonly prefix: 'sportEvent_playerId_idx';
+                  readonly columns: readonly ['playerId'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'sportEvent_schoolId_idx_82b454d7';
+                  readonly prefix: 'sportEvent_schoolId_idx';
+                  readonly columns: readonly ['schoolId'];
+                  readonly unique: false;
+                },
+              ];
+              foreignKeys: readonly [
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'sportEvent';
+                    readonly columns: readonly ['sessionId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'session';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'sportEvent';
+                    readonly columns: readonly ['matchId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'sportMatch';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+              ];
+            };
+            readonly sportMatch: {
+              columns: {
+                readonly id: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly schoolId: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
+                readonly sessionId: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly sport: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly teamAId: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly teamBId: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly teamCId: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
+                readonly court: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
+                readonly round: {
+                  readonly nativeType: 'int4';
+                  readonly codecId: 'pg/int4@1';
+                  readonly nullable: true;
+                };
+                readonly settings: {
+                  readonly nativeType: 'json';
+                  readonly codecId: 'pg/json@1';
+                  readonly nullable: true;
+                };
+                readonly createdById: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly createdAt: {
+                  readonly nativeType: 'timestamptz';
+                  readonly codecId: 'pg/timestamptz-temporal@1';
+                  readonly nullable: false;
+                  readonly default: { readonly kind: 'function'; readonly expression: 'now()' };
+                };
+              };
+              primaryKey: { readonly columns: readonly ['id'] };
+              uniques: readonly [];
+              indexes: readonly [
+                {
+                  readonly name: 'sportMatch_sessionId_idx_29f415d4';
+                  readonly prefix: 'sportMatch_sessionId_idx';
+                  readonly columns: readonly ['sessionId'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'sportMatch_schoolId_idx_82b454d7';
+                  readonly prefix: 'sportMatch_schoolId_idx';
+                  readonly columns: readonly ['schoolId'];
+                  readonly unique: false;
+                },
+              ];
+              foreignKeys: readonly [
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'sportMatch';
+                    readonly columns: readonly ['sessionId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'session';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+              ];
+            };
+            readonly sportRule: {
+              columns: {
+                readonly id: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly schoolId: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
+                readonly sport: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
+                readonly kind: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly userIds: {
+                  readonly nativeType: 'json';
+                  readonly codecId: 'pg/json@1';
+                  readonly nullable: false;
+                };
+                readonly note: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
+                readonly createdById: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly createdAt: {
+                  readonly nativeType: 'timestamptz';
+                  readonly codecId: 'pg/timestamptz-temporal@1';
+                  readonly nullable: false;
+                  readonly default: { readonly kind: 'function'; readonly expression: 'now()' };
+                };
+                readonly endedAt: {
+                  readonly nativeType: 'timestamptz';
+                  readonly codecId: 'pg/timestamptz-temporal@1';
+                  readonly nullable: true;
+                };
+                readonly endedBy: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['id'] };
+              uniques: readonly [];
+              indexes: readonly [
+                {
+                  readonly name: 'sportRule_schoolId_idx_82b454d7';
+                  readonly prefix: 'sportRule_schoolId_idx';
+                  readonly columns: readonly ['schoolId'];
+                  readonly unique: false;
+                },
+              ];
+              foreignKeys: readonly [];
+            };
+            readonly sportTeam: {
+              columns: {
+                readonly id: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly schoolId: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
+                readonly sessionId: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly number: {
+                  readonly nativeType: 'int4';
+                  readonly codecId: 'pg/int4@1';
+                  readonly nullable: false;
+                };
+                readonly name: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
+                readonly createdById: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly createdAt: {
+                  readonly nativeType: 'timestamptz';
+                  readonly codecId: 'pg/timestamptz-temporal@1';
+                  readonly nullable: false;
+                  readonly default: { readonly kind: 'function'; readonly expression: 'now()' };
+                };
+                readonly closedAt: {
+                  readonly nativeType: 'timestamptz';
+                  readonly codecId: 'pg/timestamptz-temporal@1';
+                  readonly nullable: true;
+                };
+                readonly closedBy: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['id'] };
+              uniques: readonly [];
+              indexes: readonly [
+                {
+                  readonly name: 'sportTeam_sessionId_idx_29f415d4';
+                  readonly prefix: 'sportTeam_sessionId_idx';
+                  readonly columns: readonly ['sessionId'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'sportTeam_schoolId_idx_82b454d7';
+                  readonly prefix: 'sportTeam_schoolId_idx';
+                  readonly columns: readonly ['schoolId'];
+                  readonly unique: false;
+                },
+              ];
+              foreignKeys: readonly [
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'sportTeam';
+                    readonly columns: readonly ['sessionId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'session';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+              ];
+            };
+            readonly sportTeamMember: {
+              columns: {
+                readonly id: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly schoolId: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
+                readonly teamId: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly sessionId: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly userId: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly addedById: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                };
+                readonly at: {
+                  readonly nativeType: 'timestamptz';
+                  readonly codecId: 'pg/timestamptz-temporal@1';
+                  readonly nullable: false;
+                  readonly default: { readonly kind: 'function'; readonly expression: 'now()' };
+                };
+                readonly leftAt: {
+                  readonly nativeType: 'timestamptz';
+                  readonly codecId: 'pg/timestamptz-temporal@1';
+                  readonly nullable: true;
+                };
+                readonly leftById: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['id'] };
+              uniques: readonly [];
+              indexes: readonly [
+                {
+                  readonly name: 'sportTeamMember_teamId_idx_f2b72ab3';
+                  readonly prefix: 'sportTeamMember_teamId_idx';
+                  readonly columns: readonly ['teamId'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'sportTeamMember_sessionId_idx_29f415d4';
+                  readonly prefix: 'sportTeamMember_sessionId_idx';
+                  readonly columns: readonly ['sessionId'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'sportTeamMember_userId_idx_a489d58a';
+                  readonly prefix: 'sportTeamMember_userId_idx';
+                  readonly columns: readonly ['userId'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'sportTeamMember_schoolId_idx_82b454d7';
+                  readonly prefix: 'sportTeamMember_schoolId_idx';
+                  readonly columns: readonly ['schoolId'];
+                  readonly unique: false;
+                },
+              ];
+              foreignKeys: readonly [
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'sportTeamMember';
+                    readonly columns: readonly ['teamId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'sportTeam';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+              ];
+            };
             readonly stationEvent: {
               columns: {
                 readonly id: {
@@ -5459,6 +6254,8 @@ type ContractBase = Omit<
                 'HYROX',
                 'AMRAP',
                 'BADMINTON',
+                'VOLLEY',
+                'BASEBALL',
               ];
             };
           };
@@ -5569,6 +6366,20 @@ type ContractBase = Omit<
       readonly model: 'NotePeriod';
     };
     readonly appOpen: { readonly namespace: 'public' & NamespaceId; readonly model: 'AppOpen' };
+    readonly sportTeam: { readonly namespace: 'public' & NamespaceId; readonly model: 'SportTeam' };
+    readonly sportTeamMember: {
+      readonly namespace: 'public' & NamespaceId;
+      readonly model: 'SportTeamMember';
+    };
+    readonly sportMatch: {
+      readonly namespace: 'public' & NamespaceId;
+      readonly model: 'SportMatch';
+    };
+    readonly sportEvent: {
+      readonly namespace: 'public' & NamespaceId;
+      readonly model: 'SportEvent';
+    };
+    readonly sportRule: { readonly namespace: 'public' & NamespaceId; readonly model: 'SportRule' };
   };
   readonly domain: {
     readonly namespaces: {
@@ -7804,6 +8615,39 @@ type ContractBase = Omit<
                   readonly targetFields: readonly ['sessionId'];
                 };
               };
+              readonly sportEvents: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'SportEvent';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['sessionId'];
+                };
+              };
+              readonly sportMatches: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'SportMatch';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['sessionId'];
+                };
+              };
+              readonly sportTeams: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'SportTeam';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['sessionId'];
+                };
+              };
               readonly stationEvents: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
@@ -8023,6 +8867,426 @@ type ContractBase = Omit<
                 readonly evaluationId: { readonly column: 'evaluationId' };
                 readonly phase: { readonly column: 'phase' };
                 readonly createdAt: { readonly column: 'createdAt' };
+              };
+            };
+          };
+          readonly SportEvent: {
+            readonly fields: {
+              readonly id: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly schoolId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly sessionId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly matchId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly kind: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly teamId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly playerId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly data: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/json@1' };
+              };
+              readonly authorId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly role: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly at: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-temporal@1';
+                };
+              };
+            };
+            readonly relations: {
+              readonly match: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'SportMatch';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: true;
+                readonly on: {
+                  readonly localFields: readonly ['matchId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+              readonly session: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Session';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['sessionId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+            };
+            readonly storage: {
+              readonly table: 'sportEvent';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly id: { readonly column: 'id' };
+                readonly schoolId: { readonly column: 'schoolId' };
+                readonly sessionId: { readonly column: 'sessionId' };
+                readonly matchId: { readonly column: 'matchId' };
+                readonly kind: { readonly column: 'kind' };
+                readonly teamId: { readonly column: 'teamId' };
+                readonly playerId: { readonly column: 'playerId' };
+                readonly data: { readonly column: 'data' };
+                readonly authorId: { readonly column: 'authorId' };
+                readonly role: { readonly column: 'role' };
+                readonly at: { readonly column: 'at' };
+              };
+            };
+          };
+          readonly SportMatch: {
+            readonly fields: {
+              readonly id: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly schoolId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly sessionId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly sport: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly teamAId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly teamBId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly teamCId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly court: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly round: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+              };
+              readonly settings: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/json@1' };
+              };
+              readonly createdById: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly createdAt: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-temporal@1';
+                };
+              };
+            };
+            readonly relations: {
+              readonly events: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'SportEvent';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['matchId'];
+                };
+              };
+              readonly session: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Session';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['sessionId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+            };
+            readonly storage: {
+              readonly table: 'sportMatch';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly id: { readonly column: 'id' };
+                readonly schoolId: { readonly column: 'schoolId' };
+                readonly sessionId: { readonly column: 'sessionId' };
+                readonly sport: { readonly column: 'sport' };
+                readonly teamAId: { readonly column: 'teamAId' };
+                readonly teamBId: { readonly column: 'teamBId' };
+                readonly teamCId: { readonly column: 'teamCId' };
+                readonly court: { readonly column: 'court' };
+                readonly round: { readonly column: 'round' };
+                readonly settings: { readonly column: 'settings' };
+                readonly createdById: { readonly column: 'createdById' };
+                readonly createdAt: { readonly column: 'createdAt' };
+              };
+            };
+          };
+          readonly SportRule: {
+            readonly fields: {
+              readonly id: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly schoolId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly sport: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly kind: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly userIds: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/json@1' };
+              };
+              readonly note: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly createdById: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly createdAt: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-temporal@1';
+                };
+              };
+              readonly endedAt: {
+                readonly nullable: true;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-temporal@1';
+                };
+              };
+              readonly endedBy: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+            };
+            readonly relations: Record<string, never>;
+            readonly storage: {
+              readonly table: 'sportRule';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly id: { readonly column: 'id' };
+                readonly schoolId: { readonly column: 'schoolId' };
+                readonly sport: { readonly column: 'sport' };
+                readonly kind: { readonly column: 'kind' };
+                readonly userIds: { readonly column: 'userIds' };
+                readonly note: { readonly column: 'note' };
+                readonly createdById: { readonly column: 'createdById' };
+                readonly createdAt: { readonly column: 'createdAt' };
+                readonly endedAt: { readonly column: 'endedAt' };
+                readonly endedBy: { readonly column: 'endedBy' };
+              };
+            };
+          };
+          readonly SportTeam: {
+            readonly fields: {
+              readonly id: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly schoolId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly sessionId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly number: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+              };
+              readonly name: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly createdById: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly createdAt: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-temporal@1';
+                };
+              };
+              readonly closedAt: {
+                readonly nullable: true;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-temporal@1';
+                };
+              };
+              readonly closedBy: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+            };
+            readonly relations: {
+              readonly members: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'SportTeamMember';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['teamId'];
+                };
+              };
+              readonly session: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Session';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['sessionId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+            };
+            readonly storage: {
+              readonly table: 'sportTeam';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly id: { readonly column: 'id' };
+                readonly schoolId: { readonly column: 'schoolId' };
+                readonly sessionId: { readonly column: 'sessionId' };
+                readonly number: { readonly column: 'number' };
+                readonly name: { readonly column: 'name' };
+                readonly createdById: { readonly column: 'createdById' };
+                readonly createdAt: { readonly column: 'createdAt' };
+                readonly closedAt: { readonly column: 'closedAt' };
+                readonly closedBy: { readonly column: 'closedBy' };
+              };
+            };
+          };
+          readonly SportTeamMember: {
+            readonly fields: {
+              readonly id: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly schoolId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly teamId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly sessionId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly userId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly addedById: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly at: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-temporal@1';
+                };
+              };
+              readonly leftAt: {
+                readonly nullable: true;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-temporal@1';
+                };
+              };
+              readonly leftById: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+            };
+            readonly relations: {
+              readonly team: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'SportTeam';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['teamId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+            };
+            readonly storage: {
+              readonly table: 'sportTeamMember';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly id: { readonly column: 'id' };
+                readonly schoolId: { readonly column: 'schoolId' };
+                readonly teamId: { readonly column: 'teamId' };
+                readonly sessionId: { readonly column: 'sessionId' };
+                readonly userId: { readonly column: 'userId' };
+                readonly addedById: { readonly column: 'addedById' };
+                readonly at: { readonly column: 'at' };
+                readonly leftAt: { readonly column: 'leftAt' };
+                readonly leftById: { readonly column: 'leftById' };
               };
             };
           };
@@ -8563,6 +9827,8 @@ type ContractBase = Omit<
               { readonly name: 'HYROX'; readonly value: 'HYROX' },
               { readonly name: 'AMRAP'; readonly value: 'AMRAP' },
               { readonly name: 'BADMINTON'; readonly value: 'BADMINTON' },
+              { readonly name: 'VOLLEY'; readonly value: 'VOLLEY' },
+              { readonly name: 'BASEBALL'; readonly value: 'BASEBALL' },
             ];
           };
           readonly Visibility: {
@@ -8865,6 +10131,46 @@ type ContractBase = Omit<
           readonly ref: {
             readonly namespace: 'public';
             readonly table: 'shot';
+            readonly column: 'id';
+          };
+          readonly onCreate: { readonly kind: 'generator'; readonly id: 'uuidv4' };
+        },
+        {
+          readonly ref: {
+            readonly namespace: 'public';
+            readonly table: 'sportEvent';
+            readonly column: 'id';
+          };
+          readonly onCreate: { readonly kind: 'generator'; readonly id: 'uuidv4' };
+        },
+        {
+          readonly ref: {
+            readonly namespace: 'public';
+            readonly table: 'sportMatch';
+            readonly column: 'id';
+          };
+          readonly onCreate: { readonly kind: 'generator'; readonly id: 'uuidv4' };
+        },
+        {
+          readonly ref: {
+            readonly namespace: 'public';
+            readonly table: 'sportRule';
+            readonly column: 'id';
+          };
+          readonly onCreate: { readonly kind: 'generator'; readonly id: 'uuidv4' };
+        },
+        {
+          readonly ref: {
+            readonly namespace: 'public';
+            readonly table: 'sportTeam';
+            readonly column: 'id';
+          };
+          readonly onCreate: { readonly kind: 'generator'; readonly id: 'uuidv4' };
+        },
+        {
+          readonly ref: {
+            readonly namespace: 'public';
+            readonly table: 'sportTeamMember';
             readonly column: 'id';
           };
           readonly onCreate: { readonly kind: 'generator'; readonly id: 'uuidv4' };

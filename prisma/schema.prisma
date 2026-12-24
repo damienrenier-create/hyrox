@@ -18,6 +18,8 @@ enum WodTemplate {
   HYROX = "HYROX"
   AMRAP = "AMRAP" // Sartay 08/10 : le plus de tours possible en 20 min, un clic du greffier par tour
   BADMINTON = "BADMINTON" // Sartay 20/10 : matchs en simple encodes par les eleves, signes par l adversaire
+  VOLLEY = "VOLLEY" // Sartay 24/12 : volley des 3e-6e (mixte), equipes choisies par les eleves a chaque cours, ELO par joueur
+  BASEBALL = "BASEBALL" // Sartay 24/12 : baseball des options sport de 2e, attaque / defense / repos sur plusieurs terrains, stats
 }
 
 enum Visibility {
@@ -168,6 +170,9 @@ model Session {
   referees        SessionReferee[]
   stationEvents   StationEvent[]
   badmintonMatches BadmintonMatch[]
+  sportTeams      SportTeam[]
+  sportMatches    SportMatch[]
+  sportEvents     SportEvent[]
   levelTicks      LevelTick[]
   levelLosses     LevelLoss[]
   mineBoard       MineBoard?
@@ -712,6 +717,106 @@ model AppOpen {
   firstAt  DateTime @default(now())
   lastAt   DateTime @default(now())
   opens    Int      @default(1) // jours ou il l'a ouverte (une fois par jour et par telephone)
+
+  @@index([schoolId])
+}
+
+// ===== Sports collectifs (Sartay 24/12) : VOLLEY (3e-6e, mixte) et BASEBALL (options sport de 2e). Voir src/lib/sport.ts.
+// Equipes refaites a CHAQUE cours, choisies par les eleves (2 equipes au maximum par eleve), modifiables par le prof.
+// Regle d'or : rien n'est efface (un depart = leftAt, une equipe dissoute = closedAt, une saisie annulee = ligne UNDO).
+model SportTeam {
+  id          String            @id @default(uuid())
+  schoolId    String? // ecole (voir lib/school.ts, filtre automatique dans lib/db.ts)
+  session     Session           @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId   String
+  number      Int // « Equipe 3 » (numero dans la seance)
+  name        String? // nom libre choisi par l'equipe
+  createdById String
+  createdAt   DateTime          @default(now())
+  closedAt    DateTime? // equipe dissoute (gardee)
+  closedBy    String?
+  members     SportTeamMember[]
+
+  @@index([sessionId])
+  @@index([schoolId])
+}
+
+// Un eleve dans une equipe : qui l'a inscrit, quand ; leftAt quand il la quitte (ou en est retire), jamais efface.
+model SportTeamMember {
+  id        String    @id @default(uuid())
+  schoolId  String? // ecole (voir lib/school.ts, filtre automatique dans lib/db.ts)
+  team      SportTeam @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  teamId    String
+  sessionId String
+  userId    String
+  addedById String
+  at        DateTime  @default(now())
+  leftAt    DateTime?
+  leftById  String?
+
+  @@index([teamId])
+  @@index([sessionId])
+  @@index([userId])
+  @@index([schoolId])
+}
+
+// Un match (volley : A contre B) ou une rotation de baseball sur un terrain (A attaque, B defend, C au repos au depart).
+model SportMatch {
+  id          String       @id @default(uuid())
+  schoolId    String? // ecole (voir lib/school.ts, filtre automatique dans lib/db.ts)
+  session     Session      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId   String
+  sport       String // VOLLEY | BASEBALL
+  teamAId     String
+  teamBId     String
+  teamCId     String? // baseball : l'equipe au repos (« by ») au depart
+  court       String? // terrain
+  round       Int? // ronde du planning
+  settings    Json? // format, handicap, regles du match
+  createdById String
+  createdAt   DateTime     @default(now())
+  events      SportEvent[]
+
+  @@index([sessionId])
+  @@index([schoolId])
+}
+
+// Journal d'une seance de sport (ajout seul) : score, resultat, signature, votes MVP, stats d'un joueur (point, rattrape au
+// vol, home run, elimine, essai a la batte…), changement de role, coups et zones du scouting. data = parametres (JSON).
+model SportEvent {
+  id        String      @id @default(uuid())
+  schoolId  String? // ecole (voir lib/school.ts, filtre automatique dans lib/db.ts)
+  session   Session     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId String
+  match     SportMatch? @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  matchId   String?
+  kind      String
+  teamId    String?
+  playerId  String?
+  data      Json?
+  authorId  String
+  role      String // PLAYER | REFEREE | SCOUT | STAFF
+  at        DateTime    @default(now())
+
+  @@index([sessionId])
+  @@index([matchId])
+  @@index([playerId])
+  @@index([schoolId])
+}
+
+// Restrictions du prof sur les equipes (Sartay 24/12 : « eux doivent etre ensemble, garder cette equipe telle quelle si
+// possible, ces eleves-la ne peuvent pas etre ensemble ») : elles valent d'un cours a l'autre, jusqu'a endedAt.
+model SportRule {
+  id          String    @id @default(uuid())
+  schoolId    String? // ecole (voir lib/school.ts, filtre automatique dans lib/db.ts)
+  sport       String? // VOLLEY | BASEBALL ; null = tous les sports
+  kind        String // TOGETHER | APART | KEEP
+  userIds     Json // les eleves concernes
+  note        String?
+  createdById String
+  createdAt   DateTime  @default(now())
+  endedAt     DateTime?
+  endedBy     String?
 
   @@index([schoolId])
 }
