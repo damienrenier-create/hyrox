@@ -4,7 +4,7 @@ import { notDeleted } from "@/lib/session-roles";
 import { toMs } from "@/lib/scheduling";
 import { currentRound, loadSportMatches, type SportMatchData } from "@/lib/sport-server";
 import { inTeam, teamShort, type TeamView } from "@/lib/sport";
-import { computeVolleyElo, formatText, mvpTally, mvpVotes, readVolleyConfig, volleyState, VOLLEY_START, type VEntry, type VGame, type VMatch, type VolleyConfig, type VState } from "@/lib/sport-volley";
+import { computeVolleyElo, formatText, handicapText, mvpTally, mvpVotes, readHandicap, readVolleyConfig, standings, volleyState, VOLLEY_START, type VEntry, type VGame, type VMatch, type VolleyConfig, type VState } from "@/lib/sport-volley";
 
 type MemberHist = { teamId: string; userId: string; at: number; leftAt: number | null };
 
@@ -52,6 +52,7 @@ export type VMatchView = {
   a: VTeamRef; b: VTeamRef; ref: { id: string; label: string } | null;
   status: VState["status"]; live: [number, number]; result: { a: number; b: number; byTeam: string | null; byName: string } | null;
   mvp: { names: string[]; votes: number } | null; voters: number;
+  handicap: string[]; // regles du handicap en clair (vide : sans handicap)
 };
 export type VolleyView = {
   cfg: VolleyConfig; formatText: string; round: number; matches: VMatchView[]; rest: { id: string; label: string }[];
@@ -61,6 +62,8 @@ export type VolleyView = {
   elo: { rating: number; games: number; last: number | null } | null;
   // Prof : classement des joueurs du cours
   table: { id: string; name: string; rating: number; games: number; won: number; lost: number; draws: number }[];
+  // Classement des equipes du cours (matchs valides de toutes les rondes).
+  standings: { label: string; played: number; won: number; draws: number; lost: number; diff: number; pts: number }[];
 };
 
 export async function volleyView(session: { id: string; settings?: unknown }, views: TeamView[], names: Map<string, string>, rosterIds: string[], viewerId: string | null): Promise<VolleyView> {
@@ -88,6 +91,7 @@ export async function volleyView(session: { id: string; settings?: unknown }, vi
       result: st.result ? { a: st.result.a, b: st.result.b, byTeam: st.result.byTeam, byName: nm(st.result.by) } : null,
       mvp: tally.top.length ? { names: tally.top.map(nm), votes: tally.counts.get(tally.top[0]) ?? 0 } : null,
       voters: mvpVotes(m).size,
+      handicap: (() => { const h = readHandicap(m.settings); if (h.weak === null) return []; const lab = (id: string) => teamShort(views.find((x) => x.id === id) ?? { number: 0 }); return handicapText(h, lab(m.teams[h.weak]), lab(m.teams[1 - h.weak])); })(),
     };
   });
   const used = new Set(rm.flatMap((m) => m.teams.slice(0, 2)));
@@ -112,9 +116,12 @@ export async function volleyView(session: { id: string; settings?: unknown }, vi
     }
   }
   const me = viewerId ? elo.get(viewerId) : undefined;
+  const done = all.map(toVMatch).flatMap((m) => { const st = stateOf(m, members); return st.status === "VALIDATED" && st.result ? [{ a: m.teams[0], b: m.teams[1], sa: st.result.a, sb: st.result.b }] : []; });
+  const label = (id: string) => teamShort(views.find((x) => x.id === id) ?? { number: 0 });
   return {
     cfg, formatText: formatText(cfg), round, matches, rest, pick, mine,
     elo: viewerId ? { rating: Math.round(me?.rating ?? VOLLEY_START), games: me?.games ?? 0, last: me?.last ?? null } : null,
+    standings: standings(done).map((x) => ({ label: label(x.team), played: x.played, won: x.won, draws: x.draws, lost: x.lost, diff: x.pf - x.pa, pts: x.pts })),
     table: rosterIds.filter((id) => elo.has(id)).map((id) => { const e = elo.get(id)!; return { id, name: nm(id), rating: Math.round(e.rating), games: e.games, won: e.won, lost: e.lost, draws: e.draws }; }).sort((x, y) => y.rating - x.rating),
   };
 }

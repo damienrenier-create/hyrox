@@ -9,7 +9,7 @@ import { getSession } from "@/lib/session-server";
 import { inPreview, PREVIEW_READ_ONLY } from "@/lib/preview";
 import { pupilWindowOpen } from "@/lib/badminton-server";
 import { currentRound, ensureTeam, loadRules, loadSportMatches, loadTeams, sportId, sportRoster, SPORT_STAFF_ROLES, SPORT_TEACHER_ROLES, studentInSportSession, teamIdOf, type SportMatchData } from "@/lib/sport-server";
-import { planRound, reached, readVolleyConfig, VOLLEY_START, type VMatch, type VolleyConfig } from "@/lib/sport-volley";
+import { handicapFor, planRound, reached, readVolleyConfig, VOLLEY_START, type VMatch, type VolleyConfig } from "@/lib/sport-volley";
 import { lineupAt, loadVolleyElo, stateOf, toVMatch } from "@/lib/sport-volley-server";
 import { toMs } from "@/lib/scheduling";
 import { fieldState, makeGroups, picksOf, playersOn, readBaseballConfig, rotateDue, STAT_LAYERS, type BaseballConfig, type MatchLike as BbMatch, type StatType } from "@/lib/sport-baseball";
@@ -519,10 +519,16 @@ export async function launchVolleyRoundAction(sessionId: string): Promise<SportR
   const { round, matches } = currentRound(all);
   const played = new Set(all.map((m) => [m.teams[0], m.teams[1]].sort().join("|")));
   const plan = planRound(ready.map((t) => ({ id: t.id, force: force(t) })), cfg.courts, played, round + 1, cfg.referees);
+  // Handicap fige dans le match (ecart des forces au lancement).
+  const handicapOf = (a: string, b: string) => {
+    const A = ready.find((t) => t.id === a)!, B = ready.find((t) => t.id === b)!;
+    const fa = force(A), fb = force(B);
+    return handicapFor(cfg, fa, fb, (fa >= fb ? A : B).members.length);
+  };
   try {
     await db.transaction(async (tx) => {
       for (const [i, p] of plan.courts.entries()) {
-        await tx.orm.public.SportMatch.create({ id: sportId(`volley:${c.session.id}:${round + 1}:${i}`), sessionId: c.session.id, sport: "VOLLEY", teamAId: p.a, teamBId: p.b, teamCId: null, court: String(i + 1), round: round + 1, settings: { teams: [p.a, p.b], ref: p.ref, format: cfg.format, points: cfg.points, minutes: cfg.minutes }, createdById: c.userId });
+        await tx.orm.public.SportMatch.create({ id: sportId(`volley:${c.session.id}:${round + 1}:${i}`), sessionId: c.session.id, sport: "VOLLEY", teamAId: p.a, teamBId: p.b, teamCId: null, court: String(i + 1), round: round + 1, settings: JSON.parse(JSON.stringify({ teams: [p.a, p.b], ref: p.ref, format: cfg.format, points: cfg.points, minutes: cfg.minutes, handicap: handicapOf(p.a, p.b) })), createdById: c.userId });
       }
       for (const m of matches.map(toVMatch).filter((x) => !isEnded(x))) await tx.orm.public.SportEvent.create({ id: sportId(`end:${m.id}`), sessionId: c.session.id, matchId: m.id, kind: "END", data: { why: "nouvelle ronde" }, authorId: c.userId, role: "STAFF" });
     });

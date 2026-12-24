@@ -59,6 +59,12 @@ export function VolleyPanel({ sessionId, meId, view, writable, serverNow }: { se
           {view.rest.length > 0 && <li>Au repos : {view.rest.map((t) => t.label).join(", ")}</li>}
         </ul>
       </details>
+      {view.standings.length > 0 && (
+        <details className={ui.hint}>
+          <summary className="cursor-pointer">Classement des équipes du cours</summary>
+          <ol className="mt-1 list-decimal pl-5">{view.standings.map((x) => <li key={x.label}>{x.label} : {x.pts} pt{x.pts > 1 ? "s" : ""} ({x.won} V, {x.draws} N, {x.lost} D, {x.diff >= 0 ? "+" : ""}{x.diff})</li>)}</ol>
+        </details>
+      )}
     </section>
   );
 }
@@ -88,6 +94,7 @@ function MyMatch({ sessionId, meId, view, m, team, referee, myVote, writable, bu
         <span className={cx(ui.chip, m.status === "VALIDATED" ? ui.chipOk : m.status === "DISPUTED" ? ui.chipErr : ui.chipMuted)}>{STATUS[m.status]}</span>
       </div>
       <p className={ui.hint}>Ronde {view.round} · {view.formatText}{m.ref && !referee ? ` · arbitre : ${m.ref.label}` : ""}</p>
+      {m.handicap.length > 0 && <div className={cx(ui.alertInfo, "space-y-0.5")}><p className="font-bold">⚖️ Handicap</p>{m.handicap.map((h) => <p key={h}>{h}</p>)}</div>}
       {cfg.format === "TIME" && live && <Countdown key={m.id} sessionId={sessionId} endsAt={m.createdAt + cfg.minutes * 60_000} serverNow={serverNow} />}
       {[m.a, m.b].map((t, i) => (
         <div key={t.id} className={cx("rounded-xl px-3 py-2", t.id === team ? "bg-brand-soft" : "bg-paper")}>

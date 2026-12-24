@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { launchVolleyRoundAction, setVolleyConfigAction, volleyResultAction, volleyWhistleAction, type SportResult } from "../../eleve/sport-actions";
-import { FORMATS, VOLLEY_LAYERS, type VolleyConfig, type VolleyFormat } from "@/lib/sport-volley";
+import { FORMATS, VOLLEY_LAYERS, type HandicapMode, type VolleyConfig, type VolleyFormat } from "@/lib/sport-volley";
 import type { VMatchView, VolleyView } from "@/lib/sport-volley-server";
 import { btn, cx, ui } from "@/lib/ui";
 
@@ -68,6 +68,15 @@ export function VolleyStaff({ sessionId, view }: { sessionId: string; view: Voll
             </div>
           </div>
           <div>
+            <p className={ui.label}>Handicap selon l&apos;écart d&apos;ELO des deux équipes (pour les prochaines rondes)</p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {([["NONE", "Sans handicap"], ["POINTS", "⚖️ Points d'avance"], ["RULES", "⚖️ Règles"]] as [HandicapMode, string][]).map(([id, name]) => <button key={id} type="button" disabled={busy} onClick={() => set({ handicap: id })} className={cx(ui.pill, cfg.handicap === id ? ui.pillOn : ui.pillOff)}>{name}</button>)}
+              {cfg.handicap === "POINTS" && <NumberField label="ELO d'écart par point d'avance (6 max.)" value={cfg.perPoint} min={5} max={200} onSet={(n) => set({ perPoint: n })} busy={busy} />}
+              {cfg.handicap === "RULES" && <NumberField label="ELO d'écart par marche" value={cfg.step} min={10} max={300} onSet={(n) => set({ step: n })} busy={busy} />}
+            </div>
+            {cfg.handicap === "RULES" && <p className={ui.hint}>1 marche : la moins forte peut arrêter la balle sur le service adverse · 2 : une fois par échange, et la plus forte perd 1 point par service raté · 3 : deux fois par échange · 4 : la plus forte joue avec un joueur de moins (deux à 6 marches, jamais sous 2).</p>}
+          </div>
+          <div>
             <p className={ui.label}>Couches</p>
             <div className="flex flex-wrap gap-1.5">{VOLLEY_LAYERS.map((l) => { const on = cfg.layers.includes(l.id); return <button key={l.id} type="button" disabled={busy} title={l.hint} onClick={() => set({ layers: on ? cfg.layers.filter((x) => x !== l.id) : [...cfg.layers, l.id] })} className={cx(ui.pill, on ? ui.pillOn : ui.pillOff)}>{l.name}</button>; })}</div>
           </div>
@@ -81,6 +90,16 @@ export function VolleyStaff({ sessionId, view }: { sessionId: string; view: Voll
       )}
       {view.rest.length > 0 && <p className={ui.hint}>Au repos cette ronde : {view.rest.map((t) => t.label).join(", ")}.</p>}
 
+      {view.standings.length > 0 && (
+        <details className={cx(ui.card, "p-3")} open>
+          <summary className="cursor-pointer font-bold">Classement des équipes du cours</summary>
+          <table className="w-full text-sm mt-2">
+            <thead><tr><th className={ui.th}>#</th><th className={ui.th}>Équipe</th><th className={ui.th}>Pts</th><th className={ui.th}>J</th><th className={ui.th}>V</th><th className={ui.th}>N</th><th className={ui.th}>D</th><th className={ui.th}>Diff.</th></tr></thead>
+            <tbody>{view.standings.map((x, i) => <tr key={x.label} className={ui.tr}><td className="p-2">{i + 1}</td><td className="p-2 font-semibold">{x.label}</td><td className="p-2 font-bold">{x.pts}</td><td className="p-2">{x.played}</td><td className="p-2">{x.won}</td><td className="p-2">{x.draws}</td><td className="p-2">{x.lost}</td><td className="p-2">{x.diff >= 0 ? "+" : ""}{x.diff}</td></tr>)}</tbody>
+          </table>
+          <p className={ui.hint}>Victoire 3 points, égalité 1. Matchs au résultat validé.</p>
+        </details>
+      )}
       {view.table.length > 0 && (
         <details className={cx(ui.card, "p-3")}>
           <summary className="cursor-pointer font-bold">Classement ELO volley des joueurs du cours · {view.table.length}</summary>
@@ -120,6 +139,7 @@ function MatchCard({ sessionId, m, busy, run }: { sessionId: string; m: VMatchVi
         </div>
       ))}
       <p className={ui.hint}>{m.ref ? `Arbitre : ${m.ref.label}. ` : ""}{m.result ? `Résultat encodé par ${m.result.byName}. ` : ""}{m.mvp ? `⭐ MVP : ${m.mvp.names.join(", ")} (${m.mvp.votes} voix, ${m.voters} votant${m.voters > 1 ? "s" : ""}).` : m.voters ? `${m.voters} vote${m.voters > 1 ? "s" : ""} MVP.` : ""}</p>
+      {m.handicap.length > 0 && <p className="text-xs text-brand-ink">⚖️ {m.handicap.join(" ")}</p>}
       {m.status === "LIVE" && <button type="button" disabled={busy} onClick={() => run(() => volleyWhistleAction(sessionId, m.id))} className={btn.smGhost}>📣 Fin de ce match</button>}
       <form className="flex flex-wrap items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); run(() => volleyResultAction(sessionId, m.id, Number(a), Number(b))); }}>
         <input inputMode="numeric" value={a} onChange={(e) => setA(e.target.value.replace(/\D/g, ""))} className="w-12 rounded-lg border border-line-2 bg-card px-2 py-1 text-center" aria-label={m.a.label} />

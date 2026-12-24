@@ -25,8 +25,10 @@ export const VOLLEY_LAYERS: { id: VolleyLayer; name: string; hint: string }[] = 
   { id: "LIVE", name: "🧮 Score en direct", hint: "L'arbitre (ou les joueurs) compte les points pendant le match." },
   { id: "MVP", name: "⭐ Votes MVP", hint: "Après le match, chaque joueur vote pour le MVP de son équipe et celui de l'équipe adverse." },
 ];
-export type VolleyConfig = { courts: number; format: VolleyFormat; points: number; minutes: number; layers: VolleyLayer[]; referees: boolean };
-export const VOLLEY_DEFAULTS: VolleyConfig = { courts: 3, format: "WHISTLE", points: 15, minutes: 8, layers: ["LIVE", "MVP"], referees: true };
+// handicap (Sartay 24/12 : « en fonction des ELO : des points de handicap OU des regles de handicap ») : voir handicapFor.
+export type HandicapMode = "NONE" | "POINTS" | "RULES";
+export type VolleyConfig = { courts: number; format: VolleyFormat; points: number; minutes: number; layers: VolleyLayer[]; referees: boolean; handicap: HandicapMode; perPoint: number; step: number };
+export const VOLLEY_DEFAULTS: VolleyConfig = { courts: 3, format: "WHISTLE", points: 15, minutes: 8, layers: ["LIVE", "MVP"], referees: true, handicap: "NONE", perPoint: 25, step: 50 };
 const nat = (v: unknown, lo: number, hi: number, d: number) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : d; };
 export function readVolleyConfig(settings: unknown): VolleyConfig {
   const o = (sportSettings(settings).volley ?? {}) as Record<string, unknown>;
@@ -38,6 +40,9 @@ export function readVolleyConfig(settings: unknown): VolleyConfig {
     minutes: nat(o.minutes, 1, 60, d.minutes),
     layers: Array.isArray(o.layers) ? VOLLEY_LAYERS.map((l) => l.id).filter((id) => (o.layers as unknown[]).includes(id)) : d.layers,
     referees: typeof o.referees === "boolean" ? o.referees : d.referees,
+    handicap: o.handicap === "POINTS" || o.handicap === "RULES" ? o.handicap : "NONE",
+    perPoint: nat(o.perPoint, 5, 200, d.perPoint),
+    step: nat(o.step, 10, 300, d.step),
   };
 }
 export function formatText(c: { format: VolleyFormat; points: number; minutes: number }): string {
@@ -72,6 +77,63 @@ export function planRound(teams: { id: string; force: number }[], courts: number
   return { courts: out, rest };
 }
 
+// ===== Handicap (fige dans le match au lancement de la ronde) =====
+// POINTS : l'equipe la moins forte commence avec 1 point d'avance par tranche de perPoint ELO d'ecart (6 au plus).
+// RULES : une marche par tranche de step ELO d'ecart (exemples de Sartay : « service rate = -1 ; l'equipe peut arreter la balle
+// 2x, ou 1x, ou seulement sur service, ou zero fois ; le classement ELO et la difference peuvent changer le nombre de joueurs
+// sur le terrain ») :
+//   1 marche : la moins forte peut arreter la balle (la bloquer) seulement sur service ;
+//   2 marches : une fois par echange, et la plus forte perd un point a chaque service rate (-1) ;
+//   3 marches : deux fois par echange ;
+//   4 marches et plus : la plus forte joue avec un joueur de moins (deux a partir de 6 marches), sans descendre sous 2.
+export type Handicap = { mode: HandicapMode; weak: 0 | 1 | null; head: [number, number]; catches: "NONE" | "SERVE" | "ONE" | "TWO"; serveMiss: boolean; fewer: number; gap: number };
+export const NO_HANDICAP: Handicap = { mode: "NONE", weak: null, head: [0, 0], catches: "NONE", serveMiss: false, fewer: 0, gap: 0 };
+export function handicapFor(cfg: Pick<VolleyConfig, "handicap" | "perPoint" | "step">, forceA: number, forceB: number, sizeStrong: number): Handicap {
+  const gap = Math.abs(forceA - forceB);
+  const weak: 0 | 1 | null = forceA === forceB ? null : forceA < forceB ? 0 : 1;
+  if (cfg.handicap === "NONE" || weak === null) return { ...NO_HANDICAP, gap };
+  if (cfg.handicap === "POINTS") {
+    const k = Math.min(6, Math.round(gap / cfg.perPoint));
+    return { ...NO_HANDICAP, mode: "POINTS", weak: k ? weak : null, head: weak === 0 ? [k, 0] : [0, k], gap };
+  }
+  const n = Math.floor(gap / cfg.step);
+  if (n < 1) return { ...NO_HANDICAP, mode: "RULES", gap };
+  const fewer = n >= 6 ? 2 : n >= 4 ? 1 : 0;
+  return { mode: "RULES", weak, head: [0, 0], catches: n >= 3 ? "TWO" : n >= 2 ? "ONE" : "SERVE", serveMiss: n >= 2, fewer: Math.max(0, Math.min(fewer, sizeStrong - 2)), gap };
+}
+export function readHandicap(settings: Record<string, unknown>): Handicap {
+  const h = (settings.handicap ?? null) as Partial<Handicap> | null;
+  if (!h || (h.mode !== "POINTS" && h.mode !== "RULES")) return NO_HANDICAP;
+  const head = Array.isArray(h.head) && h.head.length === 2 ? ([Number(h.head[0]) || 0, Number(h.head[1]) || 0] as [number, number]) : ([0, 0] as [number, number]);
+  return { mode: h.mode, weak: h.weak === 0 || h.weak === 1 ? h.weak : null, head, catches: h.catches === "SERVE" || h.catches === "ONE" || h.catches === "TWO" ? h.catches : "NONE", serveMiss: !!h.serveMiss, fewer: Math.max(0, Math.round(Number(h.fewer) || 0)), gap: Number(h.gap) || 0 };
+}
+export const headOf = (settings: Record<string, unknown>): [number, number] => readHandicap(settings).head;
+// Les regles en clair, pour chaque equipe (weakLabel / strongLabel : noms des equipes).
+export function handicapText(h: Handicap, weakLabel: string, strongLabel: string): string[] {
+  if (h.weak === null) return [];
+  const out: string[] = [];
+  if (h.mode === "POINTS") out.push(`${weakLabel} commence avec ${Math.max(...h.head)} point${Math.max(...h.head) > 1 ? "s" : ""} d'avance.`);
+  if (h.catches === "SERVE") out.push(`${weakLabel} peut arrêter la balle (la bloquer) sur le service adverse.`);
+  if (h.catches === "ONE") out.push(`${weakLabel} peut arrêter la balle une fois par échange.`);
+  if (h.catches === "TWO") out.push(`${weakLabel} peut arrêter la balle deux fois par échange.`);
+  if (h.serveMiss) out.push(`${strongLabel} : service raté = −1 point.`);
+  if (h.fewer) out.push(`${strongLabel} joue avec ${h.fewer} joueur${h.fewer > 1 ? "s" : ""} de moins sur le terrain.`);
+  return out;
+}
+
+// ===== Classement des equipes du cours (matchs valides) =====
+export type TeamStanding = { team: string; played: number; won: number; draws: number; lost: number; pf: number; pa: number; pts: number };
+export function standings(results: { a: string; b: string; sa: number; sb: number }[]): TeamStanding[] {
+  const t = new Map<string, TeamStanding>();
+  const get = (id: string) => { let x = t.get(id); if (!x) { x = { team: id, played: 0, won: 0, draws: 0, lost: 0, pf: 0, pa: 0, pts: 0 }; t.set(id, x); } return x; };
+  for (const r of results) {
+    const A = get(r.a), B = get(r.b);
+    A.played++; B.played++; A.pf += r.sa; A.pa += r.sb; B.pf += r.sb; B.pa += r.sa;
+    if (r.sa > r.sb) { A.won++; B.lost++; A.pts += 3; } else if (r.sa < r.sb) { B.won++; A.lost++; B.pts += 3; } else { A.draws++; B.draws++; A.pts++; B.pts++; }
+  }
+  return [...t.values()].sort((x, y) => y.pts - x.pts || (y.pf - y.pa) - (x.pf - x.pa) || y.pf - x.pf);
+}
+
 // ===== Etat d'un match =====
 export type EvLike = { id: string; kind: string; teamId: string | null; playerId: string | null; data: unknown; authorId: string; role: string; at: number };
 export type VMatch = { id: string; teams: string[]; ref: string | null; court: string | null; round: number | null; createdAt: number; settings: Record<string, unknown>; events: EvLike[] };
@@ -86,7 +148,7 @@ const pair = (d: unknown): [number, number] | null => {
 export function volleyState(m: VMatch, byTeam: (authorId: string, at: number) => string | null): VState {
   const ev = [...m.events].sort((x, y) => x.at - y.at);
   const scores = ev.filter((e) => e.kind === "SCORE").map((e) => pair(e.data)).filter((x): x is [number, number] => !!x);
-  const live = scores.length ? scores[scores.length - 1] : ([0, 0] as [number, number]);
+  const live = scores.length ? scores[scores.length - 1] : headOf(m.settings); // points d'avance du handicap au depart
   const end = ev.find((e) => e.kind === "END");
   const results = ev.filter((e) => e.kind === "RESULT" && pair(e.data));
   const last = results[results.length - 1];
