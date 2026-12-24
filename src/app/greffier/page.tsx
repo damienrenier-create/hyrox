@@ -80,6 +80,7 @@ export default async function GreffierPage({ searchParams }: { searchParams: Pro
 
   // Badminton (Sartay 20/10) : pas de course ni d'equipes ; le greffier suit les matchs sur la page des profs.
   if (session.wodType === "BADMINTON") redirect(`/admin/badminton?session=${session.id}`);
+  if (session.wodType === "VOLLEY" || session.wodType === "BASEBALL") redirect(`/admin/sport?session=${session.id}`); // sports collectifs (24/12)
   await ensureRaceStateAction(session.id);
   // Onglet Arbitrage (evaluations par case + classement pirate) uniquement si le Touche-Coule est actif.
   const board = session.refereeMode && session.wodType !== "LEVEL" && session.wodType !== "HYROX" && session.wodType !== "AMRAP" ? await buildBoardData(session.id) : null;

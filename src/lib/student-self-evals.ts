@@ -37,7 +37,7 @@ export type StudentSelfEval = {
 };
 
 // Page d'une seance pour l'eleve (le WOD, ou ses matchs de badminton).
-export const sessionHref = (sessionId: string, wodType: string) => (wodType === "BADMINTON" ? `/eleve/badminton/${sessionId}` : `/eleve/${sessionId}`);
+export const sessionHref = (sessionId: string, wodType: string) => (wodType === "BADMINTON" ? `/eleve/badminton/${sessionId}` : wodType === "VOLLEY" || wodType === "BASEBALL" ? `/eleve/sport/${sessionId}` : `/eleve/${sessionId}`);
 
 export async function loadSelfEvalHistory(userId: string, known?: StudentSessionRow[]): Promise<{ evals: StudentSelfEval[]; todo: StudentSessionRow[] }> {
   const [selfRows, reviewRows, mine, bmSessions] = await Promise.all([

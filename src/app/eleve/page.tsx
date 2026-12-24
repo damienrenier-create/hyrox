@@ -23,6 +23,7 @@ import { badmintonTabVisible, loadMatches, loadTournaments, preferTournamentSess
 import { BM_FREE, matchState, mustSign, pupilStats, viewOf, type BmMatch } from "@/lib/badminton";
 import { readCoachVotes, voteKindsFor, voteOpen, votesLeft } from "@/lib/badminton-vote";
 import { SelfEvalNudge } from "../_components/SelfEvalNudge";
+import { isSport, sportHeading, type Sport } from "@/lib/sport";
 
 // Heure de la lecture (hors du rendu, regle react-hooks/purity) : le rappel d'auto-evaluation s'y recale.
 function currentTime(): number {
@@ -95,6 +96,14 @@ export default async function ElevePage() {
   const freeToSign = free.filter((v) => v.status === "PENDING" && v.can.validate).length;
   const freeToAttest = free.filter((v) => v.can.attest).length;
 
+  // Sports collectifs (24/12) : mes equipes du cours sur la carte.
+  const sportOpen = openSessions.filter((x) => isSport(x.wodType)).map((x) => x.id);
+  const sportTeams = new Map<string, string[]>();
+  if (sportOpen.length) {
+    const rows = (await db.orm.public.SportTeamMember.where({ userId: user.id }).all()).filter((m) => !m.leftAt && sportOpen.includes(m.sessionId));
+    const teams = rows.length ? await db.orm.public.SportTeam.where((t) => t.id.in(rows.map((m) => m.teamId))).all() : [];
+    for (const m of rows) { const t = teams.find((x) => x.id === m.teamId); if (t) sportTeams.set(m.sessionId, [...(sportTeams.get(m.sessionId) ?? []), t.name || `Équipe ${t.number}`]); }
+  }
   const cards = [];
   for (const s of openSessions) {
     const membership = mine.find((r) => r.sessionId === s.id) ?? null;
@@ -113,14 +122,28 @@ export default async function ElevePage() {
         <AppOpenPing userId={user.id} />
 
         <section>
-          <h2 className={`${ui.eyebrow} mb-2`}>{cards.length > 0 && cards.every((c) => c.s.wodType === "BADMINTON") ? "Cours en ce moment" : "WOD en cours"}</h2>
+          <h2 className={`${ui.eyebrow} mb-2`}>{cards.length > 0 && cards.every((c) => c.s.wodType === "BADMINTON" || isSport(c.s.wodType)) ? "Cours en ce moment" : "WOD en cours"}</h2>
           {cards.length === 0 ? (
             <p className={`${ui.cardPad} ${ui.muted}`}>
               Aucune séance ouverte pour ta classe en ce moment. Elle s&apos;ouvrira automatiquement pendant ton cours d&apos;EP (ou quand le prof l&apos;ouvrira).
             </p>
           ) : (
             <div className="space-y-3">
-              {cards.map(({ s, membership, access }) => s.wodType === "BADMINTON" ? (
+              {cards.map(({ s, membership, access }) => isSport(s.wodType) ? (
+                <Link key={s.id} href={`/eleve/sport/${s.id}`} className={`${ui.card} border-brand/40 p-4 block hover:border-brand transition`}>
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <div>
+                      <div className="font-display font-extrabold text-lg">{sportHeading(s.wodType as Sport)}</div>
+                      <div className="text-xs text-ink-2">{fmtDate(s.createdAt)} · ouvert{s.closesAt ? ` jusqu'à ${new Date(toMs(s.closesAt)).toLocaleTimeString("fr-BE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Brussels" })}` : ""}</div>
+                    </div>
+                    {sportTeams.get(s.id)?.length ? <span className={`${ui.chip} ${ui.chipOk}`}>{sportTeams.get(s.id)!.join(" + ")}</span> : null}
+                  </div>
+                  <div className="bg-brand text-white font-extrabold text-center rounded-xl py-4 px-2 leading-tight shadow-sm">
+                    {sportTeams.get(s.id)?.length ? "Mon équipe, nos matchs" : "Choisir mon équipe"}
+                    <span className="block text-[11px] font-normal text-white/85 mt-1">rejoindre une équipe, y inscrire des camarades</span>
+                  </div>
+                </Link>
+              ) : s.wodType === "BADMINTON" ? (
                 <Link key={s.id} href={`/eleve/badminton/${s.id}`} className={`${ui.card} border-brand/40 p-4 block hover:border-brand transition`}>
                   <div className="flex items-center justify-between gap-2 mb-3">
                     <div>

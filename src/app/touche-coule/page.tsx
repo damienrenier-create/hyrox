@@ -60,6 +60,7 @@ export default async function ToucheCoulePage({ searchParams }: { searchParams: 
 
   // Badminton (Sartay 20/10) : l'arbitre encode le match de deux eleves sur la page des matchs, pas ici.
   if (session.wodType === "BADMINTON") redirect(evaluator.role === "STUDENT" ? `/eleve/badminton/${session.id}` : `/admin/badminton?session=${session.id}`);
+  if (session.wodType === "VOLLEY" || session.wodType === "BASEBALL") redirect(evaluator.role === "STUDENT" ? `/eleve/sport/${session.id}` : `/admin/sport?session=${session.id}`); // sports collectifs (24/12)
   // WOD AMRAP (Sartay 08/10) : pas d'arbitrage, le greffier ne compte que les tours.
   if (session.wodType === "AMRAP") {
     return (

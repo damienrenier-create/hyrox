@@ -5,6 +5,7 @@ import { LevelWod } from "./templates/level";
 import { HyroxWod } from "./templates/hyrox";
 import { AmrapWod } from "./templates/amrap";
 import { BadmintonWod } from "./templates/badminton";
+import { BaseballWod, VolleyWod } from "./templates/sport";
 
 const templates: Record<string, WodTemplate> = {
   [PyramideClassique.id]: PyramideClassique,
@@ -13,6 +14,8 @@ const templates: Record<string, WodTemplate> = {
   [HyroxWod.id]: HyroxWod,
   [AmrapWod.id]: AmrapWod, // Sartay 08/10 : le plus de tours possible en 20 minutes
   [BadmintonWod.id]: BadmintonWod, // Sartay 20/10 : matchs encodes par les eleves, signes par l'adversaire
+  [VolleyWod.id]: VolleyWod, // Sartay 24/12 : volley des 3e-6e, equipes choisies par les eleves
+  [BaseballWod.id]: BaseballWod, // Sartay 24/12 : baseball des options sport de 2e
   // Prochaines seances du cycle Hyrox (AMRAP, EMOM, Cindy, Intro, Eval) et autres cycles : ajouter ici.
 };
 

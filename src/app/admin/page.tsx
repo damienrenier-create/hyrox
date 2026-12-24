@@ -149,7 +149,7 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
   //   le badminton n'en a pas (sa seance-type a l'activite des dispenses cochee par defaut, mais /touche-coule renvoie
   //   aussitot vers la page badminton) ;
   // - Level : une seance ouverte, ou la seance de la semaine, est un WOD Level (l'atelier reste a /admin/level).
-  const activityOpen = open.filter((s) => s.refereeMode && s.wodType !== "BADMINTON");
+  const activityOpen = open.filter((s) => s.refereeMode && s.wodType !== "BADMINTON" && s.wodType !== "VOLLEY" && s.wodType !== "BASEBALL");
   const activityName = (s: { wodType: string }) => (s.wodType === "LEVEL" ? "💣 Démineur" : s.wodType === "HYROX" ? "👁 Observation" : "🏴‍☠️ Touché-Coulé");
   const classesOf = (s: { settings: unknown }) => (activityOpen.length > 1 ? ` · ${readSessionClasses(s.settings).join(" + ")}` : "");
   const tcOpen = activityOpen.filter((s) => s.wodType !== "LEVEL" && s.wodType !== "HYROX");
@@ -272,7 +272,7 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
                       {s.wodType === "HYROX" && <Link href={`/admin/observations?session=${s.id}`} className={btn.smGhost}>📋 Compte rendu arbitres</Link>}
                       {s.wodType === "HYROX" && <Link href={`/admin/eval/notes?session=${s.id}`} className={btn.smGhost}>🎯 Notes /20</Link>}
                       {s.wodType === "AMRAP" && <a href={`/admin/amrap/dias?session=${s.id}`} target="_blank" rel="noopener" className={btn.smGhost}>📄 Dias AMRAP</a>}
-                      {s.wodType === "BADMINTON" && <Link href={`/admin/badminton?session=${s.id}`} className={btn.smGhost}>🏸 Matchs</Link>}
+                      {s.wodType === "BADMINTON" && <Link href={`/admin/badminton?session=${s.id}`} className={btn.smGhost}>🏸 Matchs</Link>}{(s.wodType === "VOLLEY" || s.wodType === "BASEBALL") && <Link href={`/admin/sport?session=${s.id}`} className={btn.smGhost}>{s.wodType === "VOLLEY" ? "🏐 Volley" : "⚾ Baseball"}</Link>}
                       {s.refereeMode && s.wodType !== "LEVEL" && s.wodType !== "HYROX" && (
                         <form action={runGenerateGhostFleets.bind(null, s.id)}>
                           <button type="submit" className={btn.smGhost} title="2 flottes verrouillées portées par Damien Renier">🏴‍☠️ Fantômes</button>
@@ -330,7 +330,7 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
                       {s.wodType === "HYROX" && <Link href={`/admin/observations?session=${s.id}`} className={btn.smGhost}>📋 Compte rendu arbitres</Link>}
                       {s.wodType === "HYROX" && <Link href={`/admin/eval/notes?session=${s.id}`} className={btn.smGhost}>🎯 Notes /20</Link>}
                       {s.wodType === "AMRAP" && <a href={`/admin/amrap/dias?session=${s.id}`} target="_blank" rel="noopener" className={btn.smGhost}>📄 Dias AMRAP</a>}
-                      {s.wodType === "BADMINTON" && <Link href={`/admin/badminton?session=${s.id}`} className={btn.smGhost}>🏸 Matchs</Link>}
+                      {s.wodType === "BADMINTON" && <Link href={`/admin/badminton?session=${s.id}`} className={btn.smGhost}>🏸 Matchs</Link>}{(s.wodType === "VOLLEY" || s.wodType === "BASEBALL") && <Link href={`/admin/sport?session=${s.id}`} className={btn.smGhost}>{s.wodType === "VOLLEY" ? "🏐 Volley" : "⚾ Baseball"}</Link>}
                       {quizToggle(s)}
                       {!s.isActive && (!s.closesAt || toMs(s.closesAt) > Date.now()) && (
                         <form action={reopenSessionAction}>

@@ -78,7 +78,7 @@ export async function buildStandingsForSessions(sessions: SessionLike[]): Promis
       out.set(session.id, levelStandingsBatch(session, rawTeams, ticksBySession.get(session.id) ?? [], lossesBySession.get(session.id) ?? [], rs ? cardsByRs.get(rs.id) ?? [] : [], startedAtMs, sessionPauses));
       continue;
     }
-    if (session.wodType === "BADMINTON") {
+    if (session.wodType === "BADMINTON" || session.wodType === "VOLLEY" || session.wodType === "BASEBALL") {
       out.set(session.id, { columns: { laps: "Matchs", time: "", reps: "", cards: "", start: "" }, rows: [], finishedAtMs: {} });
       continue;
     }
